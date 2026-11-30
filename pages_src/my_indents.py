@@ -165,8 +165,10 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
         b = st.columns([1, 1, 1, 3], vertical_alignment="center")
         if editable and b[0].button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}", width="stretch"):
             _ask_line("add", cur, "")
-        if not has_po and cur.status != "Cancelled" and b[1].button(
-                "Upload PO", icon=":material/upload_file:", key=f"cd_p_{indent_id}", width="stretch"):
+        more_po = has_po and indents.is_multi_po(cur.header.customer)      # the dialog checks End of POs
+        if (not has_po or more_po) and cur.status != "Cancelled" and b[1].button(
+                "Add PO" if more_po else "Upload PO", icon=":material/upload_file:", key=f"cd_p_{indent_id}",
+                width="stretch"):
             st.session_state.pop("mi_line", None)
             indent_actions.ask("po", indent_id)
         if b[2].button("Open", icon=":material/open_in_full:", key=f"cd_o_{indent_id}", width="stretch",
@@ -292,9 +294,12 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                        if can else why):
             _request_open(cur)
         can_replace = has_po and user.is_owner and not indents.is_multi_po(h.customer)
-        if c[1].button("Replace PO" if can_replace else "Upload PO", icon=":material/upload_file:",
-                       disabled=has_po and not can_replace,
+        can_add = has_po and indents.can_add_po(h.customer, cur.status,
+                                               indents.po_info(indents.read_po_freeze(), indent_id))
+        if c[1].button("Replace PO" if can_replace else "Add PO" if can_add else "Upload PO",
+                       icon=":material/upload_file:", disabled=has_po and not (can_replace or can_add),
                        help="Owner: upload the PO again; the new one replaces the old" if can_replace
+                       else "This customer sends several POs: add the next one" if can_add
                        else "Upload the customer's PO (PDF)" if not has_po else "PO already uploaded"):
             indent_actions.ask("po", indent_id)
         if not frozen and c[3].button("Lock", icon=":material/lock:", key=f"lock_{indent_id}",

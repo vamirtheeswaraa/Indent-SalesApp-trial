@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from core import config
 
 TOMORROW = (config.now_ist().date() + timedelta(days=1)).isoformat()
-H = IndentHeader(TOMORROW, "Bangalore", "Zepto", "Store A", "10:30")
+H = IndentHeader(TOMORROW, "Bangalore", "Flipkart", "Store A", "10:30")   # a one-PO customer
 HASS = IndentLine("Avocado", "1PC - Hass Avocado Imported", "", "Pcs", 30, 120)
 BLUE = IndentLine("Blueberry", "1PC - Blueberry Imported", "", "Pcs", 10, 300)
 
@@ -133,8 +133,9 @@ def _masters():
                                 ACCESS: pd.DataFrame(columns=TABS[ACCESS])})
 
 
-def test_validate_rules():
+def test_validate_rules(monkeypatch):
     m = _masters()
+    monkeypatch.setitem(globals(), "H", IndentHeader(**{**H.to_dict(), "customer": "Zepto"}))   # the test master's customer
     assert indents.validate(H, [HASS], m) == []
     apple = IndentLine("Apple", "2PC - Apple Queen Imported", "", "Pcs", 1, 1)
     assert any("must be Queen" in e for e in indents.validate(H, [apple], m))
@@ -435,3 +436,33 @@ def test_owner_moves_delivery_date_past_cutoff(backend):
     v = indents.move_date(iid, 1, yesterday, "owner@x.com")
     cur = indents.snapshot(indents.read_lines(fresh=True), iid)
     assert v == 2 and cur.header.delivery_date == yesterday and cur.status == "Submitted"
+
+
+def test_zepto_and_zomato_take_several_pos_and_a_frozen_indent_takes_one_more(backend):
+    """30 Nov: Zepto / Zomato send POs in parts. An indent the first PO froze before the change takes more POs."""
+    assert indents.is_multi_po("Zepto") and indents.is_multi_po("zomato") and not indents.is_multi_po("Flipkart")
+    hdr = IndentHeader(**{**H.to_dict(), "customer": "Zepto"})
+    iid = indents.submit_new(hdr, [HASS, BLUE], "s@x.com")
+    assert indents.freeze(iid, 1, "a.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 20}) == (1, False)
+    v = indents.end_pos(iid, 1, "s@x.com")                      # closed: nothing more
+    info = indents.po_info(indents.read_po_freeze(), iid)
+    assert not indents.can_add_po("Zepto", "Frozen", info) and indents.latest_po()[iid].get("_ended")
+    with pytest.raises(indents.FrozenError):
+        indents.freeze(iid, v, "late.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 1})
+    # an indent frozen by its first PO (as before 30 Nov): one more PO is added, it stays Frozen
+    other = IndentHeader(**{**hdr.to_dict(), "store": "Store B"})
+    old = indents.submit_new(other, [HASS, BLUE], "s@x.com")
+    df = indents.prepare(backend.read(INDENT_LINES))
+    cur = indents.snapshot(df, old)
+    v2, _ = indents._status_row(backend, df, cur, "Frozen", "s@x.com", "PO uploaded", "a.pdf; indent frozen")
+    backend.append_dicts(PO_FREEZE, [indents._po_row(cur, v2, indents.PO_KIND, "s@x.com", "t", "a.pdf", "", "P1",
+                                                     {HASS.customer_sku_name: 20})])
+    indents.clear_cache()
+    info = indents.po_info(indents.read_po_freeze(), old)
+    assert indents.can_add_po("Zepto", "Frozen", info) and not indents.latest_po()[old].get("_ended")
+    assert indents.freeze(old, v2, "b.pdf", "s@x.com", po_number="P2",
+                          po_qty={HASS.customer_sku_name: 10, BLUE.customer_sku_name: BLUE.qty}) == (v2, True)
+    cur = indents.snapshot(indents.read_lines(fresh=True), old)
+    info = indents.po_info(indents.read_po_freeze(), old)
+    assert cur.status == "Frozen" and info["pos"] == 2 and info["numbers"] == ["P1", "P2"]
+    assert all(r["ok"] for r in indents.po_vs_indent(cur.lines, info))       # 20 + 10 = 30

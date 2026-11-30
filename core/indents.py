@@ -647,6 +647,13 @@ def lock(indent_id: str, base_version: int, user: str) -> int:
     return new_v
 
 
+def can_add_po(customer: str, status: str, info: dict) -> bool:
+    """A multi-PO customer's indent that is already Frozen by a PO (not closed with End of POs) still takes more
+    POs (30 Nov: Zepto / Zomato became multi-PO; their earlier indents were frozen by the first PO)."""
+    return (is_multi_po(customer) and status == STATUS_FROZEN and int(info.get("pos") or 0) > 0
+            and not info.get("ended"))
+
+
 def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
            po_file_link: str = "", po_qty: dict | None = None, po_number: str = "",
            po_has_extra: bool = False, replace: bool = False) -> tuple[int, bool]:
@@ -662,6 +669,12 @@ def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
     stamp = config.now_iso()
     if replace and cur is not None and cur.status == STATUS_FROZEN and not is_multi_po(cur.header.customer):
         # owner: a wrong PO is replaced by a new upload; only the latest PO counts
+        backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
+                                                 po_file_link, po_number, po_qty)])
+        clear_cache()
+        return cur.version, True
+    if cur is not None and can_add_po(cur.header.customer, cur.status, po_info(read_po_freeze(), indent_id)):
+        # one more PO for an indent the first PO already froze: added, the indent stays Frozen
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
         clear_cache()
@@ -775,14 +788,18 @@ def latest_po() -> dict[str, dict]:
     if po is None or po.empty or "indent_id" not in po.columns:
         return {}
     out: dict[str, dict] = {}
+    ended: set[str] = set()
     for r in po.to_dict("records"):
         if str(r.get("kind", "") or "").strip().lower() == PO_END:
+            ended.add(str(r.get("indent_id", "")))
             continue
         iid = str(r.get("indent_id", ""))
         prev = out.get(iid)
         nums = ([prev["po_number"]] if prev and prev.get("po_number") else []) + \
             ([str(r.get("po_number", "") or "").strip()] if str(r.get("po_number", "") or "").strip() else [])
         out[iid] = {**r, "_pos": (prev["_pos"] if prev else 0) + 1, "po_number": ", ".join(nums)}
+    for iid in ended & set(out):
+        out[iid]["_ended"] = True          # End of POs was pressed: no more POs for this indent
     return out
 
 
@@ -855,7 +872,7 @@ def po_vs_indent(lines: list[IndentLine], info: dict, item_map: dict | None = No
 
 
 __all__ = ["find_duplicate", "DuplicateError", "edit_deadline", "can_edit", "deadline_text", "delivery_bounds", "date_allowed", "created_at", "CutoffError", "read_lines", "current_rows", "summary", "versions", "snapshot", "validate",
-           "submit_new", "submit_update", "freeze", "lock", "end_pos", "po_info", "po_vs_indent", "is_multi_po",
+           "submit_new", "submit_update", "freeze", "lock", "end_pos", "po_info", "po_vs_indent", "is_multi_po", "can_add_po",
            "next_indent_id", "build_rows",
            "ConflictError", "FrozenError", "NothingChangedError", "fmt_num"]
 

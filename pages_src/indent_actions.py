@@ -75,8 +75,11 @@ def _po_dialog(indent_id: str, user: User) -> None:
     info = indents.po_info(indents.read_po_freeze(), indent_id) if multi else None
     blocked = ""
     replacing = cur.status == STATUS_FROZEN and user.is_owner and not multi
+    adding = multi and indents.can_add_po(cur.header.customer, cur.status, info)   # frozen by an earlier PO
     if replacing:
         st.warning("This indent already has a PO. Uploading again **replaces** it (only the new PO counts).")
+    elif adding:
+        pass
     elif cur.status not in WAITING_FOR_PO:
         blocked = f"This indent is {cur.status.lower()}; no more POs can be added."
     elif _unsaved_here(indent_id):
@@ -90,8 +93,10 @@ def _po_dialog(indent_id: str, user: User) -> None:
         return
     if multi:
         st.info(f"{cur.header.customer}: add every PO for this indent, one at a time "
-                f"({info['pos']} received so far). Press **End of POs** after the last one; the indent "
-                "is then frozen and the differences are shown.", icon=":material/library_add:")
+                f"({info['pos']} received so far). " + (
+                    "This indent is already frozen; the new PO is **added** to the earlier one(s)." if adding else
+                    "Press **End of POs** after the last one; the indent is then frozen and the differences "
+                    "are shown."), icon=":material/library_add:")
     pre = _prefill(indent_id)
     can_freeze = config.can_freeze(cur.header.customer) and not multi and not replacing
     ways = ["Upload PO", "Freeze"] if config.po_first(cur.header.customer) else ["Freeze", "Upload PO"]

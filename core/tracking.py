@@ -85,7 +85,7 @@ def po_rows(lines: pd.DataFrame, po: pd.DataFrame, ids) -> pd.DataFrame:
             state_ = "No PO yet"
         elif info["qty"] is None:
             state_ = "PO without item qty"
-        elif indents.is_multi_po(h.customer) and not info["ended"]:
+        elif indents.is_multi_po(h.customer) and not info["ended"] and cur.status != "Frozen":
             state_ = f"{info['pos']} PO(s), more coming"
         else:
             state_ = ""

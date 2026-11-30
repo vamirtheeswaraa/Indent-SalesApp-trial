@@ -824,3 +824,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Submit rule (27 Nov 10:25 PM, user)** on Production Detail Process (`processed2.submit_block`): nothing below
   **95 %** of the kg used can be submitted; below **100 %** (even 98 %) a **comment** is required. Save (draft) is
   not held back. The day can't be confirmed while a saved item fails this. Items submitted before the rule stay.
+### 30 Nov (user): Zepto and Zomato send several POs
+
+- `multi_po_customers` default is now **Swiggy, Zepto, Zomato**: any number of POs per indent, summed; **End of POs**
+  freezes it. (A Streamlit secret `multi_po_customers`, if set, still wins.)
+- **A frozen indent of a multi-PO customer takes more POs** when it was frozen by a PO and End of POs was never
+  pressed (`indents.can_add_po`; `freeze` appends the PO, the indent stays Frozen) — so the Zepto / Zomato indents
+  of the days before the change (any delivery date) can get their missing POs: Upload PO → **PO done** → **Add
+  another PO**; All indents card / Open → **Add PO**. After End of POs nothing more is added.
+- Such frozen indents show their real differences (not "more POs coming") in the tracker and the Indent_vs_PO tab.
+- Checked on 30 Nov: no Zepto / Zomato indent had two PO rows, so summing changes no old figure.

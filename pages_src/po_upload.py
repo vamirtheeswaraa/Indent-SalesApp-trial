@@ -85,6 +85,12 @@ def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
             if c[1].button("Upload PO", icon=":material/upload_file:", key=f"po_up_{r.indent_id}",
                            type="primary", width="stretch"):
                 indent_actions.ask("po", r.indent_id)
+        elif r.status == "Frozen" and indents.is_multi_po(r.customer) and r.indent_id in po \
+                and not po[r.indent_id].get("_ended"):
+            # 30 Nov: Zepto / Zomato / Swiggy send several POs; one more can be added to a frozen indent
+            if c[1].button("Add another PO", icon=":material/library_add:", key=f"po_more_{r.indent_id}",
+                           width="stretch"):
+                indent_actions.ask("po", r.indent_id)
         else:
             c[1].button("PO done", icon=":material/lock:", key=f"po_dn_{r.indent_id}",
                         disabled=True, width="stretch")
