@@ -10,30 +10,34 @@ from pages_src import common, state
 
 
 def render() -> None:
-    _, mid, _ = st.columns([1, 1.2, 1])
-    with mid:
-        st.markdown("## MT Indent")
-        st.caption("MT Direct Sales · sales-order indents")
-        common.show_flash()
-        with st.form("login"):
-            email = st.text_input("Work email", placeholder="name@company.com")
-            pin = st.text_input("PIN", type="password", max_chars=6, placeholder="4–6 digits")
-            submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
-        if submitted:
-            _do_login(email, pin)
-        st.caption("Forgot your PIN or need access? Ask the indent owner to set one for you.")
-        with st.expander("Admin: how to give someone access"):
-            st.markdown(
-                "1. Sign in with the **owner email** (the `owner_email` in the app secrets). "
-                "The first time, use the `owner_initial_pin`, then set your own PIN in the "
-                "sidebar under **Change my PIN**.\n"
-                "2. Open **🔑 Access** in the left sidebar (only the owner sees it).\n"
-                "3. Under **Add a user**, enter their work email, name, role (**sales**, or "
-                "**owner** for another admin) and a 4–6 digit PIN, then press **Add user**.\n"
-                "4. Send them the app link, their email and the PIN privately. They can change "
-                "the PIN after signing in.\n"
-                "5. To block someone, open **Manage a user** on the same page and press "
-                "**Revoke access**; **Reset PIN** sets a new PIN if they forget it.")
+    """Sign in (Glass redesign, 30 Nov): one glass card, brand on the left, e-mail + PIN on the right."""
+    common.html("<div style='height:9vh'></div>")
+    _, mid, _ = st.columns([1, 2.6, 1])
+    with mid, common.card("signin"):
+        left, right = st.columns([1, 1.1], gap="large")
+        left.markdown("<div class='gl-brand' style='font-size:0'><i style='width:52px;height:52px;font-size:26px'>🍎"
+                      "</i></div><h1 style='font-size:2.2rem !important;margin-top:.8rem'>Sign in</h1>"
+                      "<div class='gl-d' style='font-size:15.5px'>to continue to MT Indent</div>",
+                      unsafe_allow_html=True)
+        with right:
+            common.show_flash()
+            with st.form("login", border=False):
+                email = st.text_input("Work e-mail", placeholder="name@ninjacart.com")
+                pin = st.text_input("PIN (4–6 digits)", type="password", max_chars=6, placeholder="4–6 digits")
+                submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
+            if submitted:
+                _do_login(email, pin)
+            st.caption("Forgot your PIN? Ask your owner to reset it. You stay signed in for 24 hours on this device.")
+    with mid, st.expander("Admin: how to give someone access"):
+        st.markdown(
+            "1. Sign in with the **owner email** (the `owner_email` in the app secrets). "
+            "The first time, use the `owner_initial_pin`, then set your own PIN in the "
+            "side menu under **Change my PIN**.\n"
+            "2. Open **🔑 Access** in the side menu.\n"
+            "3. Add the user: work email, name, role and a 4–6 digit PIN.\n"
+            "4. Send them the app link, their email and the PIN privately. They can change "
+            "the PIN after signing in.\n"
+            "5. To block someone, revoke access on the same page; **Reset PIN** sets a new PIN if they forget it.")
 
 
 def _do_login(email: str, pin: str) -> None:

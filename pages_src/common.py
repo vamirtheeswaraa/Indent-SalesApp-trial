@@ -7,7 +7,7 @@ from core import auth, config, indents, masters
 from core.sheets import SheetError, get_backend
 from core.schema import role_name
 
-ACCENT = "#0b57d0"   # 27 Nov: Material look (was green #1c6b49)
+ACCENT = "#0b63d6"   # 30 Nov: Glass look (was #0b57d0 Material, green #1c6b49 before)
 
 # Filled in by app.py so pages can call st.switch_page(PAGES["indent"]).
 PAGES: dict[str, object] = {}
@@ -164,121 +164,205 @@ _CSS = f"""
 """
 
 
-# 27 Nov (user): "G - Material, mail-style" look. Styling only: colours, shapes and type.
-# It comes after _CSS and only overrides how things look; no rule here hides, moves or
-# resizes anything, so taking this block out of inject_css() gives the old look back.
+# 30 Nov (user): the "Glass" redesign (preview canvas section "Glass redesign"). Styling of every page:
+# soft colour wash behind, floating frosted menu, white glass cards, blue pill buttons. Revert point on
+# GitHub: branch trial-before-glass-redesign.
 _THEME_CSS = """
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap');
-  @import url('https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..700&display=swap');
-  @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
-  /* "G - Material, mail-style" look, colours and shapes as in the mockup (user 27 Nov 11:16 PM). */
-  :root { --g-bg:#f0f4f9; --g-on:#1f1f1f; --g-ov:#444746; --g-out:#747775; --g-olv:#c4c7c5; --g-p:#0b57d0;
-      --g-pc:#d3e3fd; --g-opc:#041e49; --g-sc:#c2e7ff; --g-osc:#001d35; --g-sch:#e9eef6; --g-hov:#f2f6fc; }
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  :root { --gl-on:#0e1726; --gl-ov:#485468; --gl-out:#9aa7ba; --gl-olv:#d5dde8; --gl-p:#0b63d6;
+      --gl-line:rgba(14,23,38,.08); --gl-hov:rgba(11,99,214,.06); --gl-tn:rgba(255,255,255,.55);
+      --gl-b:rgba(255,255,255,.8); --gl-card:rgba(255,255,255,.9); --gl-sh:0 10px 30px rgba(40,60,100,.1);
+      --gl-blur:blur(22px) saturate(1.8); --gl-font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Segoe UI',system-ui,sans-serif; }
 
-  /* ---- page: grey-blue ground, the content on one white rounded sheet ---- */
-  .stApp { background: var(--g-bg) !important; font-family: 'Google Sans', 'Google Sans Flex', 'Roboto', system-ui, sans-serif; }
-  [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stMain"] { background: transparent !important; }
-  .block-container, [data-testid="stMainBlockContainer"] { background: #ffffff; border-radius: 24px; }
-  .stApp button, .stApp input, .stApp textarea, [data-testid="stMarkdownContainer"] p,
-  [data-testid="stMarkdownContainer"] li, [data-testid="stWidgetLabel"] p,
-  .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .mt-h { font-family: 'Google Sans', 'Google Sans Flex', 'Roboto', system-ui, sans-serif; }
-  .stApp h1, .stApp h2, .stApp h3, .mt-h { font-weight: 400 !important; }
-  .mt-muted, .mt-h span, [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {
-      color: var(--g-ov) !important; opacity: 1 !important; }
+  /* ---- page: soft colour wash, no white sheet ---- */
+  .stApp { background: radial-gradient(700px 520px at 8% 0%, #cfe3ff 0, transparent 60%),
+      radial-gradient(620px 520px at 100% 18%, #ffe1ec 0, transparent 60%),
+      radial-gradient(720px 600px at 50% 100%, #d6f5ea 0, transparent 60%), #f2f5fa !important;
+      background-attachment: fixed !important; color: var(--gl-on); }
+  [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stMain"], [data-testid="stBottom"] > div { background: transparent !important; }
+  .block-container, [data-testid="stMainBlockContainer"] { background: transparent; padding-top: 2.2rem; max-width: 1400px; }
+  .stApp, .stApp button, .stApp input, .stApp textarea, [data-testid="stMarkdownContainer"],
+  [data-testid="stWidgetLabel"] p, .stApp h1, .stApp h2, .stApp h3, .stApp h4 { font-family: var(--gl-font); }
+  .stApp h1 { font-size: 2rem !important; font-weight: 600 !important; letter-spacing: -.01em; line-height: 1.15; padding: 0 !important; }
+  .stApp h3 { font-weight: 600 !important; letter-spacing: -.01em; }
+  .stApp h4 { font-weight: 600 !important; }
+  .mt-muted, [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * { color: var(--gl-ov) !important; opacity: 1 !important; }
+  a { color: var(--gl-p); }
 
-  /* ---- side menu: on the ground colour, current page as a pale blue pill ---- */
-  [data-testid="stSidebar"] { background: var(--g-bg) !important; border-right: 0; }
-  [data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] { background: transparent !important; }
-  [data-testid="stSidebarNav"] a { border-radius: 999px; }
-  [data-testid="stSidebarNav"] a[aria-current="page"] { background: var(--g-pc) !important; }
-  [data-testid="stSidebarNav"] a[aria-current="page"] span { color: var(--g-opc) !important; font-weight: 700; }
+  /* ---- side menu: one floating frosted panel ---- */
+  section[data-testid="stSidebar"] { background: transparent !important; border-right: 0 !important; }
+  section[data-testid="stSidebar"] > div { background: transparent !important; }
+  [data-testid="stSidebarContent"] { position: relative; margin: 12px; border-radius: 28px; height: calc(100% - 24px);
+      background: rgba(255,255,255,.46) !important; border: 1px solid var(--gl-b);
+      -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+      box-shadow: 0 10px 30px rgba(40,60,100,.14), inset 0 1px 0 rgba(255,255,255,.95); }
+  [data-testid="stSidebarNav"] { margin-top: 3.4rem; }
+  [data-testid="stSidebarNav"] a { border-radius: 999px; padding-left: .75rem; }
+  [data-testid="stSidebarNav"] a:hover { background: var(--gl-hov) !important; }
+  [data-testid="stSidebarNav"] a[aria-current="page"] { background: rgba(255,255,255,.92) !important;
+      box-shadow: 0 2px 10px rgba(40,60,100,.14), inset 0 1px 0 #fff; }
+  [data-testid="stSidebarNav"] a[aria-current="page"] span { color: var(--gl-on) !important; font-weight: 600; }
+  [data-testid="stNavSectionHeader"], [data-testid="stNavSectionHeader"] * { color: var(--gl-ov) !important; font-weight: 600 !important; }
+  .st-key-sb_top { position: absolute; top: 1rem; left: 1rem; right: 3.2rem; z-index: 3; }
+  .gl-brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; color: var(--gl-on); }
+  .gl-brand i { width: 32px; height: 32px; border-radius: 30%; background: var(--gl-p); display: flex; align-items: center;
+      justify-content: center; font-style: normal; font-size: 16px; }
+  .gl-me { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--gl-line); padding-top: 12px; }
+  .gl-me b { font-weight: 600; } .gl-me span.r { display: block; font-size: 12.5px; color: var(--gl-ov); }
+  .gl-av { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; background: #d3e3fd; color: #041e49;
+      display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+  [data-testid="stSidebarUserContent"] .stButton button, [data-testid="stSidebarUserContent"] [data-testid="stLinkButton"] a {
+      min-height: 2.1rem; padding: .2rem .7rem; font-size: .86rem; }
 
-  /* ---- buttons: pills; blue filled, pale blue tonal ---- */
-  .stButton button, .stDownloadButton button, .stFormSubmitButton button, [data-testid="stLinkButton"] a {
-      border-radius: 999px !important; font-weight: 500;
-      transition: transform .4s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease; }
-  .stButton button:hover, .stDownloadButton button:hover, .stFormSubmitButton button:hover {
-      box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15); }
-  .stButton button:active, .stDownloadButton button:active, .stFormSubmitButton button:active { transform: scale(.94); }
-  [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-secondaryFormSubmit"] {
-      background: var(--g-sc) !important; border: 1px solid transparent !important; }
-  [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-secondary"] *,
-  [data-testid="stBaseButton-secondaryFormSubmit"], [data-testid="stBaseButton-secondaryFormSubmit"] * { color: var(--g-osc) !important; }
-  .st-key-home_po_btn button { background: var(--g-sc) !important; border-color: transparent !important; }
-  .st-key-home_po_btn button, .st-key-home_po_btn button * { color: var(--g-osc) !important; }
-  .st-key-home_po_btn button:hover { background: #b3dcf7 !important; }
+  /* ---- buttons: pills, blue filled for the main action, white glass for the rest ---- */
+  .stButton button, .stDownloadButton button, .stFormSubmitButton button, [data-testid="stLinkButton"] a,
+  [data-testid="stPopover"] button {
+      border-radius: 999px !important; font-weight: 600 !important; min-height: 2.5rem;
+      transition: transform .4s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease, background .2s ease; }
+  .stButton button:active, .stDownloadButton button:active, .stFormSubmitButton button:active { transform: scale(.95); }
+  [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
+      background: var(--gl-p) !important; border-color: var(--gl-p) !important; color: #fff !important;
+      box-shadow: 0 6px 16px rgba(11,99,214,.25); }
+  [data-testid="stBaseButton-primary"] *, [data-testid="stBaseButton-primaryFormSubmit"] * { color: #fff !important; }
+  [data-testid="stBaseButton-secondary"], [data-testid="stBaseButton-secondaryFormSubmit"], [data-testid="stPopover"] button,
+  .stDownloadButton button, [data-testid="stLinkButton"] a {
+      background: rgba(255,255,255,.85) !important; border: 1px solid var(--gl-olv) !important; color: var(--gl-on) !important; }
+  [data-testid="stBaseButton-secondary"] *, .stDownloadButton button *, [data-testid="stLinkButton"] a * { color: var(--gl-on) !important; }
+  [data-testid="stBaseButton-secondary"]:hover, .stDownloadButton button:hover { border-color: var(--gl-out) !important;
+      box-shadow: 0 4px 14px rgba(40,60,100,.12); }
+  [data-testid="stBaseButton-tertiary"], [data-testid="stBaseButton-tertiary"] * { color: var(--gl-p) !important; font-weight: 600 !important; }
+  .st-key-home_po_btn button { background: rgba(255,255,255,.85) !important; border: 1px solid var(--gl-olv) !important; }
+  .st-key-home_po_btn button, .st-key-home_po_btn button * { color: var(--gl-on) !important; }
 
-  /* ---- chips (customers, stores, cities): outlined, 8 px corners, pale blue when chosen ---- */
-  button[data-variant="pills"] { background: transparent !important; color: var(--g-ov) !important;
-      border: 1px solid var(--g-out) !important; border-radius: 8px !important; box-shadow: none !important;
-      font-weight: 500 !important; min-height: 2rem; transition: transform .4s cubic-bezier(.34,1.56,.64,1), background .2s ease; }
-  button[data-variant="pills"]:hover:not([aria-disabled="true"]):not(:disabled) {
-      transform: none; box-shadow: none !important; background: var(--g-hov) !important; border-color: var(--g-out) !important; }
-  button[data-variant="pills"]:active { transform: scale(.93); }
-  button[data-variant="pills"][aria-checked="true"] { background: var(--g-sc) !important; color: var(--g-osc) !important;
-      border: 1px solid var(--g-sc) !important; box-shadow: none !important; }
+  /* ---- chips (customers, stores, cities, filters): glass pills, blue when chosen ---- */
+  button[data-variant="pills"] { background: var(--gl-tn) !important; color: var(--gl-on) !important;
+      border: 1px solid var(--gl-b) !important; border-radius: 999px !important; font-weight: 500 !important;
+      -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+      box-shadow: 0 4px 14px rgba(40,60,100,.1), inset 0 1px 0 rgba(255,255,255,.9) !important; min-height: 2.15rem; }
+  button[data-variant="pills"]:hover:not([aria-disabled="true"]):not(:disabled) { transform: translateY(-1px);
+      border-color: var(--gl-b) !important; background: rgba(255,255,255,.8) !important; }
+  button[data-variant="pills"][aria-checked="true"] { background: var(--gl-p) !important; color: #fff !important;
+      border-color: var(--gl-p) !important; box-shadow: 0 6px 16px rgba(11,99,214,.25) !important; }
 
-  /* ---- day switch: outlined pill, pale blue chosen half ---- */
-  [role="radiogroup"]:has(> button[data-variant="segmented_control"]) { background: transparent;
-      border: 1px solid var(--g-out); border-radius: 20px; box-shadow: none; padding: 0; overflow: hidden; }
-  button[data-variant="segmented_control"] { border-radius: 999px !important; color: var(--g-ov) !important; font-weight: 500 !important; }
-  button[data-variant="segmented_control"]:hover { background: var(--g-hov) !important; color: var(--g-on) !important; }
-  button[data-variant="segmented_control"][aria-checked="true"] { background: var(--g-sc) !important; color: var(--g-osc) !important; }
+  /* ---- switches (day, view): glass track, white chosen part ---- */
+  [role="radiogroup"]:has(> button[data-variant="segmented_control"]) { background: var(--gl-tn); border: 1px solid var(--gl-b);
+      border-radius: 22px; padding: 3px; gap: 2px; -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+      box-shadow: 0 4px 14px rgba(40,60,100,.1), inset 0 1px 0 rgba(255,255,255,.9); flex-wrap: wrap; }
+  button[data-variant="segmented_control"] { border-radius: 999px !important; color: var(--gl-ov) !important; font-weight: 500 !important;
+      background: transparent !important; border: 0 !important; }
+  button[data-variant="segmented_control"]:hover { background: rgba(255,255,255,.5) !important; color: var(--gl-on) !important; }
+  button[data-variant="segmented_control"][aria-checked="true"] { background: #fff !important; color: var(--gl-on) !important;
+      box-shadow: 0 2px 10px rgba(40,60,100,.14); }
 
-  /* ---- tiles: flat tonal cards ---- */
-  .mt-tile, .mt-tile.info, .mt-tile.good, .mt-tile.warn, .mt-tile.bad { background: var(--g-sch); color: var(--g-on);
-      border: 0; border-radius: 16px; box-shadow: none; }
-  .mt-tile .lbl, .mt-tile .sub { color: var(--g-ov); font-weight: 500; }
-  .mt-tile .val, .mt-tile.good .val, .mt-tile.warn .val, .mt-tile.bad .val, .mt-tile.info .val {
-      color: var(--g-on); font-weight: 400; font-family: 'Google Sans', 'Google Sans Flex', 'Roboto', system-ui, sans-serif; }
+  /* ---- tiles: frosted, tinted by meaning ---- */
+  .mt-tile, .mt-tile.info, .mt-tile.good, .mt-tile.warn, .mt-tile.bad { border-radius: 16px; padding: 14px 18px;
+      background: rgba(255,255,255,.55); color: var(--gl-on); border: 1px solid var(--gl-b);
+      -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+      box-shadow: 0 4px 14px rgba(40,60,100,.1), inset 0 1px 0 rgba(255,255,255,.9); }
+  .mt-tile.info { background: rgba(221,233,251,.72); color: #123a80; } .mt-tile.good { background: rgba(220,243,229,.72); color: #0b5a3c; }
+  .mt-tile.warn { background: rgba(253,235,203,.72); color: #7a4400; } .mt-tile.bad { background: rgba(253,226,225,.75); color: #8a1c1c; }
+  .mt-tile .lbl, .mt-tile .sub { color: inherit !important; opacity: .9; font-weight: 600; }
+  .mt-tile .val, .mt-tile.good .val, .mt-tile.warn .val, .mt-tile.bad .val, .mt-tile.info .val { color: inherit !important;
+      font-size: 2rem; font-weight: 700; letter-spacing: -.02em; }
 
-  /* ---- rows: list lines on the sheet, not cards ---- */
-  .mt-line, .mt-crow { border: 0; border-bottom: 1px solid var(--g-sch); border-radius: 12px; background: transparent;
-      box-shadow: none; transition: background .2s ease, box-shadow .2s ease; }
-  .mt-line.done, .mt-crow.done { border-left-color: transparent; }
-  .mt-line:hover, .mt-crow:hover { background: var(--g-hov); box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15); }
-  .mt-line .st, .mt-chip { border-radius: 8px; font-weight: 500; }
-  .mt-line .st.done, .mt-chip.done { background: #c4eed0; color: #072711; border-color: transparent; }
-  .mt-line .st.open, .mt-chip.open { background: #ffdf99; color: #3d2e00; border-color: transparent; }
-  .mt-chip.none { background: var(--g-sch); color: var(--g-ov); border-color: transparent; }
-  .mt-chip.cnl { background: #f9dedc; color: #601410; border-color: transparent; }
-  .mt-line .ct, .mt-line .cnt, .mt-crow .cnt { color: var(--g-ov); }
-  .mt-bar { background: var(--g-sch); }
-  .mt-strip { border-color: var(--g-olv); background: var(--g-sch); border-radius: 16px; }
-  .mt-strip b { color: var(--g-p); }
-  .mt-cust, [class*="st-key-mtcard"], .st-key-mt_delivery_card { background: #ffffff;
-      border-color: var(--g-olv) !important; border-radius: 16px !important; box-shadow: none; }
+  /* ---- cards: white glass with a soft shadow (common.card and the old card boxes) ---- */
+  [class*="st-key-glc_"], [class*="st-key-mtcard"], [class*="st-key-mi_card_"], .st-key-mt_delivery_card, .mt-cust,
+  [data-testid="stForm"], [data-testid="stExpander"] details {
+      background: var(--gl-card) !important; border: 1px solid rgba(255,255,255,.85) !important; border-radius: 22px !important;
+      box-shadow: var(--gl-sh) !important; }
+  [class*="st-key-glc_"] { padding: 18px 20px !important; gap: .7rem; }
+  [class*="st-key-glc_"] [class*="st-key-glc_"] { box-shadow: none !important; border-color: var(--gl-line) !important; background: #fff !important; }
+  [class*="st-key-mi_card_"], [class*="st-key-mtcard"] { padding: 4px 6px; }
+  [class*="st-key-glc_"] [data-testid="stForm"], [class*="st-key-glc_"] [data-testid="stExpander"] details {
+      background: transparent !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  [data-testid="stSidebar"] [data-testid="stForm"], [data-testid="stSidebar"] [data-testid="stExpander"] details {
+      background: transparent !important; box-shadow: none !important; border-color: var(--gl-line) !important; border-radius: 14px !important; }
+
+  /* ---- list rows, chips and small labels ---- */
+  .gl-list { display: flex; flex-direction: column; }
+  .gl-li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 54px; padding: 8px 4px;
+      border-bottom: 1px solid var(--gl-line); }
+  .gl-li:last-child { border-bottom: 0; }
+  .gl-li .who { flex: 1 1 200px; min-width: 0; } .gl-li .who b { font-weight: 600; }
+  .gl-li .d, .gl-d { font-size: 13.5px; color: var(--gl-ov); }
+  .gl-li .meta { font-size: 13.5px; color: var(--gl-ov); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .gl-chip, .mt-line .st, .mt-chip { display: inline-block; padding: 3px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+      white-space: nowrap; border: 0 !important; }
+  .gl-chip.ok, .mt-line .st.done, .mt-chip.done { background: #c4eed0; color: #072711; }
+  .gl-chip.wt, .mt-line .st.open, .mt-chip.open { background: #ffdf99; color: #3d2e00; }
+  .gl-chip.nt, .mt-chip.none { background: #e9eef6; color: #444746; }
+  .gl-chip.bad, .mt-chip.cnl { background: #f9dedc; color: #601410; }
+  .gl-chip.org { background: #ffe1c2; color: #5a2e00; } .gl-chip.info { background: #e8f0fe; color: #174ea6; }
+  .gl-sum { font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--gl-ov); }
+  .gl-kv { display: flex; justify-content: space-between; gap: 12px; font-size: 14.5px; padding: 8px 0; border-bottom: 1px solid var(--gl-line); }
+  .gl-kv:last-child { border-bottom: 0; } .gl-kv span:first-child { color: var(--gl-ov); } .gl-kv span:last-child { text-align: right; }
+  .gl-big { font-size: 2.4rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; }
+  .gl-ring { flex: 0 0 84px; width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .gl-ring div { width: 64px; height: 64px; border-radius: 50%; background: #fff; display: flex; align-items: center;
+      justify-content: center; font-weight: 700; font-size: 18px; }
+  .gl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .gl-bar { height: 6px; border-radius: 3px; background: var(--gl-line); overflow: hidden; } .gl-bar div { height: 6px; }
+  .gl-split { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--gl-line); } .gl-split div { height: 12px; }
+  .gl-leg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--gl-ov); }
+  .gl-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .gl-tl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+  .gl-tl span { padding: 3px 9px; border-radius: 999px; background: #eef2f8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .gl-tl .u { background: #e6f4ea; color: #137333; font-weight: 700; } .gl-tl .d { background: #fce8e6; color: #c5221f; font-weight: 700; }
+  .gl-tl .y { background: #fff3cd; color: #7a5200; font-weight: 700; } .gl-tl .p { background: #e8f0fe; color: #174ea6; font-weight: 700; }
+  .gl-pipe { display: flex; align-items: flex-start; overflow-x: auto; padding: 2px 0; }
+  .gl-pp { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 70px; font-size: 11.5px; color: var(--gl-ov); text-align: center; }
+  .gl-pp i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #c9d2df; box-sizing: border-box; display: flex;
+      align-items: center; justify-content: center; font-style: normal; font-size: 12px; background: #fff; }
+  .gl-pp.y i { background: #1a8f5a; border-color: #1a8f5a; color: #fff; } .gl-pp.n i { border-color: #e0a63a; background: #fff6e0; }
+  .gl-pl { flex: 1 1 auto; height: 2px; min-width: 14px; background: #c9d2df; margin-top: 10px; } .gl-pl.y { background: #1a8f5a; }
+  .gl-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .gl-st { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 6px; border-radius: 999px; font-size: 14px;
+      font-weight: 600; background: var(--gl-tn); border: 1px solid var(--gl-b); color: var(--gl-ov); }
+  .gl-st b { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12.5px; background: rgba(14,23,38,.08); color: var(--gl-on); }
+  .gl-st.done b { background: #1a8f5a; color: #fff; } .gl-st.on { background: var(--gl-p); border-color: var(--gl-p); color: #fff; }
+  .gl-st.on b { background: #fff; color: var(--gl-p); }
+  .gl-sep { width: 22px; height: 2px; background: var(--gl-olv); border-radius: 1px; }
+  .gl-name b { font-weight: 600; } .gl-name .d { font-size: 13px; color: var(--gl-ov); }
+
+  /* old home / card bits in the new colours */
+  .mt-line, .mt-crow { border: 0; border-bottom: 1px solid var(--gl-line); border-radius: 0; background: transparent; box-shadow: none; }
+  .mt-strip { border: 1px solid var(--gl-line); background: rgba(255,255,255,.6); border-radius: 14px; }
+  .mt-strip b { color: var(--gl-ov); font-weight: 600; }
+  .mt-bar { background: var(--gl-line); }
+  .mt-badge { border-radius: 8px; border: 0; padding: 3px 10px; font-size: 12.5px; }
+  .mt-badge.sub { background: #ffdf99; color: #3d2e00; } .mt-badge.frz { background: #c4eed0; color: #072711; }
+  .mt-badge.cnl { background: #f9dedc; color: #601410; }
+
+  /* ---- search on top of every page ---- */
+  .st-key-gl_search [data-baseweb="input"] { border-radius: 999px !important; height: 46px; background: var(--gl-tn) !important;
+      border: 1px solid var(--gl-b) !important; -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
+      box-shadow: 0 4px 14px rgba(40,60,100,.1), inset 0 1px 0 rgba(255,255,255,.9); padding-left: .6rem; }
+  .st-key-gl_search [data-baseweb="input"] > div, .st-key-gl_search input { background: transparent !important; }
 
   /* ---- Streamlit's own boxes ---- */
-  [data-testid="stExpander"] details { border-radius: 16px; background: #ffffff; border-color: var(--g-olv); }
-  [data-testid="stDataFrame"], [data-testid="stTable"] { border-radius: 12px; overflow: hidden; }
-  [data-testid="stAlert"] { border-radius: 16px; }
-  [data-testid="stFileUploaderDropzone"] { border-radius: 16px; background: #ffffff; border: 1px dashed var(--g-out); }
+  [data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"], [data-testid="stNumberInputContainer"] {
+      border-radius: 12px !important; border-color: var(--gl-olv) !important; background: #fff; }
+  [data-testid="stDataFrame"], [data-testid="stTable"] { border-radius: 12px; overflow: hidden; background: #fff; }
+  [data-testid="stAlert"] { border-radius: 14px; }
+  [data-testid="stFileUploaderDropzone"] { border-radius: 14px; background: #f5f7fa; border: 1px dashed var(--gl-out); }
   [data-testid="stDialog"] div[role="dialog"] { border-radius: 28px; }
-  [data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"] {
-      border-radius: 4px !important; border-color: var(--g-out) !important; }
-  [data-testid="stForm"] { background: #ffffff; border: 1px solid var(--g-olv) !important; border-radius: 28px; }
-  [data-testid="stSidebar"] [data-testid="stForm"] { background: transparent; border: 0 !important; }
+  [data-testid="stTabs"] button[role="tab"][aria-selected="true"] p { color: var(--gl-p); font-weight: 600; }
+  [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background: var(--gl-p); }
 
-  /* ---- tables the app draws itself (hourly tracker, st.table): mail-list rows.
-     Taller rows, faint lines, the whole row lights up under the pointer. ---- */
-  .stApp table.tk, .stApp [data-testid="stTable"] table { font-family: 'Google Sans', 'Google Sans Flex', 'Roboto', system-ui, sans-serif;
-      font-size: 14px; border-collapse: collapse; }
-  .stApp table.tk th, .stApp [data-testid="stTable"] th { font-weight: 500; color: var(--g-ov); background: #ffffff;
-      padding: 10px 10px; border: 0; border-bottom: 1px solid var(--g-sch); }
-  .stApp table.tk td, .stApp [data-testid="stTable"] td { padding: 10px 10px; border: 0; border-bottom: 1px solid var(--g-sch);
-      transition: background .15s ease; }
-  .stApp table.tk tr:hover td, .stApp [data-testid="stTable"] tr:hover td { background: var(--g-hov);
-      box-shadow: inset 0 1px 0 #dadce0, inset 0 -1px 0 #dadce0; }
-  .stApp table.tk tr.c0 td { background: var(--g-hov); color: var(--g-on); font-weight: 700; font-size: 15px; }
-  .stApp table.tk tr.c1 td { background: #ffffff; color: var(--g-on); font-weight: 700; }
-  .stApp table.tk td.po { border-left: 1px solid var(--g-sch); }
-  .stApp table.tk .m { color: var(--g-out); }
-  .stApp table.tk .ok { background: #c4eed0; color: #072711; border-radius: 8px; padding: 2px 8px; }
-  .stApp table.tk .bad { background: #f9dedc; color: #601410; border-radius: 8px; padding: 2px 8px; }
+  /* tables the app draws itself (hourly tracker, st.table) */
+  .stApp table.tk, .stApp [data-testid="stTable"] table { font-size: 14px; border-collapse: collapse; background: #fff; }
+  .stApp table.tk th, .stApp [data-testid="stTable"] th { font-weight: 600; color: var(--gl-ov); background: #fff;
+      padding: 9px 10px; border: 0; border-bottom: 1px solid var(--gl-line); }
+  .stApp table.tk td, .stApp [data-testid="stTable"] td { padding: 9px 10px; border: 0; border-bottom: 1px solid var(--gl-line); }
+  .stApp table.tk tr:hover td, .stApp [data-testid="stTable"] tr:hover td { background: var(--gl-hov); }
 
-  @media (max-width: 640px) { .block-container, [data-testid="stMainBlockContainer"] { border-radius: 0; } }
+  @media (max-width: 640px) {
+    [data-testid="stSidebarContent"] { margin: 8px; }
+    .block-container, [data-testid="stMainBlockContainer"] { padding-top: 3.2rem !important; }
+    .stApp h1 { font-size: 1.6rem !important; }
+  }
   @media (prefers-reduced-motion: reduce) { .stButton button, button[data-variant="pills"] { transition: none !important; } }
 </style>
 """
@@ -499,25 +583,159 @@ def sheet_error(e: Exception, what: str = "") -> None:
     st.error((what + " " if what else "") + str(e))
 
 
+# ---------------------------------------------------------------- Glass building blocks (30 Nov)
+
+def esc(x) -> str:
+    from html import escape
+    return escape(str(x if x is not None else ""))
+
+
+def card(key: str):
+    """A white glass card (CSS: [class*="st-key-glc_"])."""
+    return st.container(key=f"glc_{key}")
+
+
+def chip(text: str, tone: str = "nt") -> str:
+    """tone: ok (green) / wt (amber) / bad (red) / nt (grey) / org / info."""
+    return f"<span class='gl-chip {tone}'>{esc(text)}</span>"
+
+
+def kv(label: str, value: str) -> str:
+    return f"<div class='gl-kv'><span>{esc(label)}</span><span>{value}</span></div>"
+
+
+def li(name: str, sub: str = "", right: str = "", avatar: str | None = None) -> str:
+    """One list row: optional round initial, name + grey line, anything on the right (HTML)."""
+    av = f"<span class='gl-av'>{esc(avatar[:1].upper())}</span>" if avatar else ""
+    return (f"<div class='gl-li'>{av}<div class='who'><b>{esc(name)}</b>"
+            + (f"<div class='d'>{esc(sub)}</div>" if sub else "") + f"</div>{right}</div>")
+
+
+def name_sub(name: str, sub: str = "") -> str:
+    return f"<div class='gl-name'><b>{esc(name)}</b>" + (f"<div class='d'>{esc(sub)}</div>" if sub else "") + "</div>"
+
+
+def ring(pct: float, colour: str = "#1a8f5a") -> str:
+    p = max(0.0, min(100.0, pct))
+    return (f"<div class='gl-ring' style='background:conic-gradient({colour} 0 {p:.1f}%,#e8edf4 0)'>"
+            f"<div>{p:.0f}%</div></div>")
+
+
+def steps(names: list[str], on: int) -> str:
+    out = []
+    for i, t in enumerate(names):
+        k = "done" if i < on else ("on" if i == on else "")
+        out.append(f"<span class='gl-st {k}'><b>{'✓' if i < on else i + 1}</b>{esc(t)}</span>")
+    return "<div class='gl-steps'>" + "<span class='gl-sep'></span>".join(out) + "</div>"
+
+
+def pipe(states: list[str], labels: list[str]) -> str:
+    """Stage line: states 'y' (done) / 'n' (now) / '' (not yet)."""
+    out = []
+    for i, (s_, lb) in enumerate(zip(states, labels)):
+        if i:
+            out.append(f"<span class='gl-pl {'y' if s_ == 'y' else ''}'></span>")
+        out.append(f"<div class='gl-pp {s_}'><i>{'✓' if s_ == 'y' else ''}</i>{esc(lb)}</div>")
+    return "<div class='gl-pipe'>" + "".join(out) + "</div>"
+
+
+def split_bar(parts: list[tuple[float, str]]) -> str:
+    tot = sum(max(0.0, v) for v, _ in parts) or 1.0
+    return "<div class='gl-split'>" + "".join(
+        f"<div style='width:{max(0.0, v) * 100 / tot:.2f}%;background:{c}'></div>" for v, c in parts) + "</div>"
+
+
+def html(markup: str) -> None:
+    st.markdown(markup, unsafe_allow_html=True)
+
+
+def page_head(title: str, sub: str = "", user: auth.User | None = None, actions: int = 0):
+    """Top of a page as in the Glass redesign: search pill on the left, room for `actions` buttons on the
+    right, then the big title and a grey line. Returns the list of action columns."""
+    cols = st.columns([5] + [1.25] * actions if actions else [1], vertical_alignment="center")
+    with cols[0]:
+        if user is not None and "my_indents" in PAGES and str(getattr(user, "role", "")).lower() != "warehouse":
+            search(user)
+    html(f"<h1>{esc(title)}</h1>" + (f"<div class='gl-d' style='font-size:14.5px;margin:.2rem 0 .6rem'>"
+                                      f"{esc(sub)}</div>" if sub else ""))
+    return cols[1:]
+
+
+def search(user: auth.User) -> None:
+    """Search store, indent or item (every page). Matches open an indent on All indents."""
+    if st.session_state.pop("_gl_go", False):
+        st.switch_page(PAGES["my_indents"])
+    with st.container(key="gl_search"):
+        q = st.text_input("Search", placeholder="Search store, indent or item", key="gl_q",
+                          label_visibility="collapsed", icon=":material/search:")
+    q = (q or "").strip().lower()
+    if len(q) < 2:
+        return
+    try:
+        df = indents.read_lines()
+        summ = indents.visible_to(indents.summary(df), user)
+    except SheetError as e:
+        sheet_error(e, "Search failed.")
+        return
+    if summ.empty:
+        st.caption("No indents to search.")
+        return
+    cur = df.sort_values("version").groupby("indent_id").tail(10_000)
+    item_hit = set(cur[cur["customer_sku_name"].astype(str).str.lower().str.contains(q, regex=False)]["indent_id"])
+    txt = (summ["indent_id"].astype(str) + " " + summ["customer"].astype(str) + " " + summ["store"].astype(str)
+           + " " + summ["city"].astype(str)).str.lower()
+    hits = summ[txt.str.contains(q, regex=False) | summ["indent_id"].isin(item_hit)]
+    hits = hits.sort_values("delivery_date", ascending=False).head(8)
+    with card("search_res"):
+        if hits.empty:
+            st.caption(f"Nothing found for “{q}”.")
+            return
+        st.caption(f"{len(hits)} match(es)" + (" · newest first" if len(hits) > 1 else ""))
+        for r in hits.itertuples():
+            c = st.columns([5, 1.4, 1], vertical_alignment="center")
+            c[0].markdown(name_sub(f"{r.indent_id} · {r.customer} · {r.store}",
+                                   f"{r.city} · delivery {r.delivery_date} · {r.lines} item(s)"),
+                          unsafe_allow_html=True)
+            c[1].markdown(chip(r.status, STATUS_TONE.get(r.status, "nt")), unsafe_allow_html=True)
+            c[2].button("Open", key=f"gl_open_{r.indent_id}", width="stretch", on_click=_open_hit,
+                        args=(r.indent_id,))
+
+
+def _open_hit(indent_id: str) -> None:
+    st.session_state["mi_open"] = indent_id
+    st.session_state["gl_q"] = ""
+    st.session_state["_gl_go"] = True
+
+
+STATUS_TONE = {"Submitted": "wt", "Locked": "nt", "Frozen": "ok", "Cancelled": "bad"}
+
+
 # ---------------------------------------------------------------- sidebar
 
 def sidebar(user: auth.User) -> None:
     with st.sidebar:
-        st.markdown(f"**{user.label}**  \n<span class='mt-muted'>{user.email} · {role_name(user.role)}</span>",
-                    unsafe_allow_html=True)
+        with st.container(key="sb_top"):
+            html("<div class='gl-brand'><i>🍎</i>MT Indent</div>")
+            if "indent" in PAGES and str(getattr(user, "role", "")).lower() != "warehouse":
+                if st.button("Create indent", icon=":material/add:", type="primary", width="stretch", key="sb_create"):
+                    st.switch_page(PAGES["indent"])
+        if str(getattr(user, "role", "")).lower() == "warehouse":
+            html("<style>[data-testid='stSidebarNav']{margin-top:1rem}</style>")
+        html(f"<div class='gl-me'><span class='gl-av'>{esc((user.label or user.email)[:1].upper())}</span>"
+             f"<div><b>{esc(user.label)}</b><span class='r'>{esc(role_name(user.role))} · "
+             f"{esc(', '.join(user.cities) if getattr(user, 'cities', None) else 'All cities')}</span></div></div>")
         backend = get_backend()
-        if backend.mode == "gsheets" and user.is_owner:
-            st.link_button("📄 Open Google Sheet", backend.sheet_url(), width="stretch",
-                           help="Indent_Lines = every version of every indent; "
-                                "Change_Log = edit history per indent")
         if st.session_state.get("must_change_pin"):
             st.warning("You signed in with the initial PIN. Please set your own PIN below.")
-        c1, c2 = st.columns(2)
-        if c1.button("↻ Refresh data", width="stretch",
-                     help="Reload SKU, store and indent data from the sheet now"):
+        c = st.columns(3)
+        if backend.mode == "gsheets" and user.is_owner:
+            c[0].link_button("Sheet", backend.sheet_url(), width="stretch", icon=":material/description:",
+                             help="Open the Google Sheet (Indent_Lines, Change_Log …)")
+        if c[1].button("Refresh", icon=":material/refresh:", width="stretch",
+                       help="Reload SKU, store and indent data from the sheet now"):
             refresh_data()
             st.toast("Data refreshed from the sheet")
-        if c2.button("Sign out", width="stretch"):
+        if c[2].button("Sign out", width="stretch", key="sb_out"):
             sign_out()
             st.rerun()
         with st.expander("Change my PIN", expanded=bool(st.session_state.get("must_change_pin"))):
@@ -533,8 +751,7 @@ def sidebar(user: auth.User) -> None:
         err = st.session_state.get("draft_error")
         if err:
             st.caption(f"⚠️ Draft not saved to the sheet yet: {err}")
-        st.caption(f"Google Sheet data refreshes every {config.master_cache_seconds() // 60} min "
-                   "(or now with ↻ Refresh data)")
+        st.caption(f"Sheet data refreshes every {config.master_cache_seconds() // 60} min")
 
 
 def _change_pin(user: auth.User, cur: str, new: str, new2: str) -> None:
