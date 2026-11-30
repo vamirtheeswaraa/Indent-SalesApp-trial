@@ -855,3 +855,22 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   another PO**; All indents card / Open → **Add PO**. After End of POs nothing more is added.
 - Such frozen indents show their real differences (not "more POs coming") in the tracker and the Indent_vs_PO tab.
 - Checked on 30 Nov: no Zepto / Zomato indent had two PO rows, so summing changes no old figure.
+
+### 30 Nov afternoon (user): the three pre-production pages are LIVE; the old trial pages are out of the menu
+
+- Live menu section **"Pre-production"** (owners + warehouse; not sales): **Pre-Production Actual**
+  (`/preprod-actual`), **Production Detail Process** (`/production-detail`), **Production Summary**
+  (`/production-summary`). Code brought over from the trial branch `sheet-logic-rebuild` as it stood on 30 Nov:
+  `core/prod_actual.py`, `core/processed.py` (shared maths), `core/processed2.py`, `pages_src/prod_actual.py`,
+  `pages_src/processed2.py`, `common.day_input`, tests `test_prod_actual / test_processed / test_processed2`.
+  Rules are the trial's (see its CLAUDE.md, 27 Nov sections): executive per table, gram / box customer lots, whole
+  pieces, sum check up to 102 %, submit needs 95 % (comment below 100 %), lotting loss on Category efficiency.
+- **Old look kept**: only the pages came over, not the trial's Material theme (`common._THEME_CSS`, config.toml).
+- Sheet tabs (created on first save, start empty on live): `Production_Actual`, `Processed_Table`,
+  `Grading_Executives`, `Brand_Master`, report tab `Production_Tracking_2`.
+- **Removed from the menu** (user): "Pre-production (owners, trial)" (Pre-production actual, Batching plan) and
+  "Dispatch (owners, trial)" (Actual dispatch, Returns, Return grading, Dispatch check). Their code
+  (`preprod_city`, `batch_city`, `dispatch`, `regrade` …) and sheet tabs stay untouched; their addresses go to the
+  landing page. The Production sheet's Creator-only "Pre-production actual" tab still reads the old data.
+- Not brought to live: the trial's Dispatch / Returns (Option 2) pages and the older "Processed" / "Production
+  Tracking" (option 1) pages.
