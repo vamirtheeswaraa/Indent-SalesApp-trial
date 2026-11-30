@@ -62,8 +62,6 @@ if _config.trial_copy():
 
 from pages_src import access, common, home, indent, login, my_indents, po_upload, production, tracker  # noqa: E402
 from pages_src import prod_actual  # noqa: E402   (25 Nov: Pre-Production Actual, trial)
-from pages_src import processed as processed_page  # noqa: E402   (25 Nov: Processed, trial)
-from pages_src import tracking_page  # noqa: E402   (25 Nov: Production Tracking, trial)
 from pages_src import day_dispatch  # noqa: E402   (27 Nov: Dispatch + Returns at the end of the day, trial)
 from pages_src import processed2  # noqa: E402   (26 Nov: option 2, accounted table by table, trial)
 from pages_src import delivery_times  # noqa: E402   (Bulk indents page removed 21 Nov)
@@ -134,12 +132,7 @@ pages = {
                           url_path="production", default=not makes_indents),
     "batching": st.Page(lambda: production.render_batching(user), title="Batching sheet", icon="📦",
                         url_path="batching"),
-    "preprod": st.Page(lambda: prod_actual.render(user, "processed"), title="Pre-Production Actual", icon="📥",
-                       url_path="preprod-actual"),
-    "processed": st.Page(lambda: processed_page.render(user), title="Processed", icon="✅", url_path="processed"),
-    "tracking": st.Page(lambda: tracking_page.render(user), title="Production Tracking", icon="📊",
-                        url_path="production-tracking"),
-    # 26 Nov: option 2 (table by table); option 1 above stays as it is
+    # 30 Nov: only the table-by-table pages (the older Processed / Production Tracking are out of the menu)
     "preprod2": st.Page(lambda: prod_actual.render(user, "processed2"), title="Pre-Production Actual", icon="📥",
                         url_path="preprod-actual-2"),
     "processed2": st.Page(lambda: processed2.render(user), title="Production Detail Process", icon="✅",
@@ -164,15 +157,14 @@ if makes_indents:
     sections["Indents"] = [pages["home"], pages["indent"], pages["my_indents"], pages["po"]]
 if sees_production:   # owner and warehouse; sales do not get production or the hourly tracker
     sections["Production"] = [pages["production"], pages["batching"], pages["tracker"]]
-    sections["Pre-production"] = [pages["preprod"], pages["processed"], pages["tracking"]]
-    sections["Option 2"] = [pages["preprod2"], pages["processed2"], pages["tracking2"], pages["dispatch2"],
-                            pages["returns2"]]
+    sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
+                                  pages["dispatch2"], pages["returns2"]]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
 landing = pages["home"] if makes_indents else pages["production"]
 URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
-        "times": "delivery-times", "preprod": "preprod-actual", "processed": "processed", "tracking": "production-tracking",
+        "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
         "dispatch2": "dispatch-2", "returns2": "returns-2"}
 in_menu = [pg for group in sections.values() for pg in group]

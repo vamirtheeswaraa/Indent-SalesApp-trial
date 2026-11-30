@@ -849,3 +849,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   another PO**; All indents card / Open → **Add PO**. After End of POs nothing more is added.
 - Such frozen indents show their real differences (not "more POs coming") in the tracker and the Indent_vs_PO tab.
 - Checked on 30 Nov: no Zepto / Zomato indent had two PO rows, so summing changes no old figure.
+
+### 30 Nov evening (user): trial menu
+
+- The older option 1 pages **Pre-Production Actual / Processed / Production Tracking** are out of the trial menu
+  (code and sheet tabs kept; their addresses go to the landing page). The section "Option 2" is now called
+  **"Pre Production"** (Pre-Production Actual, Production Detail Process, Production Summary, Dispatch, Returns).
