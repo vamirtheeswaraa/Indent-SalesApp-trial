@@ -404,9 +404,11 @@ def render_batching(user: User) -> None:
     has_var = bat["Variety"].astype(bool).any()
     cols = ["Parent SKU", "Customer SKU Name"] + (["Variety"] if has_var else []) + \
         ["Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status"]
+    has_rem = bat["Remarks"].astype(bool).any()          # 30 Nov: shown on screen / PDF only when any line has one
+    cols += ["Remarks"] if has_rem else []
     points = list(bat.groupby(["Delivery date", "City", "Customer", "Delivery point"], sort=False))
     counts = bat["Status"].value_counts()
-    show = (bat if has_var else bat.drop(columns=["Variety"])).copy()
+    show = bat.drop(columns=([] if has_var else ["Variety"]) + ([] if has_rem else ["Remarks"])).copy()
     for c_ in ("Indent qty", "PO qty", "Difference"):        # blank, not "None", while there is no PO
         show[c_] = [("+" if c_ == "Difference" and isinstance(x, (int, float)) and x > 0 else "")
                     + fmt_num(x) if x is not None and x != "" and not pd.isna(x) else "" for x in show[c_]]
@@ -513,7 +515,7 @@ def _sync_batching_tab(view: pd.DataFrame, lines: pd.DataFrame) -> None:
     cities = set(lines["city"].unique())
     stamp = config.now_ist().strftime("%Y-%m-%d %H:%M")
     rows = sheet_rows(view, day, stamp)
-    sig = hash((day, tuple(sorted(cities)), str([r[:-1] for r in rows])))
+    sig = hash((day, tuple(sorted(cities)), str([r[:14] + r[15:] for r in rows])))      # all but 'Updated at'
     if st.session_state.get("bs_synced") == sig:
         st.caption(f"**{BATCHING_TAB}** tab of the Google Sheet is up to date for {_fmt_date(day)}.")
         return

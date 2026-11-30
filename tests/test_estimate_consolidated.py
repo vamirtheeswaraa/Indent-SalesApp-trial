@@ -65,7 +65,7 @@ def test_batching_indent_and_po_qty():
     extra = [{"City": "PTP Bangalore", "Customer": "Zepto", "Delivery point": "S1",
               "Customer SKU Name": "1Kg - Plum", "PO qty": 3}]
     v = with_po(bat, po, {"IN-1"}, extra)
-    assert "Indent" not in v.columns and list(v.columns)[-4:] == ["Indent qty", "PO qty", "Difference", "Status"]
+    assert "Indent" not in v.columns and list(v.columns)[-5:] == ["Indent qty", "PO qty", "Difference", "Status", "Remarks"]
     st = dict(zip(v["Customer SKU Name"] + "|" + v["Customer"], v["Status"]))
     assert st["3PC - Green Kiwi|Zepto"] == "PO higher" and st["2PC - Kiwi Sungold|Zepto"] == "Not on PO"
     assert st["1PC - Avocado|Zepto"] == "PO lower" and st["1PC - Hass|Zepto"] == "Match"

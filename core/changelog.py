@@ -4,7 +4,7 @@ from __future__ import annotations
 from core.models import IndentHeader, IndentLine, fmt_num
 
 HEADER_FIELDS = ["delivery_date", "city", "customer", "store", "expected_time"]
-LINE_FIELDS = ["parent_sku", "variety", "lot", "qty", "price"]
+LINE_FIELDS = ["parent_sku", "variety", "lot", "qty", "price", "remarks"]
 _NUMERIC = {"qty", "price"}
 
 

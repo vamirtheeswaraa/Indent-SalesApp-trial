@@ -855,3 +855,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - The older option 1 pages **Pre-Production Actual / Processed / Production Tracking** are out of the trial menu
   (code and sheet tabs kept; their addresses go to the landing page). The section "Option 2" is now called
   **"Pre Production"** (Pre-Production Actual, Production Detail Process, Production Summary, Dispatch, Returns).
+
+### 30 Nov evening (user-approved preview): Remarks per item; Parent SKU box back
+
+- **Remarks** (optional, one line, max 200 characters) per indent line, as on live: `IndentLine.remarks`,
+  Indent_Lines column **remarks** (last), typed in the Add item row, in each item row (box between the name and
+  the qty) and in the Edit dialog; All indents Edit / Add item dialogs; shown under the item name. Batching sheet:
+  **Remarks** last column (screen / PDF only when any; Excel, CSV, Batching_Sheet tab always). The trial sends no
+  mails; live's hourly Batching mail has the column.
+- **Parent SKU box is back on Create indent** (user: it was missing after the Glass redesign): first box of the
+  Add item row; it narrows the SKU search box, and picking a name without it fills it.

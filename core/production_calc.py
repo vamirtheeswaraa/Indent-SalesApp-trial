@@ -317,11 +317,24 @@ def batching(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
     df["Customer"], df["Delivery point"] = df["customer"], df["store"]
     keys = ["City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name", "Variety", "Lot",
             "Lot Size", "Spec"]
+    if "remarks" not in df.columns:
+        df["remarks"] = ""
     g = (df.groupby(keys, sort=False, dropna=False)
-           .agg(Qty=("qty", "sum"), Indent=("indent_id", lambda s: ", ".join(sorted(set(s)))))
+           .agg(Qty=("qty", "sum"), Indent=("indent_id", lambda s: ", ".join(sorted(set(s)))),
+                Remarks=("remarks", join_remarks))
            .reset_index())
     g["Qty"] = _whole(g["Qty"])
-    return g.sort_values(keys, key=_SORT)[BATCH_COLUMNS].reset_index(drop=True)
+    return g.sort_values(keys, key=_SORT)[BATCH_COLUMNS + ["Remarks"]].reset_index(drop=True)
+
+
+def join_remarks(values) -> str:
+    """30 Nov: the remarks of the indent lines clubbed into one row, each once, ' | ' between them."""
+    seen = []
+    for v in values:
+        t = "" if v is None or (not isinstance(v, str) and pd.isna(v)) else " ".join(str(v).split())
+        if t and t not in seen:
+            seen.append(t)
+    return " | ".join(seen)
 
 
 def unmapped(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
@@ -479,7 +492,8 @@ def next_day_mask(lines: pd.DataFrame) -> pd.Series:
 # ------------------------------------------------------------------ batching: indent vs PO (24 Nov)
 
 SHEET_COLUMNS = ["Delivery date", "City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name", "Variety",
-                 "Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status", "Updated at"]
+                 "Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status", "Updated at",
+                 "Remarks"]            # Remarks (30 Nov) is last so the older columns keep their place
 NO_PO, MATCH, PO_LOW, PO_HIGH, NOT_ON_PO, NOT_ON_INDENT = ("No PO yet", "Match", "PO lower", "PO higher",
                                                            "Not on PO", "Not on indent")
 STATUS_COLOURS = {PO_LOW: "F8C9C9", NOT_ON_PO: "F8C9C9", PO_HIGH: "FFE89A", NOT_ON_INDENT: "FFD3A1"}
@@ -525,7 +539,10 @@ def with_po(bat: pd.DataFrame, po_qty: dict, po_indents: set, extras: list[dict]
     if rows:
         out = pd.concat([out, pd.DataFrame(rows, columns=out.columns).astype(object)], ignore_index=True)
         out = out.sort_values(["City", "Customer", "Delivery point"], key=_SORT, kind="stable").reset_index(drop=True)
-    return out
+    if "Remarks" not in out.columns:
+        out["Remarks"] = ""
+    out["Remarks"] = out["Remarks"].fillna("").astype(str)
+    return out[[c for c in out.columns if c != "Remarks"] + ["Remarks"]]      # Remarks (30 Nov) is the last column
 
 
 def sheet_rows(view: pd.DataFrame, delivery_date: str, stamp: str) -> list[list]:
@@ -534,7 +551,7 @@ def sheet_rows(view: pd.DataFrame, delivery_date: str, stamp: str) -> list[list]
         return "" if v is None or (not isinstance(v, str) and pd.isna(v)) else v
     return [[delivery_date, r["City"], r["Customer"], r["Delivery point"], r["Parent SKU"], r["Customer SKU Name"],
              r.get("Variety", ""), r["Lot"], r["Lot Size"], r["Spec"], cell(r.get("Indent qty")),
-             cell(r.get("PO qty")), cell(r.get("Difference")), r["Status"], stamp]
+             cell(r.get("PO qty")), cell(r.get("Difference")), r["Status"], stamp, cell(r.get("Remarks", ""))]
             for r in view.to_dict("records")]
 
 
@@ -542,7 +559,8 @@ def merge_sheet(existing: list[list], new_rows: list[list], delivery_date: str, 
     """Batching_Sheet keeps every day: this date's rows for these cities are replaced, the rest kept.
     An old-format tab (title rows, no header) is started fresh."""
     keep = []
-    if existing and [str(x).strip() for x in existing[0][:len(SHEET_COLUMNS)]] == SHEET_COLUMNS:
+    old = len(SHEET_COLUMNS) - 1          # a tab written before the Remarks column keeps its rows
+    if existing and [str(x).strip() for x in existing[0][:old]] == SHEET_COLUMNS[:old]:
         cset = {c.casefold() for c in cities}
         for r in existing[1:]:
             if not any(str(x).strip() for x in r):
