@@ -141,9 +141,9 @@ def render(user: User) -> None:
     allowed = set(indents.visible_to(indents.summary(lines), user)["indent_id"]) if not lines.empty else set()
     lines = lines[lines["indent_id"].isin(allowed)] if not lines.empty else lines
 
-    head = st.columns([3, 1, 1], vertical_alignment="bottom")
-    head[0].markdown("### Hourly tracker")
-    head[0].caption("Every half hour from 8 AM · tracking stops for an indent once its PO is uploaded")
+    head = [None] + common.page_head("Hourly tracker", "How every item changed through the day and against the PO · "
+                                     "every half hour from 8 AM · tracking stops once the PO is in", user,
+                                     widths=[0.8, 0.8])
 
     today = config.now_ist().date()
     days = [(today + timedelta(days=k)).isoformat() for k in (-1, 0, 1)]
@@ -166,7 +166,9 @@ def render(user: User) -> None:
     cu = st.pills("Customer", opts, default=opts[0], key=f"tk_cust_{day}")
     if cu and not cu.startswith("All · "):
         on_day = on_day[on_day["customer"] == cu.rsplit(" · ", 1)[0]]
-    only = st.toggle("Only changed items", key="tk_only")
+    t = st.columns(2)
+    only = t[0].toggle("Only changed items", key="tk_only", value=True)
+    grid = t[1].toggle("Half-hour grid", key="tk_grid", help="Every item × every half hour, as before")
 
     pts = [(lbl, t) for lbl, t in tracking.points(day) if t is not None]
     if not pts:
@@ -185,12 +187,64 @@ def render(user: User) -> None:
     head[2].download_button("Excel", lambda: reports.xlsx({"Hourly tracker": _frame(blocks, labels)}),
                             file_name=f"Hourly_tracker_{stamp}.xlsx", mime=reports.XLSX,
                             icon=":material/download:", width="stretch", on_click="ignore", key="tk_xlsx")
-    st.markdown("<div class='tk-legend'><b style='color:#1a7f37'>(+ green)</b> / <b style='color:#cf222e'>(− red)</b>"
-                " only in the half hour it changed · then <b style='color:#b8860b'>yellow</b> = went up, "
-                "<b style='color:#cf222e'>red</b> = went down, until the PO · <b style='color:#b8860b'>(±)</b> "
-                "changed and back · · = not entered yet</div>", unsafe_allow_html=True)
-    html = _table(blocks, labels, only)
-    if only and "class='c1'" not in html:
+    if grid:
+        st.markdown("<div class='tk-legend'><b style='color:#1a7f37'>(+ green)</b> / <b style='color:#cf222e'>(− red)</b>"
+                    " only in the half hour it changed · then <b style='color:#b8860b'>yellow</b> = went up, "
+                    "<b style='color:#cf222e'>red</b> = went down, until the PO · <b style='color:#b8860b'>(±)</b> "
+                    "changed and back · · = not entered yet</div>", unsafe_allow_html=True)
+        html = _table(blocks, labels, only)
+        if only and "class='c1'" not in html:
+            st.success("No item changed for these filters.")
+        else:
+            st.markdown(html, unsafe_allow_html=True)
+        return
+    _timeline(blocks, labels, only)
+
+
+def _chips(r: dict, labels: list[str]) -> str:
+    """Glass redesign (30 Nov): an item's day as a row of time chips: when it was entered, each
+    change (green up, red down, yellow changed and back), then the PO."""
+    out, seen = [], False
+    for lbl, (q, ch, kind) in zip(labels, r["cells"]):
+        if q == "·":
+            continue
+        if kind in ("up", "down", "swing"):
+            cls = {"up": "u", "down": "d", "swing": "y"}[kind]
+            out.append(f"<span class='{cls}'>{escape(lbl)} · {escape(str(q))} {escape(ch)}</span>")
+            seen = True
+        elif not seen:
+            out.append(f"<span>{escape(lbl)} · {escape(str(q))}</span>")
+            seen = True
+    po_cls = {"ok": "u", "bad": "d"}.get(r.get("po_kind", ""), "p" if r.get("po_kind") else "")
+    out.append(f"<span class='{po_cls}'>{escape(r['po'])}</span>")
+    return "<div class='gl-tl'>" + "".join(out) + "</div>"
+
+
+def _timeline(blocks: list[dict], labels: list[str], only: bool) -> None:
+    hidden, shown = 0, 0
+    for i, b in enumerate(blocks):
+        rows = [r for r in b["rows"] if r["changed"]] if only else b["rows"]
+        hidden += len(b["rows"]) - len(rows)
+        if not rows:
+            continue
+        shown += 1
+        with common.card(f"tk_{i}"):
+            bits = [f"entered {_hm(b['entered'])}"]
+            if b["edited"]:
+                bits.append(f"{b['changes']} change(s)")
+            bits.append(f"PO {_hm(b['frozen_at'])}" if b["frozen_at"] is not None else "no PO yet")
+            c = st.columns([3, 2], vertical_alignment="center")
+            c[0].markdown(f"### {b['customer']} · {b['store']} · {b['indent']}")
+            c[1].markdown(f"<div class='gl-d' style='text-align:right'>{escape(' · '.join(bits))}</div>",
+                          unsafe_allow_html=True)
+            out = []
+            for r in rows:
+                nm = escape(r["name"])
+                if r.get("po_only"):
+                    nm = f"<span style='color:#c5221f'>{nm}</span>"
+                out.append(f"<div class='gl-li'><div class='who'><b>{nm}</b></div>{_chips(r, labels)}</div>")
+            common.html("<div class='gl-list'>" + "".join(out) + "</div>")
+    if not shown:
         st.success("No item changed for these filters.")
-    else:
-        st.markdown(html, unsafe_allow_html=True)
+    elif hidden:
+        st.caption(f"{hidden} item(s) that did not change are hidden · turn off “Only changed items” to see them.")
