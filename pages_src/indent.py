@@ -13,17 +13,14 @@ from pages_src import common, delivery, indent_actions, items, state
 def _autosave_tick() -> None:
     """Flushes throttled qty/price edits even when the user stops clicking."""
     state.autosave()
-    saved = st.session_state.get("draft_saved_at")
     err = st.session_state.get("draft_error")
     if err:
         st.caption(f"⚠️ Draft not saved to the sheet: {err}")
-    elif saved:
-        st.caption(f"Autosaved {saved[11:19]}")
+    # 30 Nov: "Autosaved hh:mm" shows in the indent summary panel
 
 
 def render(user: User) -> None:
     """Indent page: delivery choices (pills) on top, items right below."""
-    common.show_flash()
     try:
         m = masters.load_masters()
     except SheetError as e:
@@ -34,18 +31,20 @@ def render(user: User) -> None:
     if gone:
         st.info(f"The open edit of {gone} was cleared: its edit time has closed. Start a new indent below.")
     ind = state.get()
-    top = st.columns([4, 1.4], vertical_alignment="bottom")
     if ind["mode"] == "edit":
-        top[0].markdown(f"### Correct indent {ind['indent_id']}")
-        top[0].caption(f"Editing on top of version {ind['base_version']}. "
-                       "Saving creates a new version; the old one stays in the sheet.")
+        common.page_head(f"Correct indent {ind['indent_id']}",
+                         f"Editing on top of version {ind['base_version']} · saving makes a new version; "
+                         "the old one stays in the sheet", user)
     else:
-        top[0].markdown("### Create indent")
-        top[0].caption("Pick the delivery day, customer and store, then add the items.")
-    with top[1]:
-        _autosave_tick()
+        common.page_head("Create indent", "", user)
+    step_box = st.empty()
+    common.show_flash()
+    _autosave_tick()
 
     ready = delivery.render(m)
+    on = 2 if st.session_state.get("review_open") else (1 if ready else 0)
+    step_box.markdown(common.steps(["Delivery", "Items", "Review & submit" if ind["mode"] != "edit"
+                                    else "Review & update"], on), unsafe_allow_html=True)
     if ready:
         items.render(m, user)
     elif ind["mode"] == "edit":

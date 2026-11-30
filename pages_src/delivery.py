@@ -292,8 +292,22 @@ def render(m: Masters) -> bool:
     _drop_stale(m)
     hdr = state.header()
     ind = state.get()
+    ss = st.session_state
+
+    # 30 Nov (Glass redesign): once day, city, customer, store and time are set, the delivery card folds
+    # into one line on the items step ("Change" opens it again; see compact()).
+    complete = bool(hdr.delivery_date and hdr.city and hdr.customer and hdr.store)
+    if complete and not hdr.expected_time and ind["mode"] != "edit":
+        from core import store_settings
+        usual = store_settings.time_for(None, hdr.city, hdr.customer, hdr.store)
+        if usual:
+            state.set_header_field("expected_time", usual)
+            hdr = state.header()
+    if complete and hdr.expected_time and not ss.get("ci_deliv_open"):
+        return not _duplicate_notice(hdr)
 
     with st.container(border=True, key="mt_delivery_card"):
+        common.html("<div class='gl-sum'>Delivery</div>")
         if ind["mode"] == "edit":
             # a saved indent keeps its day, city, customer and store; only the time can change
             st.markdown(
@@ -390,12 +404,32 @@ def render(m: Masters) -> bool:
         elif hdr.delivery_date:
             c6.caption(f"Edits allowed until **{indents.deadline_text(hdr.delivery_date, hdr.customer)}**.")
 
+        hdr = state.header()
+        if hdr.delivery_date and hdr.city and hdr.customer and hdr.store and hdr.expected_time:
+            if st.button("Done · go to items", icon=":material/arrow_forward:", type="primary", key="ci_deliv_done"):
+                ss["ci_deliv_open"] = False
+                st.rerun()
+
     hdr = state.header()
     if not (hdr.delivery_date and hdr.city and hdr.customer and hdr.store):
         return False
     if _duplicate_notice(hdr):
         return False
     return True
+
+
+def compact(m: Masters) -> None:
+    """The folded delivery card on the items step: one line + Change."""
+    hdr = state.header()
+    with common.card("ci_deliv"):
+        c = st.columns([5, 1.2], vertical_alignment="center")
+        c[0].markdown("<div class='gl-sum'>Delivery</div><div style='font-size:15.5px;margin-top:4px'>"
+                      f"<b>{escape(hdr.customer)} · {escape(hdr.store)}</b> · {escape(hdr.city)} · "
+                      f"{escape(_fmt_day(hdr.delivery_date))}, {escape(fmt_slot(hdr.expected_time))}</div>",
+                      unsafe_allow_html=True)
+        if c[1].button("Change", key="ci_deliv_change", width="stretch"):
+            st.session_state["ci_deliv_open"] = True
+            st.rerun()
 
 
 def _on_pick_value(field: str, value: str) -> None:

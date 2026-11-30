@@ -93,60 +93,62 @@ def _add_line(m: Masters) -> None:
     s["_item_added"] = True
 
 
+def _on_pick_sku(m: Masters) -> None:
+    """30 Nov: one search box for the item; its parent SKU follows from the name."""
+    s = st.session_state
+    hdr = state.header()
+    sku = s.get(_ak("sku"))
+    s[_ak("parent")] = m.parent_of(hdr.city, hdr.customer, sku) if sku else None
+    _on_sku(m)
+
+
 def _add_form(m: Masters) -> None:
-    """Part of the item-area fragment (24 Nov): choosing parent / SKU / qty / price and adding an
-    item rerun only the item area, never the whole page."""
+    """Add an item (Glass redesign, 30 Nov): one type-to-search box over every SKU name of this customer,
+    then variety (only when the name does not say it), qty and Add. Part of the item-area fragment."""
     hdr = state.header()
     used = {x.customer_sku_name.casefold() for x in state.lines()}
-    parents = m.parents(hdr.city, hdr.customer)
     s = st.session_state
-
-    with st.container(border=True):
-        st.markdown("**Add item**")
-        c = st.columns([1.1, 2.4, 1.1, 0.8, 1.0, 0.8, 1.0])
-        parent = c[0].selectbox("Parent SKU", parents, index=None, key=_ak("parent"),
-                                placeholder="Choose", on_change=_on_parent)
-        names = ([n for n in m.sku_names(hdr.city, hdr.customer, parent) if n.casefold() not in used]
-                 if parent else [])
-        placeholder = "Choose" if names else ("All added" if parent else "Choose parent first")
-        sku = c[1].selectbox("Customer SKU name", names, index=None, key=_ak("sku"),
-                             placeholder=placeholder, disabled=not names,
-                             on_change=_on_sku, args=(m,))
-        varieties = m.varieties_for(parent) if parent else []
-        fixed = m.variety_from_name(parent, sku) if (parent and sku) else ""
-        if fixed:
-            c[2].selectbox("Variety", [fixed], index=0, disabled=True, key=_ak(f"variety_fixed_{fixed}"),
-                           help="Taken from the customer SKU name; cannot be changed")
-        elif varieties:
-            c[2].selectbox("Variety", varieties, index=None, key=_ak("variety"), placeholder="Choose",
-                           help="The SKU name does not say which variety; please choose")
-        else:
-            c[2].selectbox("Variety", ["Not needed"], index=0, disabled=True, key=_ak("variety_na"))
-        lot_now = m.lot_for(hdr.city, hdr.customer, sku) if sku else ""
-        c[3].text_input("Lot", value=lot_now or ("not mapped" if sku else ""), disabled=True,
-                        help="Set automatically from the SKU mapping; it cannot be changed here.")
-        c[4].text_input("Lot size", value=lot_size(sku) if sku else "", disabled=True,
-                        help="Pack size written in the customer SKU name")
-        c[5].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
-                          placeholder="0", help="Whole numbers only")
-        c[6].number_input("Price", min_value=0.0, value=1.0, step=1.0, key=_ak("price"))
-
-        if sku:
-            if config.show_spec():
-                origin, size = m.spec(hdr.city, hdr.customer, sku)
-                spec = " · ".join(x for x in (origin, size) if x) or "origin / size not in Mapping Whole"
-                st.caption(f"Spec: {spec}")
-            if not lot_now:
-                st.warning("No lot is mapped for this SKU name, so it can't be added yet.")
-
-        qty, price = to_number(s.get(_ak("qty"))), to_number(s.get(_ak("price")))
-        b1, b2 = st.columns([1, 4])
-        b1.button("＋ Add item", on_click=_add_line, args=(m,), type="secondary",
-                  width="stretch", disabled=bool(sku) and not lot_now)
-        if qty > 0 and price > 0 and config.show_amounts():
-            b2.caption(f"Amount: {qty * price:,.2f}")
-        for e in s.pop("add_errors", []):
-            st.error(e)
+    names = []
+    for p in m.parents(hdr.city, hdr.customer):
+        names += [(n, p) for n in m.sku_names(hdr.city, hdr.customer, p) if n.casefold() not in used]
+    parent_of = dict(names)
+    s.setdefault(_ak("price"), 1.0)
+    c = st.columns([3.4, 1.3, 1.0, 1.0], vertical_alignment="bottom")
+    sku = c[0].selectbox("Add an item", [n for n, _ in names], index=None, key=_ak("sku"),
+                         placeholder="Add an item: type a SKU name…" if names else "Every SKU is on the list",
+                         format_func=lambda n: f"{n}  ·  {parent_of.get(n, '')}", disabled=not names,
+                         on_change=_on_pick_sku, args=(m,), label_visibility="collapsed")
+    parent = s.get(_ak("parent")) or (parent_of.get(sku) if sku else None)
+    if sku and not s.get(_ak("parent")):
+        s[_ak("parent")] = parent
+    varieties = m.varieties_for(parent) if parent else []
+    fixed = m.variety_from_name(parent, sku) if (parent and sku) else ""
+    if fixed:
+        c[1].selectbox("Variety", [fixed], index=0, disabled=True, key=_ak(f"variety_fixed_{fixed}"),
+                       label_visibility="collapsed", help="Taken from the customer SKU name")
+    elif varieties:
+        c[1].selectbox("Variety", varieties, index=None, key=_ak("variety"), placeholder="Variety",
+                       label_visibility="collapsed", help="The SKU name does not say which variety; please choose")
+    else:
+        c[1].selectbox("Variety", ["No variety"], index=0, disabled=True, key=_ak("variety_na"),
+                       label_visibility="collapsed")
+    c[2].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
+                      placeholder="Qty", label_visibility="collapsed", help="Whole numbers only")
+    lot_now = m.lot_for(hdr.city, hdr.customer, sku) if sku else ""
+    c[3].button("＋ Add", on_click=_add_line, args=(m,), type="secondary", width="stretch",
+                disabled=not sku or not lot_now, key=_ak("add_btn"))
+    if sku:
+        bits = [f"Lot {lot_now}" if lot_now else "", lot_size(sku)]
+        if config.show_spec():
+            origin, size = m.spec(hdr.city, hdr.customer, sku)
+            bits.append(" · ".join(x for x in (origin, size) if x))
+        st.caption(" · ".join(b for b in bits if b))
+        if not lot_now:
+            st.warning("No lot is mapped for this SKU name, so it can't be added yet.")
+    if config.show_amounts():
+        st.number_input("Price", min_value=0.0, step=1.0, key=_ak("price"))
+    for e in s.pop("add_errors", []):
+        st.error(e)
     if s.pop("_item_added", False):
         st.rerun(scope="fragment")
 
@@ -158,50 +160,54 @@ SAVED_HELP = "Items already saved on the indent cannot be removed. To drop it, s
 
 
 def _lines_table(m: Masters) -> None:
+    """The item list (Glass redesign, 30 Nov): one row per item, name + grey line on the left, the qty
+    box with − / + on the right, then Edit (variety, price, another name) and remove."""
     lines = state.lines()
     if not lines:
         st.info("No items yet. Add them above, or attach the order.")
         return
-    total = sum(x.amount for x in lines)
-    value = (f" · order value <span style='color:#0b57d0'><b>₹{total:,.2f}</b></span>"
-             if config.show_amounts() else "")
-    filled = sum(to_number(x.qty) > 0 for x in lines)
-    zeros = (f" · {filled} of {len(lines)} filled · lines left at 0 are not saved"
-             if state.get()["mode"] == "new" and filled < len(lines) else "")
-    st.markdown(f"**Items in this indent**{value} <span class='mt-muted'>· {len(lines)} items · qty "
-                f"{fmt_num(sum(to_number(x.qty) for x in lines))}{zeros}</span>", unsafe_allow_html=True)
     _fill_fixed_varieties(m)
     lines = state.lines()
-    _variety_banner(m)
-    has_variety = any(m.needs_variety(x.parent_sku) or x.variety for x in lines)
-    with st.container(key="mtdesk_items"):
-        _lines_desktop(m, lines, has_variety)
-    with st.container(key="mtmob_items"):
-        _lines_phone(m, lines)
-
-
-def _lines_phone(m: Masters, lines) -> None:
+    from pages_src import attach
+    fl = attach.flags()
+    rev = f"{st.session_state.get('it_rev', 0)}_{st.session_state.get('editor_rev', 0)}"
     for i, x in enumerate(lines):
-        with st.container(border=True, key=f"mtcard_it_{i}"):
-            needs = m.needs_variety(x.parent_sku)
-            var = x.variety or ("<span style='color:#b42318'>choose variety</span>" if needs else "")
-            size = lot_size(x.customer_sku_name)
-            st.markdown(
-                f"<div class='mt-card-head'><span class='mt-num'>{i + 1}</span><b>{escape(x.customer_sku_name)}</b></div>"
-                f"<div class='mt-muted'>{escape(x.parent_sku)}{' · ' + var if var else ''}"
-                f"{' · ' + escape(size) if size else ''}</div>"
-                f"<div>Qty <b>{fmt_num(x.qty)}</b> {escape(x.lot)} · Price {x.price:g}</div>",
-                unsafe_allow_html=True)
-            c = st.columns(2)
-            if c[0].button("Edit", icon=":material/edit:", key=f"it_me_{i}_{x.customer_sku_name}",
-                           width="stretch"):
-                st.session_state["pending_edit"] = x.customer_sku_name
-            if state.is_saved_line(x.customer_sku_name):
-                c[1].button("Saved item", icon=":material/lock:", key=f"it_ml_{i}_{x.customer_sku_name}",
-                            disabled=True, width="stretch", help=SAVED_HELP)
-            elif c[1].button("Delete", icon=":material/delete:", key=f"it_md_{i}_{x.customer_sku_name}",
-                             width="stretch"):
-                st.session_state["pending_remove"] = [x.customer_sku_name]
+        needs = m.needs_variety(x.parent_sku)
+        sub = [x.parent_sku]
+        if x.variety:
+            sub.append(x.variety)
+        size = lot_size(x.customer_sku_name)
+        sub.append(size or x.lot)
+        if config.show_amounts():
+            sub.append(f"price {x.price:g}")
+        flag = attach.FLAG_LABEL.get(fl.get(x.customer_sku_name, {}).get("flag", ""), "")
+        c = st.columns([4.2, 1.6, 0.55, 0.55], vertical_alignment="center")
+        c[0].markdown(common.name_sub(f"{flag + ' ' if flag else ''}{i + 1}. {x.customer_sku_name}",
+                                      " · ".join(b for b in sub if b)), unsafe_allow_html=True)
+        if needs and not x.variety and not m.variety_from_name(x.parent_sku, x.customer_sku_name):
+            v = c[0].selectbox("Variety", m.varieties_for(x.parent_sku), index=None, placeholder="Choose the variety",
+                               key=f"it_var_{rev}_{i}", label_visibility="collapsed")
+            if v:
+                x.variety = v
+                state.set_lines(lines, structural=True)
+                st.rerun(scope="fragment")
+        c[1].number_input("Qty", min_value=0, step=1, format="%d", key=f"it_q_{rev}_{i}",
+                          value=int(to_number(x.qty)) if float(to_number(x.qty)).is_integer() else 0,
+                          label_visibility="collapsed", on_change=_on_qty, args=(i, f"it_q_{rev}_{i}"))
+        if c[2].button("", icon=":material/edit:", key=f"it_e_{rev}_{i}", help="Variety, price or another SKU name"):
+            st.session_state["pending_edit"] = x.customer_sku_name
+        if state.is_saved_line(x.customer_sku_name):
+            c[3].button("", icon=":material/lock:", key=f"it_l_{rev}_{i}", disabled=True, help=SAVED_HELP)
+        elif c[3].button("", icon=":material/close:", key=f"it_d_{rev}_{i}", help="Remove this item"):
+            st.session_state["pending_remove"] = [x.customer_sku_name]
+
+
+def _on_qty(i: int, key: str) -> None:
+    lines = state.lines()
+    v = st.session_state.get(key)
+    if i < len(lines) and v is not None:
+        lines[i].qty = float(int(v))
+        state.set_lines(lines, structural=False)
 
 
 def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
@@ -348,9 +354,40 @@ def _edit_item(m: Masters) -> None:
                               value=float(line.price) if line.price > 0 else 1.0)
     new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
                      lot=line.lot, qty=float(qty), price=float(price))
+    # 20 Nov rule kept (30 Nov: moved here from the old table): another name takes this line's qty;
+    # a saved name stays on the indent at 0.
+    hdr = state.header()
+    opts = []
+    for p in m.parents(hdr.city, hdr.customer):
+        opts += m.sku_names(hdr.city, hdr.customer, p)
+    opts = list(dict.fromkeys([name] + opts))
+    to = st.selectbox("Customer SKU name", opts, index=0, key="ed_rename",
+                      help="Pick another name to move this line's qty to it (a saved name is kept at 0)")
     b = st.columns(2)
     if b[0].button("Save", icon=":material/check:", type="primary", width="stretch",
-                   disabled=bool(varieties) and not variety):
+                   disabled=bool(varieties) and not variety and to == name):
+        if to != name:
+            parent = m.parent_of(hdr.city, hdr.customer, to) or line.parent_sku
+            moved = IndentLine(parent_sku=parent, customer_sku_name=to,
+                               variety=(m.default_variety(hdr.city, hdr.customer, to) if m.needs_variety(parent)
+                                        else ""), lot=m.lot_for(hdr.city, hdr.customer, to) or line.lot,
+                               qty=float(qty), price=float(price))
+            out = []
+            for x in lines:
+                if x.customer_sku_name == name:
+                    if state.is_saved_line(name):
+                        out.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=name, variety=x.variety,
+                                              lot=x.lot, qty=0.0, price=x.price))
+                    continue
+                out.append(x)
+            hit = next((y for y in out if y.customer_sku_name.strip().casefold() == to.strip().casefold()), None)
+            if hit is not None:
+                hit.qty = moved.qty
+            else:
+                out.append(moved)
+            state.set_lines(out, structural=True)
+            st.session_state.pop("pending_edit", None)
+            st.rerun()
         state.set_lines([new if x.customer_sku_name == name else x for x in lines], structural=True)
         st.session_state.pop("pending_edit", None)
         st.rerun()
@@ -693,85 +730,96 @@ def render(m: Masters, user: User) -> None:
 
 @st.fragment
 def _items_area(m: Masters, user: User) -> None:
+    """Glass redesign (30 Nov): left = the folded delivery line and the items card, right = the indent
+    summary with Review & submit. One fragment, so a qty change refreshes the summary at once."""
+    from pages_src import attach, delivery
     from pages_src.delivery import fmt_slot
 
     hdr = state.header()
     ind = state.get()
     s = st.session_state
-    tc = st.columns([4, 1], vertical_alignment="bottom")
-    tc[0].markdown(f"#### Items for {hdr.store}")
-    if tc[1].button("↻ Refresh SKUs", key="it_refresh", width="stretch",
-                    help="Read the SKU names again from the sheet (new names show at once)"):
-        from core import masters
-        masters.clear_cache()
-        st.rerun()
-    st.caption(f"{_fmt_date(hdr.delivery_date)} · {hdr.customer} · {hdr.city}"
-               + (f" · {fmt_slot(hdr.expected_time)}" if hdr.expected_time else " · choose the delivery time above"))
-
     _prefill(m)
-    from pages_src import attach
-    if not m.has_sku_mapping(hdr.city, hdr.customer):
-        st.info(f"No SKU names yet for {hdr.customer} in {hdr.city}. Attach their order (Excel or PDF): "
-                "its items are added to All Cux City and the New tab when you submit.")
-        attach.render(m, user)
-    else:
-        attach.render(m, user)
-        _add_form(m)
+    left, right = st.columns([3, 2], gap="medium")
+    with left:
+        delivery.compact(m)
+        with common.card("ci_items"):
+            tc = st.columns([3, 1.3], vertical_alignment="center")
+            tc[0].markdown("### Items")
+            if tc[1].button("Refresh SKUs", icon=":material/refresh:", key="it_refresh", width="stretch",
+                            help="Read the SKU names again from the sheet (new names show at once)"):
+                from core import masters
+                masters.clear_cache()
+                st.rerun()
+            with st.expander("📎 Attach the order (Excel or PDF)", expanded=bool(s.get(attach.DONE))):
+                attach.render(m, user)
+            if not m.has_sku_mapping(hdr.city, hdr.customer):
+                st.info(f"No SKU names yet for {hdr.customer} in {hdr.city}. Attach their order (Excel or PDF): "
+                        "its items are added to All Cux City and the New tab when you submit.")
+            else:
+                _add_form(m)
+            if ind["mode"] == "new" and state.lines() and any(to_number(x.qty) == 0 for x in state.lines()):
+                st.caption("Lines left at 0 are not saved.")
+            if state.po_fix():
+                _po_fix_banner()
+            _lines_table(m)
 
-    if state.po_fix():
-        _po_fix_banner()
-    _lines_table(m)
-
-    st.divider()
-    if ind["mode"] == "edit":
-        saved_date = state.keep_date() or ""
-        fix = state.po_fix()
-        cust = state.header().customer
-        open_ = indents.can_edit(saved_date, customer=cust) or bool(fix)
-        deadline = indents.deadline_text(saved_date, cust)
-        changed = state.changed_vs_base()
-        c = st.columns([1, 1, 2])
-        if c[0].button("Discard changes", width="stretch"):
-            s["pending_action"] = "discard"
+    with right, common.card("ci_summary"):
+        lines = state.lines()
+        filled = [x for x in lines if to_number(x.qty) > 0]
+        common.html("<div class='gl-sum'>Indent summary</div>"
+                    + common.kv("Customer", common.esc(hdr.customer)) + common.kv("Store", common.esc(hdr.store))
+                    + common.kv("Delivery", common.esc(f"{_fmt_date(hdr.delivery_date)} · {fmt_slot(hdr.expected_time)}"))
+                    + common.kv("Items with qty", f"{len(filled)} of {len(lines)}")
+                    + common.kv("Total qty", fmt_num(sum(to_number(x.qty) for x in filled)))
+                    + (common.kv("Order value", f"{sum(x.amount for x in filled):,.2f}") if config.show_amounts() else ""))
         miss = variety_missing(m)
-        if c[1].button("Update indent", type="primary", disabled=not (changed and open_) or bool(miss),
-                       width="stretch"):
-            m = _before_check(m)
-            errors = _check(m)
-            if errors:
+        needs_v = any(m.needs_variety(x.parent_sku) for x in filled)
+        if miss:
+            st.error(f"Choose the variety for {len(miss)} item(s) first: " + ", ".join(miss),
+                     icon=":material/nutrition:")
+        elif needs_v:
+            st.success("Every Apple line has a variety", icon=":material/check:")
+        if ind["mode"] == "edit":
+            saved_date = state.keep_date() or ""
+            fix = state.po_fix()
+            open_ = indents.can_edit(saved_date, customer=hdr.customer) or bool(fix)
+            deadline = indents.deadline_text(saved_date, hdr.customer)
+            changed = state.changed_vs_base()
+            if st.button("Review & update →", type="primary", width="stretch", key="ci_go",
+                         disabled=not (changed and open_) or bool(miss)):
+                m = _before_check(m)
+                errors = _check(m)
                 for e in errors:
                     st.error(e)
+                if not errors:
+                    s["review_open"] = True
+            if st.button("Discard changes", width="stretch", key="ci_discard"):
+                s["pending_action"] = "discard"
+            if not open_:
+                st.error(f"Editing of {ind['indent_id']} closed at {deadline} (the delivery-day cutoff). "
+                         "It can no longer be changed.")
+            elif fix:
+                st.caption("Correcting the indent to match the customer's PO. After the update you go back to "
+                           "the PO upload.")
+            elif not changed:
+                st.caption(f"Nothing changed yet · editable until {deadline}. Saved items cannot be removed; "
+                           "set qty to 0 instead.")
             else:
-                s["review_open"] = True
-        if miss:
-            c[2].caption(f"🔴 Choose the variety for {len(miss)} item(s) first.")
-        elif not open_:
-            st.error(f"Editing of {ind['indent_id']} closed at {deadline} (the delivery-day cutoff). "
-                     "It can no longer be changed.")
-        elif fix:
-            c[2].caption("Correcting the indent to match the customer's PO. After **Update indent** "
-                         "you go back to the PO upload.")
-        elif not changed:
-            c[2].caption(f"Nothing changed yet. Editable until {deadline}. Saved items cannot be "
-                         "removed; set qty to 0 instead.")
+                st.caption(f"Editable until {deadline}.")
         else:
-            c[2].caption(f"Editable until {deadline}.")
-    else:
-        c = st.columns([1, 1, 2])
-        if c[0].button("Clear form", width="stretch", disabled=not state.has_work()):
-            s["pending_action"] = "clear"
-        miss = variety_missing(m)
-        if miss:
-            c[2].caption(f"🔴 Choose the variety for {len(miss)} item(s) first.")
-        if c[1].button("Submit indent", type="primary", width="stretch",
-                       disabled=not state.lines() or bool(miss)):
-            m = _before_check(m)
-            errors = _check(m)
-            if errors:
+            if st.button("Review & submit →", type="primary", width="stretch", key="ci_go",
+                         disabled=not filled or bool(miss)):
+                m = _before_check(m)
+                errors = _check(m)
                 for e in errors:
                     st.error(e)
-            else:
-                s["review_open"] = True
+                if not errors:
+                    s["review_open"] = True
+            if st.button("Clear form", width="stretch", key="ci_clear", disabled=not state.has_work()):
+                s["pending_action"] = "clear"
+            saved = s.get("draft_saved_at")
+            st.caption((f"Autosaved {saved[11:16]} · " if saved else "")
+                       + f"edits allowed until {indents.deadline_text(hdr.delivery_date, hdr.customer)}")
 
     dialogs_only(m, user)
     state.autosave()
