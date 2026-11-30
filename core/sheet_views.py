@@ -91,7 +91,7 @@ def vs_rows(lines: pd.DataFrame, po: pd.DataFrame | None, maps: dict | None = No
                 out.append({**base, "Customer SKU Name": x.customer_sku_name, "Indent qty": fmt_num(x.qty),
                             "PO qty": "", "Diff": "", "Result": res})
             continue
-        more = indents.is_multi_po(snap.header.customer) and not info["ended"]
+        more = indents.is_multi_po(snap.header.customer) and not info["ended"] and snap.status != "Frozen"
         for r in indents.po_vs_indent(snap.lines, info, (maps or {}).get(str(h["customer"]).strip().casefold(), {})):
             if r["indent_qty"] is None:
                 result = "Not on indent"

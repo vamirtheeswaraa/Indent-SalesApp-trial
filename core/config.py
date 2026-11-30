@@ -167,8 +167,9 @@ def customer_cutoff_hours() -> dict[str, int]:
 def multi_po_customers() -> set[str]:
     """Customers that may send several POs for one indent (e.g. one per SKU); the
     indent stays open for more POs until someone presses End of POs.
-    Secret `multi_po_customers`, default ["Swiggy"]."""
-    v = get("multi_po_customers", ["Swiggy"])
+    Secret `multi_po_customers`, default ["Swiggy", "Zepto", "Zomato"] (30 Nov, user: Zepto and Zomato
+    also send their POs in parts)."""
+    v = get("multi_po_customers", ["Swiggy", "Zepto", "Zomato"])
     v = [v] if isinstance(v, str) else list(v or [])
     return {str(x).strip().casefold() for x in v if str(x).strip()}
 
