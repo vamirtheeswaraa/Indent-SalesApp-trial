@@ -204,7 +204,9 @@ _THEME_CSS = """
       box-shadow: 0 2px 10px rgba(40,60,100,.14), inset 0 1px 0 #fff; }
   [data-testid="stSidebarNav"] a[aria-current="page"] span { color: var(--gl-on) !important; font-weight: 600; }
   [data-testid="stNavSectionHeader"], [data-testid="stNavSectionHeader"] * { color: var(--gl-ov) !important; font-weight: 600 !important; }
-  .st-key-sb_top { position: absolute; top: 1rem; left: 1rem; right: 3.2rem; z-index: 3; }
+  .st-key-sb_top { position: absolute; top: 1rem; left: 1rem; width: calc(100% - 2rem) !important; z-index: 3; }
+  .st-key-sb_top .stButton, .st-key-sb_top .stButton button { width: 100% !important; max-width: 100%; box-sizing: border-box; }
+  [data-testid="stSidebarHeader"] { justify-content: flex-end; }
   .gl-brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; color: var(--gl-on); }
   .gl-brand i { width: 32px; height: 32px; border-radius: 30%; background: var(--gl-p); display: flex; align-items: center;
       justify-content: center; font-style: normal; font-size: 16px; }
@@ -649,10 +651,14 @@ def html(markup: str) -> None:
     st.markdown(markup, unsafe_allow_html=True)
 
 
-def page_head(title: str, sub: str = "", user: auth.User | None = None, actions: int = 0):
+def page_head(title: str, sub: str = "", user: auth.User | None = None, actions: int = 0,
+              widths: list[float] | None = None):
     """Top of a page as in the Glass redesign: search pill on the left, room for `actions` buttons on the
     right, then the big title and a grey line. Returns the list of action columns."""
-    cols = st.columns([5] + [1.25] * actions if actions else [1], vertical_alignment="center")
+    if widths:
+        cols = st.columns([5] + widths, vertical_alignment="center")
+    else:
+        cols = st.columns([5] + [1.25] * actions if actions else [1], vertical_alignment="center")
     with cols[0]:
         if user is not None and "my_indents" in PAGES and str(getattr(user, "role", "")).lower() != "warehouse":
             search(user)
@@ -722,7 +728,7 @@ def sidebar(user: auth.User) -> None:
         if str(getattr(user, "role", "")).lower() == "warehouse":
             html("<style>[data-testid='stSidebarNav']{margin-top:1rem}</style>")
         html(f"<div class='gl-me'><span class='gl-av'>{esc((user.label or user.email)[:1].upper())}</span>"
-             f"<div><b>{esc(user.label)}</b><span class='r'>{esc(role_name(user.role))} · "
+             f"<div style='min-width:0;overflow:hidden;text-overflow:ellipsis'><b>{esc(user.label)}</b><span class='r'>{esc(role_name(user.role))} · "
              f"{esc(', '.join(user.cities) if getattr(user, 'cities', None) else 'All cities')}</span></div></div>")
         backend = get_backend()
         if st.session_state.get("must_change_pin"):

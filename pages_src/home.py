@@ -51,11 +51,11 @@ def _page(user: User) -> None:
         st.session_state[k] = today.isoformat()
     hour = config.now_ist().hour
     hello = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
-    first = (user.label or "").split()[0] if user.label else ""
+    first = (user.label or "").split()[0] if user.label and "@" not in user.label else ""
     day_txt = date.fromisoformat(st.session_state[k]).strftime("%A %d %B").replace(" 0", " ")
     act = common.page_head(f"{hello}{', ' + first if first else ''}",
-                           f"{day_txt} · {indents.scope_text(user)}", user, actions=2)
-    with act[1]:
+                           f"{day_txt} · {indents.scope_text(user)}", user, widths=[3.2])
+    with act[0]:
         day = st.segmented_control("Delivery day", days, key=k, format_func=_fmt_day, required=True,
                                    label_visibility="collapsed") or today.isoformat()
     common.show_flash()
