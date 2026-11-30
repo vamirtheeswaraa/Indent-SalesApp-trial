@@ -878,7 +878,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ### 30 Nov evening (user-approved preview): Remarks per item
 
 - **Remarks** (optional, one line, max 200 characters) on every indent line: `IndentLine.remarks`, Indent_Lines
-  column **remarks** (last column; `models.clean_remark`). Typed on Create indent (box under the Add item row, the
+  column **remarks** (last column; `models.clean_remark`). Typed on Create indent (box right after Price in the Add item row, the
   **Remarks** column of the item table, the phone edit dialog) and on All indents (Edit / Add item dialogs); shown
   under the item name on the cards and in Open. A changed remark is a new version + Change_Log (field `remarks`).
   The store's last order does not carry remarks into a new indent.

@@ -104,7 +104,7 @@ def _add_form(m: Masters) -> None:
 
     with st.container(border=True):
         st.markdown("**Add item**")
-        c = st.columns([1.1, 2.4, 1.1, 0.8, 1.0, 0.8, 1.0])
+        c = st.columns([1.1, 2.3, 1.0, 0.7, 0.9, 0.7, 0.8, 1.7])
         parent = c[0].selectbox("Parent SKU", parents, index=None, key=_ak("parent"),
                                 placeholder="Choose", on_change=_on_parent)
         names = ([n for n in m.sku_names(hdr.city, hdr.customer, parent) if n.casefold() not in used]
@@ -131,8 +131,8 @@ def _add_form(m: Masters) -> None:
         c[5].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
                           placeholder="0", help="Whole numbers only")
         c[6].number_input("Price", min_value=0.0, value=1.0, step=1.0, key=_ak("price"))
-        st.text_input("Remarks", key=_ak("remarks"), max_chars=200, placeholder="Remarks (optional)",
-                      label_visibility="collapsed")
+        c[7].text_input("Remarks", key=_ak("remarks"), max_chars=200, placeholder="Optional",
+                        help="What is required for this item")     # 30 Nov: right after Price
 
         if sku:
             if config.show_spec():
