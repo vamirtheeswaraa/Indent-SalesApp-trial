@@ -5,7 +5,8 @@ Every indent of the delivery day with every item; columns every 30 minutes from 
 
 Cells: qty, and only in the half hour it changed the change in brackets — green (+46)
 up, red (−50) down, yellow (±) changed and back. After that the qty stays yellow (it
-went up) or red (it went down) until the PO is uploaded; from the PO on it is plain."""
+went up) or red (it went down). 26 Nov: a PO is tracked like an edit: from the half hour it was
+uploaded the cell shows the PO qty with (PO +n) / (PO −n), then stays yellow / red ('—' = not on the PO)."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -60,7 +61,7 @@ def _head(b: dict) -> str:
     if b["edited"]:
         bits.append("edited " + ", ".join(_hm(t) for t in b["edited"]))
     if b["frozen_at"] is not None:
-        bits.append(f"PO {_hm(b['frozen_at'])} · tracking stopped")
+        bits.append(f"PO {_hm(b['frozen_at'])}")
     bits.append(f"{b['items']} item(s) · {fmt(b['qty'])} qty")
     bits.append(f"{b['changes']} change(s)" if b["changes"] else "no change")
     return " · ".join(bits)

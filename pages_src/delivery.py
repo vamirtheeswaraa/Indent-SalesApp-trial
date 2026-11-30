@@ -171,7 +171,12 @@ def _duplicate_notice(hdr) -> bool:
 
 def _my_stores(m: Masters, city: str, customer: str) -> list[str]:
     """Stores of this city + customer the user may use (store-limited sales users)."""
+    fac = _facility(city)
+    if config.is_direct_facility(fac):      # Spar / Fusion Huskur: the facility is the delivery point
+        return [fac] if customer else []
     stores = m.stores_for(city, customer) if city and customer else []
+    names = {" ".join(x.split()).casefold() for x in config.facilities(city)}
+    stores = [x for x in stores if " ".join(x.split()).casefold() not in names]
     u = st.session_state.get("user") or {}
     allowed = {x.casefold() for x in (u.get("stores") or [])}
     if u.get("role") not in ("owner", "owner_full") and allowed:
@@ -184,6 +189,15 @@ def _my_stores(m: Masters, city: str, customer: str) -> list[str]:
 
 
 NEW_PARTY = "mt_new_party"
+
+
+def _facility(city: str) -> str:
+    """The facility chosen on Create indent ('' when the city has none)."""
+    facs = config.facilities(city)
+    if not facs:
+        return ""
+    cur = state.header().facility
+    return cur if cur in facs else facs[0]
 
 
 def _same(a, b) -> bool:
@@ -199,6 +213,9 @@ def new_party() -> dict | None:
 def _my_customers(m: Masters, city: str) -> list[str]:
     """Customers that have at least one store this user may use (all, if unrestricted)."""
     customers = m.customers(city) if city else []
+    only = config.typed_store_customers(city) if typed_store(city) else []
+    if only:   # Mumbai: just these customers, in this order
+        customers = [next((c for c in customers if _same(c, x)), x) for x in only]
     u = st.session_state.get("user") or {}
     if u.get("role") not in ("owner", "owner_full") and u.get("stores"):
         customers = [c for c in customers if _my_stores(m, city, c)]
@@ -220,6 +237,50 @@ def _new_party_box(hdr) -> None:
             state.set_header_field("store", " ".join(store.split()))
             _bump()
             st.rerun()
+
+
+def typed_store(city: str) -> bool:
+    """Mumbai (25 Nov): the store is typed, not picked from the Customer List."""
+    return " ".join(str(city or "").split()).casefold() in config.typed_store_cities()
+
+
+def _placeholder(store: str, customer: str, city: str) -> bool:
+    """'Zepto - Mumbai': the stand-in stores added on 18 Nov, never offered."""
+    word = str(city or "").replace("PTP", "").strip()
+    return _same(store, f"{customer} - {word}") or _same(store, f"{customer} - {city}")
+
+
+def _on_typed_store(key: str, stores: list[str]) -> None:
+    hdr = state.header()
+    val = " ".join(str(st.session_state.get(key) or "").split())
+    if not val or _same(val, hdr.store):
+        return
+    new = new_party()
+    typed_before = new and _same(new["city"], hdr.city) and _same(new["customer"], hdr.customer) \
+        and _same(new["store"], val)
+    known = next((x for x in stores if _same(x, val)), None)
+    if known and not typed_before:
+        st.session_state.pop(NEW_PARTY, None)     # a store already in the Customer List
+        state.set_header_field("store", known)
+    else:   # new name: saved to the Customer List on Submit (items._add_new_party)
+        st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": val}
+        state.set_header_field("store", val)
+    _bump()
+
+
+def _typed_store_box(m: Masters, hdr, stores: list[str], label) -> None:
+    """Store typed by the user; names saved before are offered."""
+    opts = [x for x in stores if not _placeholder(x, hdr.customer, hdr.city)]
+    if hdr.store and hdr.store not in opts:
+        opts = opts + [hdr.store]
+    k = _k("store_typed")
+    st.selectbox("Store / delivery point", opts, index=_index(opts, hdr.store), key=k,
+                 format_func=label, accept_new_options=True,
+                 placeholder="Type the store name, or pick one used before",
+                 on_change=_on_typed_store, args=(k, opts))
+    if not opts:
+        st.caption("Type the store name and press Enter. It is saved when you submit, "
+                   "and offered here next time.")
 
 
 def _date_options() -> list[str]:
@@ -257,9 +318,14 @@ def _on_pick(key: str, field: str) -> None:
         return
     state.set_header_field(field, new)
     if field == "city":
+        state.set_header_field("facility", "")
         state.set_header_field("customer", "")
         state.set_header_field("store", "")
         _clear_items("City")
+    elif field == "facility":
+        state.set_header_field("customer", "")
+        state.set_header_field("store", "")
+        _clear_items("Facility")
     elif field == "customer":
         state.set_header_field("store", "")
         _clear_items("Customer")
@@ -292,28 +358,16 @@ def render(m: Masters) -> bool:
     _drop_stale(m)
     hdr = state.header()
     ind = state.get()
-    ss = st.session_state
-
-    # 30 Nov (Glass redesign): once day, city, customer, store and time are set, the delivery card folds
-    # into one line on the items step ("Change" opens it again; see compact()).
-    complete = bool(hdr.delivery_date and hdr.city and hdr.customer and hdr.store)
-    if complete and not hdr.expected_time and ind["mode"] != "edit":
-        from core import store_settings
-        usual = store_settings.time_for(None, hdr.city, hdr.customer, hdr.store)
-        if usual:
-            state.set_header_field("expected_time", usual)
-            hdr = state.header()
-    if complete and hdr.expected_time and not ss.get("ci_deliv_open"):
-        return not _duplicate_notice(hdr)
 
     with st.container(border=True, key="mt_delivery_card"):
-        common.html("<div class='gl-sum'>Delivery</div>")
         if ind["mode"] == "edit":
             # a saved indent keeps its day, city, customer and store; only the time can change
             st.markdown(
                 "<div class='mt-strip'>"
                 f"<span><b>Delivery</b>{escape(_fmt_day(hdr.delivery_date))}</span>"
                 f"<span><b>City</b>{escape(hdr.city)}</span>"
+                + (f"<span><b>Facility</b>{escape(config.facility_of(hdr.city, hdr.facility))}</span>"
+                   if config.facilities(hdr.city) else "") +
                 f"<span><b>Customer</b>{escape(hdr.customer)}</span>"
                 f"<span><b>Store</b>{escape(hdr.store)}</span></div>", unsafe_allow_html=True)
             st.caption("🔒 Delivery day, city, customer and store of a saved indent cannot be changed.")
@@ -352,6 +406,20 @@ def render(m: Masters) -> bool:
                 st.markdown(f"<span class='mt-muted'>City</span>&nbsp; <b>{cities[0]}</b>",
                             unsafe_allow_html=True)
 
+            # 2b. Facility (27 Nov; only cities that have facilities)
+            facs = config.facilities(hdr.city)
+            if facs:
+                if hdr.facility not in facs:
+                    state.set_header_field("facility", facs[0])
+                    hdr = state.header()
+                k = _k("facility")
+                st.pills("Facility", facs, default=hdr.facility, key=k, on_change=_on_pick,
+                         args=(k, "facility"))
+            elif hdr.facility:
+                state.set_header_field("facility", "")
+                hdr = state.header()
+            direct = config.is_direct_facility(hdr.facility)
+
             # 3. Customer
             customers = _my_customers(m, hdr.city)
             if hdr.customer and hdr.customer not in customers and ind["mode"] == "edit":
@@ -359,11 +427,16 @@ def render(m: Masters) -> bool:
             k = _k("customer")
             st.pills("Customer", customers, default=hdr.customer or None, key=k, on_change=_on_pick,
                      args=(k, "customer"), disabled=not hdr.city)
-            if hdr.city and ind["mode"] != "edit":
+            if hdr.city and ind["mode"] != "edit" and not direct:
                 _new_party_box(hdr)
 
             # 4. Store (shows which ones already have an indent that day)
-            if hdr.customer:
+            if direct:      # no store step: the facility is the delivery point
+                want = hdr.facility if hdr.customer else ""
+                if hdr.store != want:
+                    state.set_header_field("store", want)
+                    hdr = state.header()
+            elif hdr.customer:
                 stores = _my_stores(m, hdr.city, hdr.customer)
                 if hdr.store and hdr.store not in stores and ind["mode"] == "edit":
                     stores = stores + [hdr.store]
@@ -376,7 +449,9 @@ def render(m: Masters) -> bool:
                         return x
                     return f"{x}  ✓ {'PO done' if info[1] == 'Frozen' else 'placed'}"
 
-                if stores:
+                if typed_store(hdr.city):
+                    _typed_store_box(m, hdr, stores, store_label)
+                elif stores:
                     k = _k("store")
                     st.pills("Store", stores, default=hdr.store or None, key=k, format_func=store_label,
                              on_change=_on_pick, args=(k, "store"))
@@ -404,32 +479,12 @@ def render(m: Masters) -> bool:
         elif hdr.delivery_date:
             c6.caption(f"Edits allowed until **{indents.deadline_text(hdr.delivery_date, hdr.customer)}**.")
 
-        hdr = state.header()
-        if hdr.delivery_date and hdr.city and hdr.customer and hdr.store and hdr.expected_time:
-            if st.button("Done · go to items", icon=":material/arrow_forward:", type="primary", key="ci_deliv_done"):
-                ss["ci_deliv_open"] = False
-                st.rerun()
-
     hdr = state.header()
     if not (hdr.delivery_date and hdr.city and hdr.customer and hdr.store):
         return False
     if _duplicate_notice(hdr):
         return False
     return True
-
-
-def compact(m: Masters) -> None:
-    """The folded delivery card on the items step: one line + Change."""
-    hdr = state.header()
-    with common.card("ci_deliv"):
-        c = st.columns([5, 1.2], vertical_alignment="center")
-        c[0].markdown("<div class='gl-sum'>Delivery</div><div style='font-size:15.5px;margin-top:4px'>"
-                      f"<b>{escape(hdr.customer)} · {escape(hdr.store)}</b> · {escape(hdr.city)} · "
-                      f"{escape(_fmt_day(hdr.delivery_date))}, {escape(fmt_slot(hdr.expected_time))}</div>",
-                      unsafe_allow_html=True)
-        if c[1].button("Change", key="ci_deliv_change", width="stretch"):
-            st.session_state["ci_deliv_open"] = True
-            st.rerun()
 
 
 def _on_pick_value(field: str, value: str) -> None:

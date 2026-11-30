@@ -265,6 +265,16 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
   PO (status Frozen) on, plain. An item entered and changed in the same half hour is compared with what was first
   entered; an item added to an existing indent shows (+qty). PDF (one customer per page) + Excel downloads.
   Old tabs (By customer / By store / Indent vs PO) removed. **Not in the mail yet** (user will decide later).
+  **26 Nov (from the trial branch, user)**: columns every 30 min from 8 AM **till 7 PM** (secret `tracker_until`,
+  default 19; mail hours unchanged) and a **future delivery day is tracked on today's clock** (tomorrow's
+  orders entered today show up as they come in) (`tracking.until_hour`, `points`).
+  **26 Nov 6 PM (user): a PO is tracked like an edit**: from the half hour a PO is uploaded (PO_Freeze
+  confirmed_at) the cell shows the **PO qty** with **(PO +940)** / **(PO −50)** in that half hour, then stays
+  yellow / red; a PO equal to the indent turns the item plain; **—** = not on the PO; PO-only items show from
+  their PO. Swiggy (multi-PO): an item takes the PO total once it is on a PO; items on no PO keep the indent qty
+  until End of POs. A frozen indent whose PO has no item qty stays plain as before (`tracking._po_events`).
+  **26 Nov 6:15 PM**: items on a PO that are not on the indent show for **every** customer, Swiggy included
+  while more POs are coming (name in red, "Not on indent · PO n", cells from their PO with (PO +n)).
 - **Production e-mail content (21 Nov)**: **Production by customer only** (see 21 Nov night).
 - The City/SKU report was removed.
 
@@ -677,6 +687,13 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
   invoice unchanged) and locks; **Unlock** (owner, reason) → tab **Dispatch_Locks**; the unlocked doc still counts
   until a new dispatch replaces it. Delivery Order PDF on the locked card. Returns from the day before
   (Return_Use) are not in the MT pool yet.
+- **Mumbai start (25 Nov 8:46 PM, user-approved preview)**: on Create indent, cities in secret
+  `typed_store_cities` (default ["PTP Mumbai"]) show only the customers in `typed_store_customers`
+  ({"PTP Mumbai": ["Zepto", "Swiggy", "Zomato"]}) and a **Store / delivery point** box the user types into
+  (selectbox with new options; stores typed before are offered, the "<Customer> - Mumbai" placeholders never).
+  A new name goes through `NEW_PARTY` → added to the Customer List (+ its time to Delivery_Times) on Submit
+  (`delivery.typed_store`, `_typed_store_box`, `_on_typed_store`, `_placeholder`). SKUs from the existing
+  Mumbai mapping.
 - SKU list check (24 Nov): All Cux City holds 470 names; every Combination 1 name is already in it
   (0 extra). 5 near-duplicate pairs (Zepto BLR avocado / kiwi ×2 / snacky apple; Swiggy Mumbai pink lady)
   wait for the user.
@@ -699,6 +716,70 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
 - Not done (needs more than styling): the mock's search bar on top, the big Create indent button in the menu,
   customer initials, progress bars and rows that open. Page-local CSS and the e-mail colours are unchanged.
 - Mockups: canvas "MT Indent — UI design directions" (row "G"). Branch `ui-ocean-glass` (from main) is out of date.
+### 26 Nov: hourly mail = Batching sheet; PO alerts on devices (user-approved previews)
+
+- **Hourly e-mail = Batching sheet only** (replaces Production by customer; same list, hours, Mail_Log):
+  tiles Lines / PO matched / Short or not on PO / No PO yet / Spec missing, one table per customer · delivery
+  point (attention rows first) with Customer SKU Name, Spec ("spec missing"), Indent, PO, Diff, Status (status
+  cell coloured as the page); attachment `Batching_<date>_<hh>.xlsx` (`reports.batching_view /
+  batching_mail_html / batching_mail_files`; `reports.po_quantities` shared with the Batching page).
+- **PO alerts on devices** (`core/alerts.py`, tests `tests/test_alerts.py`): to active **Warehouse / Owner /
+  Creator** of the indent's city (no cities = all), addressed by **login e-mail**. Alerts show **only the Customer
+  SKU name + the difference**: **PO difference** (one-PO customers on upload; Swiggy at End of POs; |diff| ≥
+  `alert_min_units` 20 or ≥ `alert_min_pct` 10 %), **New SKU in PO** (every PO), **Spec not mapped** (PO items
+  without Spec-Size; warehouse and owners). Background, never blocks a PO; logged in Mail_Log (kind alert).
+- **Browser push, no app / account (user 26 Nov 12:51: "no ntfy step")** (`core/webpush.py`, tests
+  `tests/test_webpush.py` incl. the RFC 8291 vector): the user taps **Allow alerts on this device** (component
+  `pages_src/push/index.html`, served by the app; service worker `pages_src/push/sw.js`), the browser asks once,
+  the subscription is saved per login e-mail in tab **Push_Subs** (last row per endpoint; Status off when the push
+  service says 404/410). Keys: secret `vapid_private_key` (PEM) else made once in tab **Push_Keys** (base64 DER).
+  Sending = own Web Push code (VAPID ES256 + aes128gcm) with `cryptography`, no pywebpush. iPhone needs Add to Home
+  Screen first. `pages_src/push_ui.py`: hidden check per device (sidebar), **sign-in dialog** for Warehouse / Owner /
+  Creator when this device has no alerts yet (once per sign-in; why + how; Allow / Send test alert / Later), and
+  the sidebar box **🔔 PO alerts on this device**.
+
+### 27 Nov: Facility (user-approved, live)
+
+- **Facility** on Create indent after City (pills; only cities in secret `facilities`, default
+  {Bangalore: PTP_Cheemchandra, PTP_Spar, PTP_Fusion_Huskur}; the first is the default and what old indents with a
+  blank facility count as). `config.facilities / facility_of / is_direct_facility`, `IndentHeader.facility`,
+  Indent_Lines column **facility** (last column).
+- **Direct facilities** (secret `direct_facilities`, default PTP_Spar, PTP_Fusion_Huskur): facility → customer →
+  items, no store step; the store / delivery point saved = the facility name (one indent per customer + facility +
+  day). No ＋ New customer / store there.
+- **All indents**: Facility pills under City (one city shown); each facility's indents listed apart.
+- **BLR dispatch sheet**: **Facility** column after City (column C); the app now writes **A–N**, people type from
+  O on. `dispatch_sync` reads the header: no Facility column in C → old A–M layout (`has_facility`, `widen`).
+  The tab is now named "Auto03-BLR_MTDispatch-Live" (found by gid).
+- **Batching sheet (27 Nov 12:13)**: still every indent of the city, with a **Facility** column after City
+  (screen, Excel, CSV; `production_calc.add_facility`). The Batching_Sheet tab has Facility as its **last** column
+  (older columns keep their place; an older tab keeps its rows). PDF and the hourly mail unchanged.
+- **Rule (user 27 Nov 12:24): a new column goes everywhere that content is written.** Facility is also in the
+  hourly Batching mail (block title "Facility · Customer · point" + the Excel), the Batching PDF section titles,
+  and the Indent_vs_PO / Indent_Changes tabs (after City).
+- Master 27 Nov: PTP Bangalore customer **GT Sale**, store "Royal Fruits", SKUs "1Box - <fruit>" (Apple, Avocado,
+  Blueberry, Kiwi, Mandarin, Orange, Grapes, Grapefruit, Litchi); Namdhari "1Box - Apple / Mandarin / Orange / Grapes".
+- **Namdhari PO dialog starts on Freeze** (user 27 Nov 3:22 PM; Upload PO still offered): `po_first_customers`
+  default is now Amazon, Firstclub.
+- **GitHub / Fork buttons (Streamlit's top bar) only for Creators** (user 27 Nov 3:23 PM): hidden by CSS for
+  everyone else and on the sign-in page (`common._NO_GITHUB` / `_GITHUB_OK`). The user also wants the repo
+  **private** (only Creators review the code) — not done yet, see the reply of 27 Nov (needs the repo owner).
+- Production / Home / Upload PO are NOT split by facility yet (all facilities together).
+- Master 27 Nov (12:30): PTP Bangalore **Namdhari** got "1Box - Apple / Mandarin / Orange (72C) / Grapes"; new customer
+  **GT Sale** (store **Royal Fruits**; more GT buyers = more stores) with "1Box - <fruit>" for Apple, Avocado,
+  Blueberry, Grapefruit, Grapes, Kiwi, Litchi, Mandarin, Orange (New tab: Box, no spec yet). Variety is picked on
+  the indent for Apple only (other fruits: not asked; a per-customer rule would be a code change).
+  Indents: IN-084 Reliance Huskur, IN-085 Namdhari, IN-086 GT Sale · Royal Fruits (Blueberry 50 Box).
+- Master 27 Nov: PTP Bangalore Reliance "1Box - Royal Gala" (Gala; New tab: Box, 90C, 100C, 110C, Poland).
+
+- **Box = Tray (27 Nov 4:56 PM, user)**: **Blueberry: 1 Box = 1 Tray = 12 punnets, every customer**
+  (`lots.detect_lot` / `lot_size` read a Blueberry "Box" as "Tray", e.g. "1Box - Imported Blueberry" → lot Tray,
+  "1 Tray"; names kept so PO links still match). `preprod.need_unit` → ("punnets", 12 × trays), so
+  pre-production / batching / dispatch count 50 trays as 600 punnets (before: 50 punnets). Make-ready: Blueberry
+  tray lines are their own "1 Tray" row ("19 Tray", Fruit needed "228 punnets"); dispatch unit "trays of 12 punnets".
+  **GT Sale (Royal Fruits): every Box is a Tray**: master renamed "1Box - X" → "1Tray - X" (All Cux City 498–515,
+  New 547–564, repacking Tray) and IN-086 → "1Tray - Blueberry", Tray, "1 Tray". `lots.tray_lot` + secret
+  `tray_customers` (default ["GT Sale"]) turn any Box lot of those customers into Tray on read (`indents.prepare`).
 
 ## 6. Code map (repo root)
 
@@ -865,3 +946,50 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   mails; live's hourly Batching mail has the column.
 - **Parent SKU box is back on Create indent** (user: it was missing after the Glass redesign): first box of the
   Add item row; it narrows the SKU search box, and picking a name without it fills it.
+### 30 Nov afternoon (user): the three pre-production pages are LIVE; the old trial pages are out of the menu
+
+- Live menu section **"Pre-production"** (owners + warehouse; not sales): **Pre-Production Actual**
+  (`/preprod-actual`), **Production Detail Process** (`/production-detail`), **Production Summary**
+  (`/production-summary`). Code brought over from the trial branch `sheet-logic-rebuild` as it stood on 30 Nov:
+  `core/prod_actual.py`, `core/processed.py` (shared maths), `core/processed2.py`, `pages_src/prod_actual.py`,
+  `pages_src/processed2.py`, `common.day_input`, tests `test_prod_actual / test_processed / test_processed2`.
+  Rules are the trial's (see its CLAUDE.md, 27 Nov sections): executive per table, gram / box customer lots, whole
+  pieces, sum check up to 102 %, submit needs 95 % (comment below 100 %), lotting loss on Category efficiency.
+- **Old look kept**: only the pages came over, not the trial's Material theme (`common._THEME_CSS`, config.toml).
+- Sheet tabs (created on first save, start empty on live): `Production_Actual`, `Processed_Table`,
+  `Grading_Executives`, `Brand_Master`, report tab `Production_Tracking_2`.
+- **Removed from the menu** (user): "Pre-production (owners, trial)" (Pre-production actual, Batching plan) and
+  "Dispatch (owners, trial)" (Actual dispatch, Returns, Return grading, Dispatch check). Their code
+  (`preprod_city`, `batch_city`, `dispatch`, `regrade` …) and sheet tabs stay untouched; their addresses go to the
+  landing page. The Production sheet's Creator-only "Pre-production actual" tab still reads the old data.
+- Not brought to live: the trial's Dispatch / Returns (Option 2) pages and the older "Processed" / "Production
+  Tracking" (option 1) pages.
+
+### 30 Nov evening (user-approved preview): Remarks per item
+
+- **Remarks** (optional, one line, max 200 characters) on every indent line: `IndentLine.remarks`, Indent_Lines
+  column **remarks** (last column; `models.clean_remark`). Typed on Create indent (box right after Price in the Add item row, the
+  **Remarks** column of the item table, the phone edit dialog) and on All indents (Edit / Add item dialogs); shown
+  under the item name on the cards and in Open. A changed remark is a new version + Change_Log (field `remarks`).
+  The store's last order does not carry remarks into a new indent.
+- **Batching**: `production_calc.batching` clubs the remarks of the lines in a row (`join_remarks`, each once,
+  " | " between); **Remarks** is the last column of the Batching page, PDF (only when any), Excel, CSV, the
+  Batching_Sheet tab (after Facility; older tabs keep their rows) and the **hourly Batching mail** (table column
+  only when a line has one; always in the Excel). Not in the BLR dispatch sheet and not in the SO/PO mail (user
+  was asked; left out until he says).
+
+### 30 Nov night (TRIAL branch; user-approved previews): live merged in, plain white, Create indent like live
+
+- **`main` (live, up to 396bc7f) is merged into this branch**: Facility, Mumbai typed store, Box = Tray, hourly
+  tracker PO tracking, Batching-sheet hourly mail, PO alerts, Namdhari on Freeze, GitHub buttons Creator-only,
+  Remarks. **Trial safety**: no mails (`mailer`), no dispatch-sheet sync (`dispatch_sync`), **no PO alerts and no
+  "allow alerts" prompt** (`alerts.send`, `push_ui.for_alerts` return early when `trial_copy`). The old owner-trial
+  pages (`batch_city`, `preprod_city`, `dispatch`, `regrade`) stay deleted here.
+- **Plain white page** (user: no colours behind): the wash is gone from `common._THEME_CSS` (`.stApp` white,
+  `config.toml` backgroundColor white); cards / pills / side menu keep their shape with a thin grey edge
+  (`--gl-b`). Applies to every page.
+- **Create indent = live's page in the trial look**: `pages_src/items.py` and `delivery.py` are live's files
+  (Parent SKU → SKU → Variety, Lot, Lot size, Qty, Price, **Remarks after Price**; the editable item table;
+  Submit / Update as on live). No steps bar, **no Indent summary panel**. Only the page top (`common.page_head`)
+  and the Add item card (`glc_additem`) are trial styling.
+- **Home**: Create indent + **Upload PO · n** side by side next to the title (`home_top_btns`), as before.

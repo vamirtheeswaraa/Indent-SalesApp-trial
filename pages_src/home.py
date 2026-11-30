@@ -68,6 +68,15 @@ def _page(user: User) -> None:
     summ = summ[summ["status"] != "Cancelled"] if not summ.empty else summ
     rows = summ[summ["delivery_date"].astype(str) == day] if not summ.empty else summ
 
+    # 30 Nov evening (user): Create indent and Upload PO side by side on top, next to the title, as before
+    n_wait = int(rows["status"].isin(WAITING_FOR_PO).sum()) if not rows.empty else 0
+    with st.container(key="home_top_btns"):
+        tb = st.columns([5, 1.5, 1.6], vertical_alignment="bottom")
+        if tb[1].button("Create indent", icon=":material/add:", type="primary", width="stretch", key="home_new_top"):
+            st.switch_page(common.PAGES["indent"])
+        if tb[2].button(f"Upload PO · {n_wait}" if n_wait else "Upload PO", icon=":material/upload_file:",
+                        width="stretch", key="home_po_btn_top"):
+            st.switch_page(common.PAGES["po"])
     left, right = st.columns([3, 2], gap="medium")
     if rows.empty:
         with left, common.card("home_empty"):

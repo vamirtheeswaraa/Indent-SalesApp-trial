@@ -171,15 +171,13 @@ _THEME_CSS = """
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
   :root { --gl-on:#0e1726; --gl-ov:#485468; --gl-out:#9aa7ba; --gl-olv:#d5dde8; --gl-p:#0b63d6;
-      --gl-line:rgba(14,23,38,.08); --gl-hov:rgba(11,99,214,.06); --gl-tn:rgba(255,255,255,.55);
-      --gl-b:rgba(255,255,255,.8); --gl-card:rgba(255,255,255,.9); --gl-sh:0 10px 30px rgba(40,60,100,.1);
+      --gl-line:rgba(14,23,38,.08); --gl-hov:rgba(11,99,214,.06); --gl-tn:#ffffff;
+      --gl-b:#e3e8f0; --gl-card:#ffffff; --gl-sh:0 10px 30px rgba(40,60,100,.1);
       --gl-blur:blur(22px) saturate(1.8); --gl-font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Segoe UI',system-ui,sans-serif; }
 
-  /* ---- page: soft colour wash, no white sheet ---- */
-  .stApp { background: radial-gradient(700px 520px at 8% 0%, #cfe3ff 0, transparent 60%),
-      radial-gradient(620px 520px at 100% 18%, #ffe1ec 0, transparent 60%),
-      radial-gradient(720px 600px at 50% 100%, #d6f5ea 0, transparent 60%), #f2f5fa !important;
-      background-attachment: fixed !important; color: var(--gl-on); }
+  /* ---- page: plain white (30 Nov evening, user: no colours behind, like the old live app) ---- */
+  .stApp { background: #ffffff !important; color: var(--gl-on); }
+  @media (min-width: 641px) { .st-key-home_top_btns { margin-top: -3.9rem; margin-bottom: .6rem; } }
   [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stMain"], [data-testid="stBottom"] > div { background: transparent !important; }
   .block-container, [data-testid="stMainBlockContainer"] { background: transparent; padding-top: 2.2rem; max-width: 1400px; }
   .stApp, .stApp button, .stApp input, .stApp textarea, [data-testid="stMarkdownContainer"],
@@ -194,7 +192,7 @@ _THEME_CSS = """
   section[data-testid="stSidebar"] { background: transparent !important; border-right: 0 !important; }
   section[data-testid="stSidebar"] > div { background: transparent !important; }
   [data-testid="stSidebarContent"] { position: relative; margin: 12px; border-radius: 28px; height: calc(100% - 24px);
-      background: rgba(255,255,255,.46) !important; border: 1px solid var(--gl-b);
+      background: #ffffff !important; border: 1px solid var(--gl-b);
       -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
       box-shadow: 0 10px 30px rgba(40,60,100,.14), inset 0 1px 0 rgba(255,255,255,.95); }
   [data-testid="stSidebarNav"] { margin-top: 3.4rem; }
@@ -274,7 +272,7 @@ _THEME_CSS = """
   /* ---- cards: white glass with a soft shadow (common.card and the old card boxes) ---- */
   [class*="st-key-glc_"], [class*="st-key-mtcard"], [class*="st-key-mi_card_"], .st-key-mt_delivery_card, .mt-cust,
   [data-testid="stForm"], [data-testid="stExpander"] details {
-      background: var(--gl-card) !important; border: 1px solid rgba(255,255,255,.85) !important; border-radius: 22px !important;
+      background: var(--gl-card) !important; border: 1px solid var(--gl-b) !important; border-radius: 22px !important;
       box-shadow: var(--gl-sh) !important; }
   [class*="st-key-glc_"] { padding: 18px 20px !important; gap: .7rem; }
   [class*="st-key-glc_"] [class*="st-key-glc_"] { box-shadow: none !important; border-color: var(--gl-line) !important; background: #fff !important; }
@@ -378,8 +376,16 @@ _THEME_CSS = """
 """
 
 
+# 27 Nov (user): the GitHub / Fork buttons Streamlit shows on top are for Creators only.
+_NO_GITHUB = ("<style>[data-testid='stToolbarActions'], [data-testid='stToolbarActionButton'], "
+              ".stToolbarActions, .stAppToolbar a[href*='github.com'] {display: none !important;}</style>")
+_GITHUB_OK = ("<style>[data-testid='stToolbarActions'], .stToolbarActions {display: flex !important;} "
+              "[data-testid='stToolbarActionButton'], .stAppToolbar a[href*='github.com'] "
+              "{display: inline-flex !important;}</style>")
+
+
 def inject_css() -> None:
-    st.markdown(_CSS + _THEME_CSS, unsafe_allow_html=True)
+    st.markdown(_CSS + _THEME_CSS + _NO_GITHUB, unsafe_allow_html=True)
 
 
 def numbered(df):
@@ -727,6 +733,8 @@ STATUS_TONE = {"Submitted": "wt", "Locked": "nt", "Frozen": "ok", "Cancelled": "
 # ---------------------------------------------------------------- sidebar
 
 def sidebar(user: auth.User) -> None:
+    if user.is_full_owner:
+        st.markdown(_GITHUB_OK, unsafe_allow_html=True)
     with st.sidebar:
         with st.container(key="sb_top"):
             html("<div class='gl-brand'><i>🍎</i>MT Indent</div>")
@@ -752,6 +760,10 @@ def sidebar(user: auth.User) -> None:
         if c[2].button("Sign out", width="stretch", key="sb_out"):
             sign_out()
             st.rerun()
+        from pages_src import push_ui
+        if push_ui.for_alerts(user):
+            push_ui.check(user)
+            push_ui.sidebar_box(user)
         with st.expander("Change my PIN", expanded=bool(st.session_state.get("must_change_pin"))):
             with st.form("change_pin", clear_on_submit=True):
                 cur = st.text_input("Current PIN", type="password", max_chars=6)

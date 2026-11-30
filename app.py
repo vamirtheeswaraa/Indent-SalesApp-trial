@@ -65,6 +65,7 @@ from pages_src import prod_actual  # noqa: E402   (25 Nov: Pre-Production Actual
 from pages_src import day_dispatch  # noqa: E402   (27 Nov: Dispatch + Returns at the end of the day, trial)
 from pages_src import processed2  # noqa: E402   (26 Nov: option 2, accounted table by table, trial)
 from pages_src import delivery_times  # noqa: E402   (Bulk indents page removed 21 Nov)
+from pages_src import push_ui  # noqa: E402   (26 Nov: browser push alerts)
 
 _remember_modules()
 
@@ -101,7 +102,7 @@ _views_once()
 GATE_PATHS = ("home", "indent", "bulk-indents", "delivery-times", "upload-po", "tracker", "indents", "production",
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
-              "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2")
+              "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary")
 user = common.current_user()
 common.flush_cookie()
 
@@ -176,4 +177,5 @@ sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), titl
 common.hide_nav_links(_away)
 nav = st.navigation(sections, expanded=True)
 common.sidebar(user)
+push_ui.prompt(user)   # 26 Nov: ask warehouse / owners to allow PO alerts (browser push)
 nav.run()

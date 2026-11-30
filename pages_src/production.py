@@ -12,7 +12,7 @@ from core import config, indents, masters, reports
 from core.auth import User
 from core.pdf_report import sections_pdf, table_pdf
 from core.production_calc import (batching, default_date, delivery_dates, filter_lines, make_ready,
-                                  make_ready_by_customer, merge_sheet, next_day_mask, not_in_base,
+                                  make_ready_by_customer, merge_sheet, add_facility, next_day_mask, not_in_base,
                                   production, sheet_rows, unmapped, with_po,
                                   MATCH, NO_PO, NOT_ON_INDENT, NOT_ON_PO, PO_HIGH, PO_LOW, STATUS_COLOURS)
 from core.models import fmt_num
@@ -398,7 +398,7 @@ def render_batching(user: User) -> None:
     for day, part in lines.groupby("delivery_date", sort=True):
         v = with_po(batching(part, m), po_qty, po_ids, [e for e in extras if e["day"] == day])
         v.insert(0, "Delivery date", day)
-        parts.append(v)
+        parts.append(add_facility(v, part))
     view = pd.concat(parts, ignore_index=True)
     bat = common.numbered(view)
     has_var = bat["Variety"].astype(bool).any()
@@ -457,7 +457,10 @@ def render_batching(user: User) -> None:
     # downloads: PDF one section per delivery point, Excel, CSV (no indent numbers)
     now = config.now_ist().strftime("%d %b %Y, %I:%M %p")
     sub = [st.session_state.get("bs_desc", ""), f"{len(points)} delivery points. Generated {now} IST."]
-    sections = [(f"{i}) {city} / {cust} / {store}", _fmt_date(day), part[cols].reset_index(drop=True))
+    def _fac(part) -> str:
+        f = str(part["Facility"].iloc[0]) if "Facility" in part.columns else ""
+        return f"{f} / " if f else ""
+    sections = [(f"{i}) {city} / {_fac(part)}{cust} / {store}", _fmt_date(day), part[cols].reset_index(drop=True))
                 for i, ((day, city, cust, store), part) in enumerate(points, start=1)]
     from core.reports import xlsx
     c = st.columns([1, 1, 1, 3])
@@ -476,31 +479,9 @@ def render_batching(user: User) -> None:
 
 
 def _po_quantities(lines: pd.DataFrame) -> tuple[dict, set, list[dict]]:
-    """{(indent_id, sku key): PO qty or None = not on the PO}, the indents whose PO has qty per item
-    (PO_Item_Map links used), and the PO-only items (on a PO, not on the indent)."""
-    from core.models import IndentLine
-    try:
-        po = indents.read_po_freeze()
-    except SheetError:
-        return {}, set(), []
-    out, ids, extras = {}, set(), []
-    for iid, g in lines.groupby("indent_id"):
-        info = indents.po_info(po, iid)
-        if info["qty"] is None:
-            continue
-        ids.add(iid)
-        first = g.iloc[0]
-        items = [IndentLine(parent_sku=r["parent_sku"], customer_sku_name=r["customer_sku_name"],
-                            variety=r.get("variety", ""), lot=r.get("lot", ""), qty=r["qty"])
-                 for r in g.to_dict("records")]
-        for r in indents.po_vs_indent(items, info, customer=str(first["customer"])):
-            if r["indent_qty"] is not None:
-                out[(iid, " ".join(str(r["customer_sku_name"]).split()).casefold())] = r["po_qty"]
-            elif r["po_qty"]:
-                extras.append({"day": first["delivery_date"], "City": first["city"], "Customer": first["customer"],
-                               "Delivery point": first["store"], "Customer SKU Name": r["customer_sku_name"],
-                               "PO qty": r["po_qty"]})
-    return out, ids, extras
+    """Moved to core.reports.po_quantities (26 Nov: the hourly mail uses it too)."""
+    from core.reports import po_quantities
+    return po_quantities(lines)
 
 
 def _sync_batching_tab(view: pd.DataFrame, lines: pd.DataFrame) -> None:

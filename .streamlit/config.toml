@@ -2,7 +2,7 @@
 base = "light"
 # 30 Nov (user): the Glass redesign; colours and the soft wash are in pages_src/common._THEME_CSS
 primaryColor = "#0b63d6"
-backgroundColor = "#f2f5fa"
+backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#ffffff"
 textColor = "#0e1726"
 font = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"

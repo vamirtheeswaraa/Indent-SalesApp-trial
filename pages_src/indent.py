@@ -16,7 +16,8 @@ def _autosave_tick() -> None:
     err = st.session_state.get("draft_error")
     if err:
         st.caption(f"⚠️ Draft not saved to the sheet: {err}")
-    # 30 Nov: "Autosaved hh:mm" shows in the indent summary panel
+    elif st.session_state.get("draft_saved_at"):
+        st.caption(f"Autosaved {st.session_state['draft_saved_at'][11:16]}")
 
 
 def render(user: User) -> None:
@@ -37,14 +38,10 @@ def render(user: User) -> None:
                          "the old one stays in the sheet", user)
     else:
         common.page_head("Create indent", "", user)
-    step_box = st.empty()
     common.show_flash()
     _autosave_tick()
 
     ready = delivery.render(m)
-    on = 2 if st.session_state.get("review_open") else (1 if ready else 0)
-    step_box.markdown(common.steps(["Delivery", "Items", "Review & submit" if ind["mode"] != "edit"
-                                    else "Review & update"], on), unsafe_allow_html=True)
     if ready:
         items.render(m, user)
     elif ind["mode"] == "edit":

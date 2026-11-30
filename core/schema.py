@@ -38,9 +38,31 @@ PROCESSED_TABLE = "Processed_Table"    # 26 Nov: option 2, accounted table by ta
 DAY_DISPATCH = "Day_Dispatch"          # 27 Nov (trial): what was sent per indent + item; create only, rounds add up
 DAY_RETURNS = "Day_Returns"            # 27 Nov (trial): what came back per indent + item; create only, rounds add up
 PROCESSED = "Processed"                # 25 Nov: MT / GT / dump out of each lot (Processed page)
+PUSH_SUBS = "Push_Subs"                # 26 Nov: browser push subscriptions per login e-mail
+PUSH_KEYS = "Push_Keys"                # 26 Nov: the app's push key (made once)
 BATCHING_PLAN = "Batching_Plan"      # pieces (kg) used from those boxes (last row per SKU + spec wins)
 
+PREPROD_ENTRIES = "Production_Actual"  # 25 Nov: lots put on grading tables (Pre-Production Actual page)
+GRADING_EXECUTIVES = "Grading_Executives"   # 27 Nov: grading executives per city (Pre-Production Actual)
+BRAND_MASTER = "Brand_Master"         # 26 Nov: brands per SKU (Parent SKU + Origin + Variety + Size)
+PROCESSED_TABLE = "Processed_Table"    # 26 Nov: Production Detail Process, table by table (snapshots, newest wins)
+PROCESSED = "Processed"                # 25 Nov: older per-lot layout (its logic is shared; no page on live)
+
 TABS: dict[str, list[str]] = {
+    PROCESSED: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "table_no", "lot_id",
+                "size", "variety", "box_kg", "pcs_per_box", "boxes_moved", "cux_lot", "pack_kg", "mt_packs",
+                "mt_loose_kg", "left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg", "dump_pcs",
+                "taken_kg", "used_kg", "mt_kg", "gt_kg_total", "dump_kg_total", "lotting_kg", "efficiency", "non_mt",
+                "dump_pct", "comment"],
+    PROCESSED_TABLE: ["save_id", "saved_at", "saved_by", "production_date", "city", "item_key", "table_no",
+                      "parent_sku", "variety", "size", "origin", "brand", "status", "kind", "cux_lot", "mt_packs",
+                      "mt_loose_kg", "left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg",
+                      "dump_pcs", "comment", "executive"],
+    BRAND_MASTER: ["Parent SKU", "Origin", "Variety", "Size", "Brand", "Added by", "Added at"],
+    PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",
+                      "variety", "brand", "size", "box_kg", "pcs_per_box", "table_no", "boxes_moved",
+                      "stock_type", "executive"],
+    GRADING_EXECUTIVES: ["City", "Name", "Added by", "Added at"],
     # Input tabs (maintained by the team). Only used when the sheet has no
     # "All Cux City" tab (see core/importer.py). "Variety" pre-selects the
     # variety and "Lot" fixes the lot for that SKU name; both optional.
@@ -55,7 +77,7 @@ TABS: dict[str, list[str]] = {
     INDENT_LINES: ["indent_id", "version", "status", "submitted_at", "submitted_by",
                    "delivery_date", "city", "customer", "store", "expected_time",
                    "parent_sku", "customer_sku_name", "variety", "lot", "lot_size", "qty",
-                   "price", "amount", "change_note", "remarks"],
+                   "price", "amount", "change_note", "facility", "remarks"],
     CHANGE_LOG: ["changed_at", "indent_id", "from_version", "to_version", "changed_by",
                  "change_type", "customer_sku_name", "field", "old_value", "new_value"],
     PO_FREEZE: ["indent_id", "version", "po_file_name", "po_customer", "po_store",
@@ -110,6 +132,8 @@ TABS: dict[str, list[str]] = {
                      "customer_sku_name", "parent_sku", "variety", "unit", "spec", "returned", "mt", "gt", "dump"],
     RETURN_USE: ["saved_at", "saved_by", "use_date", "city", "group", "customer_sku_name", "parent_sku", "variety",
                  "unit", "qty"],
+    PUSH_SUBS: ["Email", "Endpoint", "P256dh", "Auth", "Device", "Status", "Updated_At"],
+    PUSH_KEYS: ["Key", "Value", "Created_At"],
 }
 
 MASTER_TABS = [SKU_MAP, STORE_MAP, VARIETIES, ACCESS]
