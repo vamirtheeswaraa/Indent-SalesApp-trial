@@ -108,7 +108,7 @@ def _head(cols, names) -> None:
 def render(user: User) -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown("### Dispatch")
+    common.page_head("Dispatch", "Send each delivery point its order from the MT stock · the PO qty is final", user)
     d = _load(user, "dd")
     if d is None:
         return
@@ -237,7 +237,7 @@ def _gt_dump(d: dict) -> str:
 def render_returns(user: User) -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown("### Returns")
+    common.page_head("Returns", "Type what came back · billed never goes above the PO", user)
     d = _load(user, "dr")
     if d is None:
         return

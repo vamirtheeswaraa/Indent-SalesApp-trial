@@ -244,7 +244,7 @@ def render(user: User, nxt: str = "") -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
     _to_top()
-    st.markdown("### Pre-Production Actual")
+    common.page_head("Pre-Production Actual", "What goes onto the grading tables: one entry per lot taken out", user)
     try:
         m = masters.load_masters()
         saved = pa.read()

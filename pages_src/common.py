@@ -222,6 +222,9 @@ _THEME_CSS = """
   [data-testid="stPopover"] button {
       border-radius: 999px !important; font-weight: 600 !important; min-height: 2.5rem;
       transition: transform .4s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease, background .2s ease; }
+  .stButton button:disabled, .stDownloadButton button:disabled, .stFormSubmitButton button:disabled {
+      opacity: .45; box-shadow: none !important; cursor: not-allowed; }
+  .gl-steps { margin: .1rem 0 .5rem; }
   .stButton button:active, .stDownloadButton button:active, .stFormSubmitButton button:active { transform: scale(.95); }
   [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
       background: var(--gl-p) !important; border-color: var(--gl-p) !important; color: #fff !important;
@@ -242,7 +245,7 @@ _THEME_CSS = """
       border: 1px solid var(--gl-b) !important; border-radius: 999px !important; font-weight: 500 !important;
       -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
       box-shadow: 0 4px 14px rgba(40,60,100,.1), inset 0 1px 0 rgba(255,255,255,.9) !important; min-height: 2.15rem; }
-  button[data-variant="pills"]:hover:not([aria-disabled="true"]):not(:disabled) { transform: translateY(-1px);
+  button[data-variant="pills"]:hover:not([aria-disabled="true"]):not(:disabled):not([aria-checked="true"]) { transform: translateY(-1px);
       border-color: var(--gl-b) !important; background: rgba(255,255,255,.8) !important; }
   button[data-variant="pills"][aria-checked="true"] { background: var(--gl-p) !important; color: #fff !important;
       border-color: var(--gl-p) !important; box-shadow: 0 6px 16px rgba(11,99,214,.25) !important; }

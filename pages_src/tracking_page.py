@@ -15,7 +15,7 @@ from pages_src import common
 
 def render(user: User) -> None:
     common.show_flash()
-    st.markdown("### Production Tracking")
+    common.page_head("Production Tracking", "Lots taken out against what was processed", user)
     try:
         m = masters.load_masters()
         lots = pa.read()

@@ -147,7 +147,10 @@ def _fruit_cards(df: pd.DataFrame, key: str, col: str = "Parent SKU", **kw) -> N
             c[0].markdown(f"### {fruit_icon(fruit)} {fruit}")
             c[1].markdown(f"<div class='gl-d' style='text-align:right'>{len(part)} row{'s' if len(part) != 1 else ''}"
                           "</div>", unsafe_allow_html=True)
-            st.dataframe(part.drop(columns=[col]), hide_index=True, width="stretch", **kw)
+            part = part.drop(columns=[col])
+            if "#" in part.columns:
+                part = part.assign(**{"#": range(1, len(part) + 1)})
+            st.dataframe(part, hide_index=True, width="stretch", **kw)
 
 
 VIEWS = ["Make-ready list", "By spec size", "By customer", "Production Actual", "Processed"]

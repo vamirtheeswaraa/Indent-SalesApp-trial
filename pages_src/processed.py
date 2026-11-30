@@ -67,7 +67,7 @@ def _confirm(rows: list[dict], user: User) -> None:
 def render(user: User) -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown("### Processed")
+    common.page_head("Processed", "MT / GT / dump out of each lot", user)
     try:
         m = masters.load_masters()
         lots = pa.read()

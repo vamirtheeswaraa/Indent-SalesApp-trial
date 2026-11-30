@@ -17,7 +17,7 @@ def render(user: User) -> None:
     if not user.opens_access:
         st.error("You don't have access to this page.")
         return
-    st.markdown("### Access")
+    common.page_head("Access", "Who can sign in, their role and cities", user)
     try:
         m = masters.load_masters()
     except SheetError as e:
