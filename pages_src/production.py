@@ -434,6 +434,8 @@ def render_batching(user: User) -> None:
             st.markdown(f"### {cust} · {store}")
             st.caption(f"{city} · delivery {_fmt_date(day)} · {len(part)} item(s)")
             part = part.drop(columns=["Delivery date", "City", "Customer", "Delivery point"])
+            if "#" in part.columns:
+                part = part.assign(**{"#": range(1, len(part) + 1)})
             st.dataframe(part.style.apply(lambda r: [fills.get(r["Status"], "")] * len(r), axis=1),
                          hide_index=True, width="stretch",
                          column_config={"Spec": st.column_config.TextColumn(width="medium")})

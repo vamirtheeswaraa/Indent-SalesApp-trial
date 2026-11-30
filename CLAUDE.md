@@ -782,6 +782,21 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Test before pushing: run pytest and pyflakes; check the live app after the redeploy.
 
 
+### 30 Nov: Glass redesign (TRIAL branch only; user: "build it exactly like the preview")
+
+- Built from the preview canvas section "Glass redesign" (T-* boards). **Revert point: branch
+  `trial-before-glass-redesign`** (the user may ask to go back).
+- Look: `common._THEME_CSS` (soft colour wash, floating frosted side menu, white glass cards, blue pills, Inter),
+  `.streamlit/config.toml`. Building blocks in `common`: `page_head` (search pill + big title), `search`
+  (store / indent / item → opens it on All indents), `card(key)` (class `st-key-glc_*`), `chip`, `kv`, `li`,
+  `ring`, `steps`, `pipe`, `split_bar`. Side menu: brand + Create indent on top, compact footer.
+- Pages: Home (needs-you card + customers list + "at a glance"), Create indent (3 steps; delivery folds into one
+  line with Change; item rows with − / + qty; Edit = variety, price, another SKU name; summary panel with
+  Review & submit), All indents (inbox list + opened indent with stages, items, actions, history, PO), Upload PO
+  (queue + the PO window shown in place via `_po_dialog.__wrapped__`), Production sheet (view switch + one card
+  per fruit), Batching sheet (status chips + one card per delivery point), Hourly tracker (time chips per item;
+  the old grid behind the "Half-hour grid" switch). Other pages got the Glass top only. No logic changed.
+
 ### 27 Nov evening (TRIAL branch only): Option 2 end of day + balance cases
 
 - Option 2 menu: Pre-Production Actual, Production Detail Process, **Production Summary** (tracker + Category
