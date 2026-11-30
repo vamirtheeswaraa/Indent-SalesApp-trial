@@ -10,7 +10,7 @@ import streamlit as st
 
 from core import config, indents, masters
 from core.lots import lot_size
-from core.models import IndentLine, fmt_num, fmt_q, to_number
+from core.models import IndentLine, fmt_num, fmt_q, to_number  # noqa: F401
 from core.auth import User
 from core.schema import STATUS_FROZEN, STATUS_LOCKED
 from core.sheets import SheetError
@@ -52,60 +52,186 @@ def render(user: User) -> None:
 
 @st.fragment
 def _page(user: User) -> None:
-    """All indents page body as a fragment: its toggles and filters rerun only this
-    part, not the whole app (faster, smoother). st.rerun() inside still
-    reruns the whole app when a full refresh is needed."""
-    common.show_flash()
-    head = st.columns([3, 1.3], vertical_alignment="bottom")
-    head[0].markdown("### All indents" if user.is_owner or user.city_scoped else "### My indents")
-    if user.city_scoped:
-        head[0].caption("Indents of every user in " + ", ".join(user.cities) + ". Open (not yet PO) indents are on top.")
-    else:
-        head[0].caption("Open (not yet PO) indents are on top; PO-frozen ones follow.")
-    if head[1].button("Upload PO", icon=":material/upload_file:", type="primary", width="stretch",
-                      key="mi_po_btn", help="Indents waiting for a PO, and the PO upload"):
+    """All indents (Glass redesign, 30 Nov): the list on the left like a mail inbox, the opened indent
+    on the right with its stages, items and actions. A fragment: filters rerun only this part."""
+    title = "All indents" if user.is_owner or user.city_scoped else "My indents"
+    sub = ("Indents of every user in " + ", ".join(user.cities) if user.city_scoped
+           else "Open indents first, then PO-frozen ones")
+    act = common.page_head(title, sub, user, widths=[1.4])
+    if act[0].button("Upload PO", icon=":material/upload_file:", type="primary", width="stretch",
+                     key="mi_po_btn", help="Indents waiting for a PO, and the PO upload"):
         st.switch_page(common.PAGES["po"])
+    common.show_flash()
     try:
         df = indents.read_lines()
     except SheetError as e:
         common.sheet_error(e, "Indents could not be loaded.")
         return
-    summ = indents.summary(df)
-    summ = indents.visible_to(summ, user)
+    summ = indents.visible_to(indents.summary(df), user)
     if summ.empty:
         st.info("No submitted indents yet.")
         return
-
     view = _filters(summ)
-
-    show = pd.DataFrame({
-        "Indent": view["indent_id"], "Status": view["status"], "Ver": view["version"],
-        "Delivery": view["delivery_date"], "City": view["city"], "Customer": view["customer"],
-        "Store": view["store"], "Items": view["lines"], "Amount": view["total_amount"],
-        "Last edited": view["last_edited_at"].map(fmt_ts), "By": view["last_edited_by"],
-        "Editable": view["can_edit"].map(lambda b: "yes" if b else "closed"),
-    })
-    if user.is_owner or user.city_scoped:
-        show["Created by"] = view["created_by"].values
-    from pages_src import bulk_download
-    bulk_download.render(user, df, list(view["indent_id"]), "mi_bulk")
+    ids = list(view["indent_id"])
     open_id = st.session_state.get("mi_open")
-    if open_id and open_id in set(summ["indent_id"]):
-        c = st.columns([5, 1], vertical_alignment="center")
-        if c[1].button("Close", icon=":material/close:", key="mi_close", width="stretch"):
-            st.session_state.pop("mi_open", None)
-            st.rerun()
-        _detail(df, open_id, user)
-        st.divider()
-    else:
-        open_id = None
-    st.caption(f"{len(view)} indent(s) · every line item shown"
-               + (f" (first {MAX_CARDS})" if len(view) > MAX_CARDS else ""))
-    for iid in list(view["indent_id"])[:MAX_CARDS]:
-        _card(df, iid, user)
-    _card_actions(df, user, open_id)
-    if open_id is None:
-        indent_actions.show_dialog(user)
+    if open_id not in set(summ["indent_id"]):
+        open_id = ids[0] if ids else None
+    cur_v = df.merge(summ[["indent_id", "version"]], on=["indent_id", "version"])
+    qty_by = pd.to_numeric(cur_v["qty"], errors="coerce").fillna(0).groupby(cur_v["indent_id"]).sum()
+
+    left, right = st.columns([1, 1.15], gap="medium")
+    with left:
+        if not ids:
+            st.info("No indents match these filters.")
+        else:
+            with common.card("mi_list"):
+                for r in view.head(MAX_CARDS).itertuples():
+                    with st.container(key=f"mirow_{'on' if r.indent_id == open_id else 'off'}_{r.indent_id}"):
+                        c = st.columns([4.2, 1.9, 1], vertical_alignment="center")
+                        by = str(r.last_edited_by).split("@")[0]
+                        c[0].markdown(common.name_sub(f"{r.customer} · {r.store}",
+                                                      f"{r.indent_id} · v{r.version} · by {by} · {r.delivery_date}"
+                                                      f"{' · ' + r.expected_time if r.expected_time else ''}"),
+                                      unsafe_allow_html=True)
+                        c[1].markdown(common.chip(_status_word(r.status), common.STATUS_TONE.get(r.status, "nt"))
+                                      + f"<div class='gl-d' style='margin-top:3px'>{r.lines} items · "
+                                        f"{fmt_num(qty_by.get(r.indent_id, 0))}</div>", unsafe_allow_html=True)
+                        if c[2].button("Open", key=f"mi_o_{r.indent_id}", width="stretch",
+                                       type="primary" if r.indent_id == open_id else "secondary"):
+                            st.session_state["mi_open"] = r.indent_id
+                            st.rerun(scope="fragment")
+                if len(view) > MAX_CARDS:
+                    st.caption(f"First {MAX_CARDS} of {len(view)} · narrow the filters to see the rest")
+        from pages_src import bulk_download
+        bulk_download.render(user, df, ids, "mi_bulk")
+    with right:
+        if open_id:
+            _panel(df, open_id, user)
+    _card_actions(df, user, None)
+    indent_actions.show_dialog(user)
+
+
+def _status_word(status: str) -> str:
+    return {"Frozen": "Frozen · PO in"}.get(status, status)
+
+
+def _panel(df: pd.DataFrame, indent_id: str, user: User) -> None:
+    """The opened indent: stages, items (Edit / Delete per line), PO and edit actions, history."""
+    cur = indents.snapshot(df, indent_id)
+    if cur is None:
+        return
+    h = cur.header
+    editable, has_po, why = _state(cur)
+    cancelled = cur.status == "Cancelled"
+    locked = cur.status == STATUS_LOCKED
+    frozen = has_po or cancelled or locked
+    try:
+        info = indents.po_info(indents.read_po_freeze(), indent_id)
+    except SheetError:
+        info = {}
+    any_po = has_po or bool(info.get("count") or info.get("pos"))
+    st.session_state["mi_created_at"] = indents.created_at(df, indent_id)
+    with common.card("mi_detail"):
+        c = st.columns([4, 1.5], vertical_alignment="center")
+        c[0].markdown(f"### {indent_id} · {h.store}")
+        c[1].markdown("<div style='text-align:right'>" + common.chip(_status_word(cur.status),
+                      common.STATUS_TONE.get(cur.status, "nt")) + "</div>", unsafe_allow_html=True)
+        st.caption(f"{h.customer} · {h.city} · delivery {h.delivery_date}, {h.expected_time} · "
+                   f"by {str(cur.submitted_by).split('@')[0]} · version {cur.version}")
+        if not cancelled:
+            common.html(common.pipe(["y", "y" if cur.version > 1 else "", "y" if any_po else "n",
+                                     "y" if has_po else ""], ["Entered", "Edited", "PO", "Frozen"]))
+        live = [(i, x) for i, x in enumerate(cur.lines) if to_number(x.qty) > 0]
+        for n, (i, x) in enumerate(live, 1):
+            sub = " · ".join(b for b in (x.parent_sku, x.variety, lot_size(x.customer_sku_name) or x.lot) if b)
+            k = st.columns([4.4, 1, 0.55, 0.55] if editable else [5, 1], vertical_alignment="center")
+            k[0].markdown(common.name_sub(f"{n}. {x.customer_sku_name}", sub), unsafe_allow_html=True)
+            k[1].markdown(f"<div style='text-align:right;font-weight:700' class='num'>{fmt_q(x.qty)}</div>",
+                          unsafe_allow_html=True)
+            if editable:
+                if k[2].button("", icon=":material/edit:", key=f"cd_e_{indent_id}_{i}", help="Change qty or price"):
+                    _ask_line("edit", cur, x.customer_sku_name)
+                if k[3].button("", icon=":material/close:", key=f"cd_d_{indent_id}_{i}",
+                               help="Delete this item (qty 0, history kept)"):
+                    _ask_line("del", cur, x.customer_sku_name)
+        if not live:
+            st.caption("No items with qty.")
+        gone = len(cur.lines) - len(live)
+        note = ([f"{gone} item(s) removed (qty 0)"] if gone else []) + ([why] if why else [])
+        if note:
+            st.caption(" · ".join(note))
+
+        confirm = st.session_state.get("mi_confirm")
+        if confirm and confirm[0] == indent_id:
+            st.warning("You have unsaved work on Create indent. Opening this indent will replace it.")
+            b = st.columns(2)
+            if b[0].button("Replace and open", type="primary", width="stretch"):
+                st.session_state.pop("mi_confirm", None)
+                _open_in_form(cur, indents.snapshot(df, indent_id, confirm[1]) if confirm[1] else None)
+            if b[1].button("Keep my work", width="stretch"):
+                st.session_state.pop("mi_confirm", None)
+                st.rerun()
+        elif cancelled:
+            st.info("This indent was deleted (Cancelled). It is kept here for history only.")
+        else:
+            can_replace = has_po and user.is_owner and not indents.is_multi_po(h.customer)
+            can_add = has_po and indents.can_add_po(h.customer, cur.status, info)
+            b = st.columns(3)
+            if (not has_po or can_replace or can_add) and b[0].button(
+                    "Replace PO" if can_replace else "Add PO" if can_add or (any_po and indents.is_multi_po(h.customer))
+                    else "Upload PO", icon=":material/upload_file:", type="primary", width="stretch",
+                    key=f"cd_p_{indent_id}"):
+                st.session_state.pop("mi_line", None)
+                indent_actions.ask("po", indent_id)
+            if b[1].button("Edit items", icon=":material/edit_note:", width="stretch", disabled=not editable,
+                           key=f"cd_w_{indent_id}", help="Open the indent on Create indent" if editable else why):
+                _request_open(cur)
+            if b[2].button("Add item", icon=":material/add:", width="stretch", disabled=not editable,
+                           key=f"cd_a_{indent_id}"):
+                _ask_line("add", cur, "")
+            more = []
+            if not frozen:
+                more.append("lock")
+            if not has_po and indents.is_multi_po(h.customer):
+                more.append("end")
+            if user.is_owner and indents.owner_can_delete(h.delivery_date):
+                more.append("delete")
+            if more or user.is_owner:
+                with st.popover("More actions", icon=":material/more_horiz:"):
+                    if "lock" in more and st.button("Lock (processing started)", icon=":material/lock:",
+                                                    key=f"lock_{indent_id}", width="stretch",
+                                                    help="Stop all edits. The PO can still be uploaded later."):
+                        indent_actions.ask("lock", indent_id)
+                    if "end" in more and st.button("End of POs", icon=":material/done_all:", key=f"endpo_{indent_id}",
+                                                   width="stretch",
+                                                   help="No more POs for this indent: freeze it and show the differences"):
+                        indent_actions.ask("end", indent_id)
+                    if "delete" in more and st.button("Delete indent", icon=":material/delete:",
+                                                      key=f"own_del_{indent_id}", width="stretch",
+                                                      help="Owner: allowed until 2 days after the delivery date"):
+                        indent_actions.ask("delete", indent_id)
+                    if user.is_owner:
+                        today = config.now_ist().date()
+                        opts = [d for d in ((today + timedelta(days=k)).isoformat() for k in (-2, -1, 0, 1))
+                                if d != h.delivery_date]
+                        nd = st.selectbox("Move to delivery date", opts, key=f"mvd_{indent_id}",
+                                          format_func=lambda d: date.fromisoformat(d).strftime("%a %d %b"))
+                        if st.button("Move indent", key=f"mvd_go_{indent_id}", width="stretch"):
+                            try:
+                                indents.move_date(indent_id, cur.version, nd, user.email)
+                            except SheetError as e:
+                                st.error(str(e))
+                            else:
+                                common.flash("success", f"{indent_id} moved to {nd}.")
+                                st.rerun()
+    with st.expander("History · versions and changes", icon=":material/history:"):
+        t = st.tabs(["Versions", "Change log"])
+        with t[0]:
+            _versions(df, cur, frozen or not editable)
+        with t[1]:
+            _change_log(indent_id)
+    with st.expander("PO", icon=":material/description:", expanded=any_po):
+        _po(cur, user)
 
 
 MAX_CARDS = 40
@@ -191,7 +317,7 @@ def _ask_line(kind: str, cur, name: str) -> None:
 def _card_actions(df: pd.DataFrame, user: User, open_id: str | None) -> None:
     """Dialogs opened from the cards (the open indent's own Edit is handled by its detail)."""
     act = st.session_state.get("mi_line")
-    if not act or (act[0] == "edit" and act[1] == open_id):
+    if not act:
         return
     cur = indents.snapshot(df, act[1])
     if cur is None or cur.version != act[2]:
@@ -207,44 +333,47 @@ def _card_actions(df: pd.DataFrame, user: User, open_id: str | None) -> None:
 
 
 def _filters(summ: pd.DataFrame) -> pd.DataFrame:
-    """Date, city and customer as buttons (like Create indent), then search + status."""
-    from datetime import timedelta
-    from core import config
+    """Day switch, status chips with counts, city and customer chips. (Search is the bar on top.)"""
     today = config.now_ist().date()
     days = {"Yesterday": today - timedelta(days=1), "Today": today, "Tomorrow": today + timedelta(days=1)}
-    labels = [f"{k} · {v.strftime('%d %b')}" for k, v in days.items()] + ["All dates"]
-    pick = st.pills("Delivery date", labels, default=labels[1], key="mi_day")
+    labels = list(days) + ["All dates"]
+    c = st.columns([1.4, 2], vertical_alignment="center")
+    with c[0]:
+        pick = st.segmented_control("Delivery date", labels, default="Today", key="mi_day2", required=True,
+                                    label_visibility="collapsed",
+                                    format_func=lambda k: f"{k} · {days[k].strftime('%d %b')}" if k in days else k)
     view = summ
     if pick and pick != "All dates":
-        d = list(days.values())[labels.index(pick)].isoformat()
-        view = view[view["delivery_date"].astype(str) == d]
+        view = view[view["delivery_date"].astype(str) == days[pick].isoformat()]
+    groups = [("All", None), ("Waiting for PO", ["Submitted"]), ("Locked", ["Locked"]), ("Frozen", ["Frozen"]),
+              ("Cancelled", ["Cancelled"])]
+    opts = [f"{g} · {len(view) if v is None else int(view['status'].isin(v).sum())}" for g, v in groups]
+    opts = [o for o, (g, v) in zip(opts, groups) if v is None or not o.endswith(" · 0")]
+    with c[1]:
+        stp = st.pills("Status", opts, default=opts[0], key=f"mi_st_{pick}", label_visibility="collapsed")
+    if stp and not stp.startswith("All · "):
+        v = dict(groups)[stp.rsplit(" · ", 1)[0]]
+        view = view[view["status"].isin(v)]
     cities = sorted(summ["city"].unique())
     if len(cities) > 1:
-        keep_c = st.session_state.get("mi_city_keep", "All")
-        c = st.pills("City", cities + ["All"], default=keep_c if keep_c in cities else "All", key="mi_city")
-        st.session_state["mi_city_keep"] = c or "All"
-        if c and c != "All":
-            view = view[view["city"] == c]
+        keep_c = st.session_state.get("mi_city_keep", "All cities")
+        cc = st.pills("City", ["All cities"] + cities, default=keep_c if keep_c in cities else "All cities",
+                      key="mi_city", label_visibility="collapsed")
+        st.session_state["mi_city_keep"] = cc or "All cities"
+        if cc and cc != "All cities":
+            view = view[view["city"] == cc]
     counts = view["customer"].value_counts()
-    opts = [f"All · {len(view)}"] + [f"{k} · {n}" for k, n in sorted(counts.items())]
-    keep = st.session_state.get("mi_cust_keep", "")      # survives saves (full reruns)
-    start = next((o for o in opts if o.rsplit(" · ", 1)[0] == keep), opts[0])
-    k = f"mi_cust_{pick}"
-    if k in st.session_state and st.session_state[k] not in opts:
-        st.session_state.pop(k)
-    cu = st.pills("Customer", opts, default=start, key=k)
-    st.session_state["mi_cust_keep"] = cu.rsplit(" · ", 1)[0] if cu and not cu.startswith("All · ") else ""
-    if cu and not cu.startswith("All · "):
-        view = view[view["customer"] == cu.rsplit(" · ", 1)[0]]
-    f = st.columns([2, 1])
-    q = f[0].text_input("Search", placeholder="Indent id, store, item…", label_visibility="collapsed")
-    status = f[1].selectbox("Status", ["All status", "Submitted", "Locked", "Frozen", "Cancelled"],
-                            label_visibility="collapsed")
-    if q:
-        ql = q.lower()
-        view = view[view.apply(lambda r: ql in " ".join(map(str, r.values)).lower(), axis=1)]
-    if status != "All status":
-        view = view[view["status"] == status]
+    if len(counts) > 1:
+        copts = [f"All customers · {len(view)}"] + [f"{k} · {n}" for k, n in sorted(counts.items())]
+        keep = st.session_state.get("mi_cust_keep", "")
+        start = next((o for o in copts if o.rsplit(" · ", 1)[0] == keep), copts[0])
+        k = f"mi_cust_{pick}_{stp}"
+        if k in st.session_state and st.session_state[k] not in copts:
+            st.session_state.pop(k)
+        cu = st.pills("Customer", copts, default=start, key=k, label_visibility="collapsed")
+        st.session_state["mi_cust_keep"] = cu.rsplit(" · ", 1)[0] if cu and not cu.startswith("All customers") else ""
+        if cu and not cu.startswith("All customers"):
+            view = view[view["customer"] == cu.rsplit(" · ", 1)[0]]
     return view
 
 

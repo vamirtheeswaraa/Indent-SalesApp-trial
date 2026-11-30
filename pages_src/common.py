@@ -328,6 +328,10 @@ _THEME_CSS = """
   .gl-sep { width: 22px; height: 2px; background: var(--gl-olv); border-radius: 1px; }
   .gl-name b { font-weight: 600; } .gl-name .d { font-size: 13px; color: var(--gl-ov); }
 
+  /* All indents / Upload PO lists: the opened row */
+  [class*="st-key-mirow_"], [class*="st-key-porow_"] { border-bottom: 1px solid var(--gl-line); padding: 6px 8px; border-radius: 12px; }
+  [class*="st-key-mirow_on_"], [class*="st-key-porow_on_"] { background: rgba(11,99,214,.08); box-shadow: inset 3px 0 0 var(--gl-p); }
+
   /* old home / card bits in the new colours */
   .mt-line, .mt-crow { border: 0; border-bottom: 1px solid var(--gl-line); border-radius: 0; background: transparent; box-shadow: none; }
   .mt-strip { border: 1px solid var(--gl-line); background: rgba(255,255,255,.6); border-radius: 14px; }
