@@ -342,6 +342,7 @@ _THEME_CSS = """
   .mt-badge.cnl { background: #f9dedc; color: #601410; }
 
   /* ---- search on top of every page ---- */
+  .st-key-gl_search [data-testid="stTextInputRootElement"], .st-key-gl_search [data-baseweb="base-input"] { border-radius: 999px !important; }
   .st-key-gl_search [data-baseweb="input"] { border-radius: 999px !important; height: 46px; background: var(--gl-tn) !important;
       border: 1px solid var(--gl-b) !important; -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
       box-shadow: 0 4px 14px rgba(40,60,100,.1), inset 0 1px 0 rgba(255,255,255,.9); padding-left: .6rem; }

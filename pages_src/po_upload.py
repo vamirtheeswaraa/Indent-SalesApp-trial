@@ -170,7 +170,7 @@ def _page(user: User) -> None:
                     w = r.status in WAITING_FOR_PO
                     late = w and str(r.delivery_date) < today
                     with st.container(key=f"porow_{'on' if r.indent_id == sel else 'off'}_{r.indent_id}"):
-                        c = st.columns([4.2, 1.7, 1], vertical_alignment="center")
+                        c = st.columns([4.4, 1.7, 0.6], vertical_alignment="center")
                         c[0].markdown(common.name_sub(f"{r.customer} · {r.store}",
                                                       f"{r.indent_id} · {r.lines} items · {_fmt_day(r.delivery_date)}"
                                                       f"{' · ' + r.expected_time if r.expected_time else ''}"),
@@ -180,7 +180,7 @@ def _page(user: User) -> None:
                                                   "bad" if late else "wt" if w else "ok")
                                       + (f"<div class='gl-d' style='margin-top:3px'>{n_po} PO(s) so far</div>"
                                          if w and n_po else ""), unsafe_allow_html=True)
-                        if c[2].button("Open", key=f"po_o_{r.indent_id}", width="stretch",
+                        if c[2].button("", icon=":material/chevron_right:", key=f"po_o_{r.indent_id}", help="Open",
                                        type="primary" if r.indent_id == sel else "secondary"):
                             st.session_state["po_sel"] = r.indent_id
                             st.rerun(scope="fragment")

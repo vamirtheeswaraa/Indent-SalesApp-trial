@@ -87,16 +87,16 @@ def _page(user: User) -> None:
             with common.card("mi_list"):
                 for r in view.head(MAX_CARDS).itertuples():
                     with st.container(key=f"mirow_{'on' if r.indent_id == open_id else 'off'}_{r.indent_id}"):
-                        c = st.columns([4.2, 1.9, 1], vertical_alignment="center")
+                        c = st.columns([4.4, 1.9, 0.6], vertical_alignment="center")
                         by = str(r.last_edited_by).split("@")[0]
                         c[0].markdown(common.name_sub(f"{r.customer} · {r.store}",
-                                                      f"{r.indent_id} · v{r.version} · by {by} · {r.delivery_date}"
-                                                      f"{' · ' + r.expected_time if r.expected_time else ''}"),
+                                                      f"{r.indent_id} · v{r.version} · {_day(r.delivery_date)}"
+                                                      f"{' ' + r.expected_time if r.expected_time else ''} · {by}"),
                                       unsafe_allow_html=True)
                         c[1].markdown(common.chip(_status_word(r.status), common.STATUS_TONE.get(r.status, "nt"))
                                       + f"<div class='gl-d' style='margin-top:3px'>{r.lines} items · "
                                         f"{fmt_num(qty_by.get(r.indent_id, 0))}</div>", unsafe_allow_html=True)
-                        if c[2].button("Open", key=f"mi_o_{r.indent_id}", width="stretch",
+                        if c[2].button("", icon=":material/chevron_right:", key=f"mi_o_{r.indent_id}", help="Open",
                                        type="primary" if r.indent_id == open_id else "secondary"):
                             st.session_state["mi_open"] = r.indent_id
                             st.rerun(scope="fragment")
@@ -109,6 +109,13 @@ def _page(user: User) -> None:
             _panel(df, open_id, user)
     _card_actions(df, user, None)
     indent_actions.show_dialog(user)
+
+
+def _day(iso) -> str:
+    try:
+        return date.fromisoformat(str(iso)[:10]).strftime("%a %d %b")
+    except ValueError:
+        return str(iso)
 
 
 def _status_word(status: str) -> str:
@@ -136,7 +143,7 @@ def _panel(df: pd.DataFrame, indent_id: str, user: User) -> None:
         c[0].markdown(f"### {indent_id} · {h.store}")
         c[1].markdown("<div style='text-align:right'>" + common.chip(_status_word(cur.status),
                       common.STATUS_TONE.get(cur.status, "nt")) + "</div>", unsafe_allow_html=True)
-        st.caption(f"{h.customer} · {h.city} · delivery {h.delivery_date}, {h.expected_time} · "
+        st.caption(f"{h.customer} · {h.city} · delivery {_day(h.delivery_date)}, {h.expected_time} · "
                    f"by {str(cur.submitted_by).split('@')[0]} · version {cur.version}")
         if not cancelled:
             common.html(common.pipe(["y", "y" if cur.version > 1 else "", "y" if any_po else "n",
@@ -337,7 +344,7 @@ def _filters(summ: pd.DataFrame) -> pd.DataFrame:
     today = config.now_ist().date()
     days = {"Yesterday": today - timedelta(days=1), "Today": today, "Tomorrow": today + timedelta(days=1)}
     labels = list(days) + ["All dates"]
-    c = st.columns([1.4, 2], vertical_alignment="center")
+    c = [st.container(), st.container()]
     with c[0]:
         pick = st.segmented_control("Delivery date", labels, default="Today", key="mi_day2", required=True,
                                     label_visibility="collapsed",
