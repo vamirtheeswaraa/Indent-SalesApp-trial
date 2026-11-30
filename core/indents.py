@@ -22,6 +22,7 @@ from core import changelog, config
 from core.lots import lot_size, normalize_lot, tray_lot
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, IndentSnapshot, fmt_num, to_number
+from core.models import clean_remark
 from core.schema import (CHANGE_LOG, DRAFTS, INDENT_LINES, LOTS, PO_END, PO_FREEZE, PO_KIND,
                          STATUS_CANCELLED, STATUS_FROZEN, STATUS_LOCKED, STATUS_SUBMITTED, TABS)
 from core.sheets import SheetError, get_backend
@@ -194,6 +195,7 @@ def prepare(df: pd.DataFrame) -> pd.DataFrame:
     df["version"] = pd.to_numeric(df["version"], errors="coerce").fillna(0).astype(int)
     for c in ("qty", "price", "amount"):
         df[c] = df[c].map(to_number)
+    df["remarks"] = (df["remarks"].map(clean_remark) if "remarks" in df.columns else "")
     df["lot"] = df["lot"].map(normalize_lot)  # rows saved as "gms" read as "Pack"
     cust = df["customer"] if "customer" in df.columns else [""] * len(df)
     df["lot"] = [tray_lot(lot, n, c) for lot, n, c in zip(df["lot"], df["customer_sku_name"], cust)]  # Box -> Tray
@@ -337,7 +339,7 @@ def snapshot(df: pd.DataFrame, indent_id: str, version: int | None = None) -> In
                           facility=str(r.get("facility", "") or ""))
     lines = [IndentLine(parent_sku=x["parent_sku"], customer_sku_name=x["customer_sku_name"],
                         variety=x["variety"], lot=x["lot"], qty=to_number(x["qty"]),
-                        price=to_number(x["price"]))
+                        price=to_number(x["price"]), remarks=clean_remark(x.get("remarks", "")))
              for _, x in sub.iterrows() if str(x["customer_sku_name"]).strip()]
     return IndentSnapshot(indent_id=indent_id, version=v, status=r["status"] or STATUS_SUBMITTED,
                           submitted_at=r["submitted_at"], submitted_by=r["submitted_by"],
@@ -465,7 +467,7 @@ def build_rows(indent_id: str, version: int, status: str, submitted_at: str, sub
             "parent_sku": line.parent_sku, "customer_sku_name": line.customer_sku_name,
             "variety": line.variety, "lot": line.lot, "lot_size": lot_size(line.customer_sku_name),
             "qty": to_number(line.qty), "price": to_number(line.price), "amount": line.amount,
-            "change_note": note,
+            "change_note": note, "remarks": clean_remark(line.remarks),
         })
     return rows
 

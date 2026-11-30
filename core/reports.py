@@ -291,7 +291,7 @@ def _q(v, sign: bool = False) -> str:
 
 
 def _batch_table(df: pd.DataFrame) -> str:
-    left = {"Customer SKU Name", "Spec"}
+    left = {"Customer SKU Name", "Spec", "Remarks"}
     th = "".join(
         f"<th style='padding:8px 9px;font-size:13px;font-weight:600;color:#000;background:{MAIL['head']};"
         f"text-align:{'left' if c in left else 'center'};white-space:nowrap'>{html.escape(str(c))}</th>"
@@ -318,6 +318,7 @@ def batching_blocks(view: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
         return []
     many = view["City"].nunique() > 1
     has_var = "Variety" in view.columns and view["Variety"].astype(str).str.strip().astype(bool).any()
+    has_rem = "Remarks" in view.columns and view["Remarks"].fillna("").astype(str).str.strip().astype(bool).any()
     out = []
     fac_col = "Facility" in view.columns
     keys = ["City"] + (["Facility"] if fac_col else []) + ["Customer", "Delivery point"]
@@ -333,6 +334,8 @@ def batching_blocks(view: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
         df["PO"] = [_q(x) for x in part["PO qty"]]
         df["Diff"] = [_q(x, sign=True) for x in part["Difference"]]
         df["Status"] = part["Status"].values
+        if has_rem:                              # 30 Nov: what the indent asks for, per item
+            df["Remarks"] = part["Remarks"].fillna("").astype(str).values
         head = " · ".join(([city] if many else []) + ([fac] if fac else []) + [cust]
                           + ([point] if str(point) not in (str(cust), fac) else []))
         out.append((head, production_calc.numbered(df.reset_index(drop=True))))

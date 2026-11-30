@@ -197,7 +197,7 @@ def test_batching_takes_spec_and_variety_from_new_tab():
     raw = batching(df, _base_masters())
     b = raw.set_index("Customer SKU Name")
     assert list(raw.columns) == ["City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name",
-                                             "Variety", "Lot", "Lot Size", "Spec", "Qty", "Indent"]
+                                             "Variety", "Lot", "Lot Size", "Spec", "Qty", "Indent", "Remarks"]
     assert b.loc["2PC - Hass Avocado", "Spec"] == "20C, 22C" and b.loc["2PC - Hass Avocado", "Variety"] == ""
     assert b.loc["1Kg - nectr Royal Gala Apple", "Spec"] == "80, 90"
     assert b.loc["1Kg - nectr Royal Gala Apple", "Variety"] == "Royal Gala"

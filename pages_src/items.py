@@ -12,7 +12,7 @@ from core import changelog, config, indents
 from core.auth import User
 from core.masters import Masters
 from core.lots import lot_size
-from core.models import IndentLine, fmt_num, to_number
+from core.models import IndentLine, fmt_num, to_number, clean_remark
 from core.sheets import SheetError
 from pages_src import common, state
 
@@ -86,7 +86,8 @@ def _add_line(m: Masters) -> None:
     current.append(IndentLine(parent_sku=parent, customer_sku_name=sku,
                               variety=(m.variety_from_name(parent, sku) or variety)
                               if m.needs_variety(parent) else "",
-                              lot=lot, qty=qty, price=price))
+                              lot=lot, qty=qty, price=price,
+                              remarks=clean_remark(s.get(_ak("remarks")))))
     state.set_lines(current, structural=True)
     s["a_rev"] = _arev() + 1  # fresh, empty add-line widgets
     s.pop("add_errors", None)
@@ -130,6 +131,8 @@ def _add_form(m: Masters) -> None:
         c[5].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
                           placeholder="0", help="Whole numbers only")
         c[6].number_input("Price", min_value=0.0, value=1.0, step=1.0, key=_ak("price"))
+        st.text_input("Remarks", key=_ak("remarks"), max_chars=200, placeholder="Remarks (optional)",
+                      label_visibility="collapsed")
 
         if sku:
             if config.show_spec():
@@ -190,7 +193,8 @@ def _lines_phone(m: Masters, lines) -> None:
                 f"<div class='mt-card-head'><span class='mt-num'>{i + 1}</span><b>{escape(x.customer_sku_name)}</b></div>"
                 f"<div class='mt-muted'>{escape(x.parent_sku)}{' · ' + var if var else ''}"
                 f"{' · ' + escape(size) if size else ''}</div>"
-                f"<div>Qty <b>{fmt_num(x.qty)}</b> {escape(x.lot)} · Price {x.price:g}</div>",
+                f"<div>Qty <b>{fmt_num(x.qty)}</b> {escape(x.lot)} · Price {x.price:g}</div>"
+                + (f"<div class='mt-muted'>Remarks: {escape(x.remarks)}</div>" if x.remarks else ""),
                 unsafe_allow_html=True)
             c = st.columns(2)
             if c[0].button("Edit", icon=":material/edit:", key=f"it_me_{i}_{x.customer_sku_name}",
@@ -218,7 +222,7 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
         "Parent SKU": x.parent_sku, "Customer SKU name": x.customer_sku_name,
         "Variety": x.variety or ("Choose" if m.needs_variety(x.parent_sku) else "—"), "Lot": x.lot, "Lot size": lot_size(x.customer_sku_name) or "",
         "Qty": float(x.qty), "Price": float(x.price), "Line total": round(float(x.amount), 2),
-        "Remove": False} for i, x in enumerate(lines)])
+        "Remarks": x.remarks or "", "Remove": False} for i, x in enumerate(lines)])
     varieties = sorted({v for x in lines for v in m.varieties_for(x.parent_sku)})
     cols = list(base.columns) if (has_variety or fl) else [c for c in base.columns if c != "Variety"]
     if not config.show_amounts():
@@ -232,7 +236,7 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
     sku_opts = list(dict.fromkeys(sku_opts + [x.customer_sku_name for x in lines]))
     ed = st.data_editor(
         base[cols], key=f"it_ed_{rev}", hide_index=True, width="stretch",
-        disabled=[c for c in cols if c not in ("Customer SKU name", "Variety", "Qty", "Price", "Remove")],
+        disabled=[c for c in cols if c not in ("Customer SKU name", "Variety", "Qty", "Price", "Remarks", "Remove")],
         column_config={
             "Customer SKU name": st.column_config.SelectboxColumn(
                 options=sku_opts, required=True, width="large",
@@ -244,6 +248,8 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
             "Qty": st.column_config.NumberColumn(min_value=0, step=1, format="%d"),
             "Price": st.column_config.NumberColumn(min_value=0.01, step=1.0, format="%.2f"),
             "Line total": st.column_config.NumberColumn(format="₹%.2f"),
+            "Remarks": st.column_config.TextColumn(max_chars=200, width="medium",
+                                                   help="What is required for this item (optional)"),
             "Remove": st.column_config.CheckboxColumn("🗑", help="Remove this line (not for saved items)",
                                                       width="small")})
     new_lines, errors, changed, renamed = [], [], False, []
@@ -265,7 +271,8 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
                 m.variety_from_name(x.parent_sku, x.customer_sku_name)
             picked = r.get("Variety") or ""
             variety = fixed or ("" if picked in ("Choose", "—") else picked)
-        if qty != float(x.qty) or price != float(x.price) or variety != x.variety:
+        remarks = clean_remark(r.get("Remarks"))
+        if qty != float(x.qty) or price != float(x.price) or variety != x.variety or remarks != x.remarks:
             changed = True
         to = r.get("Customer SKU name") or x.customer_sku_name
         if to.strip().casefold() != x.customer_sku_name.strip().casefold():
@@ -275,14 +282,16 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
             moved = IndentLine(parent_sku=parent, customer_sku_name=to,
                                variety=(m.default_variety(hdr.city, hdr.customer, to) if m.needs_variety(parent)
                                         else ""),
-                               lot=m.lot_for(hdr.city, hdr.customer, to) or x.lot, qty=qty, price=price)
+                               lot=m.lot_for(hdr.city, hdr.customer, to) or x.lot, qty=qty, price=price,
+                               remarks=remarks)
             renamed.append(moved)
             if state.is_saved_line(x.customer_sku_name):
                 new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=x.customer_sku_name,
-                                            variety=x.variety, lot=x.lot, qty=0.0, price=x.price))
+                                            variety=x.variety, lot=x.lot, qty=0.0, price=x.price,
+                                            remarks=x.remarks))
             continue
         new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=x.customer_sku_name,
-                                    variety=variety, lot=x.lot, qty=qty, price=price))
+                                    variety=variety, lot=x.lot, qty=qty, price=price, remarks=remarks))
     for mv in renamed:                       # onto a name already on the list: that line takes the qty
         hit = next((y for y in new_lines if y.customer_sku_name.strip().casefold() ==
                     mv.customer_sku_name.strip().casefold()), None)
@@ -346,8 +355,9 @@ def _edit_item(m: Masters) -> None:
                             if saved else "Whole numbers only")
     price = c[1].number_input("Price", min_value=0.01, step=1.0,
                               value=float(line.price) if line.price > 0 else 1.0)
+    remarks = st.text_input("Remarks", value=line.remarks, max_chars=200, placeholder="Optional")
     new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
-                     lot=line.lot, qty=float(qty), price=float(price))
+                     lot=line.lot, qty=float(qty), price=float(price), remarks=clean_remark(remarks))
     b = st.columns(2)
     if b[0].button("Save", icon=":material/check:", type="primary", width="stretch",
                    disabled=bool(varieties) and not variety):
@@ -398,9 +408,11 @@ def _lines_frame(lines: list[IndentLine]) -> pd.DataFrame:
     df = pd.DataFrame([{"#": i + 1, "Parent SKU": x.parent_sku, "Customer SKU Name": x.customer_sku_name,
                         "Variety": x.variety, "Lot": x.lot, "Lot Size": lot_size(x.customer_sku_name),
                         "Qty": int(x.qty) if float(x.qty).is_integer() else x.qty,
-                        "Price": x.price} for i, x in enumerate(lines)])
+                        "Price": x.price, "Remarks": x.remarks} for i, x in enumerate(lines)])
     if not df.empty and not df["Variety"].astype(bool).any():
         df = df.drop(columns=["Variety"])
+    if not df.empty and not df["Remarks"].astype(bool).any():
+        df = df.drop(columns=["Remarks"])
     return df
 
 

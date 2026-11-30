@@ -874,3 +874,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   landing page. The Production sheet's Creator-only "Pre-production actual" tab still reads the old data.
 - Not brought to live: the trial's Dispatch / Returns (Option 2) pages and the older "Processed" / "Production
   Tracking" (option 1) pages.
+
+### 30 Nov evening (user-approved preview): Remarks per item
+
+- **Remarks** (optional, one line, max 200 characters) on every indent line: `IndentLine.remarks`, Indent_Lines
+  column **remarks** (last column; `models.clean_remark`). Typed on Create indent (box under the Add item row, the
+  **Remarks** column of the item table, the phone edit dialog) and on All indents (Edit / Add item dialogs); shown
+  under the item name on the cards and in Open. A changed remark is a new version + Change_Log (field `remarks`).
+  The store's last order does not carry remarks into a new indent.
+- **Batching**: `production_calc.batching` clubs the remarks of the lines in a row (`join_remarks`, each once,
+  " | " between); **Remarks** is the last column of the Batching page, PDF (only when any), Excel, CSV, the
+  Batching_Sheet tab (after Facility; older tabs keep their rows) and the **hourly Batching mail** (table column
+  only when a line has one; always in the Excel). Not in the BLR dispatch sheet and not in the SO/PO mail (user
+  was asked; left out until he says).

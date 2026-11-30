@@ -10,7 +10,7 @@ import streamlit as st
 
 from core import config, indents, masters
 from core.lots import lot_size
-from core.models import IndentLine, fmt_num, fmt_q, to_number
+from core.models import IndentLine, clean_remark, fmt_num, fmt_q, to_number
 from core.auth import User
 from core.schema import STATUS_FROZEN, STATUS_LOCKED
 from core.sheets import SheetError
@@ -151,7 +151,8 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
             n += 1
             c = st.columns(_CW, vertical_alignment="center")
             c[0].markdown(common.num_label(n, x.parent_sku), unsafe_allow_html=True)
-            c[1].write(x.customer_sku_name + (f" · {x.variety}" if x.variety else ""))
+            c[1].markdown(escape(x.customer_sku_name + (f" · {x.variety}" if x.variety else "")) + _remark(x),
+                          unsafe_allow_html=True)
             c[2].write(lot_size(x.customer_sku_name) or x.lot)
             c[3].markdown(f"<span class='num'>{fmt_q(x.qty)}</span>", unsafe_allow_html=True)
             c[4].markdown(f"<span class='num'>{x.price:,.2f}</span>", unsafe_allow_html=True)
@@ -451,6 +452,11 @@ def _po(cur, user: User) -> None:
 _W = [1.0, 2.5, 0.9, 0.6, 0.9, 0.6, 0.8, 0.9, 0.85, 0.95]
 
 
+def _remark(x) -> str:
+    """30 Nov: the item's remark as a small muted line under its name ('' when none)."""
+    return f"<div class='mt-muted' style='font-size:0.8rem'>Remarks: {escape(x.remarks)}</div>" if x.remarks else ""
+
+
 def _line_rows(cur, user: User, editable: bool, why: str = "") -> None:
     with st.container(key=f"mtmob_lines_{cur.indent_id}"):
         for i, x in enumerate(cur.lines):
@@ -461,7 +467,8 @@ def _line_rows(cur, user: User, editable: bool, why: str = "") -> None:
                     f"<div class='mt-card-head'><b>{escape(x.customer_sku_name)}</b></div>"
                     f"<div class='mt-muted'>{escape(x.parent_sku)}{' · ' + escape(x.variety) if x.variety else ''}"
                     f"{' · ' + escape(size) if size else ''}</div>"
-                    f"<div>Qty <b>{qty}</b> {escape(x.lot)} × ₹{x.price:,.2f} = <b>₹{x.amount:,.2f}</b></div>",
+                    f"<div>Qty <b>{qty}</b> {escape(x.lot)} × ₹{x.price:,.2f} = <b>₹{x.amount:,.2f}</b></div>"
+                    + _remark(x),
                     unsafe_allow_html=True)
                 if st.button("Edit qty / price", icon=":material/edit:", key=f"lme_{cur.indent_id}_{i}",
                              disabled=not editable, width="stretch"):
@@ -491,7 +498,7 @@ def _line_table(cur, editable: bool, why: str) -> None:
     for i, x in enumerate(cur.lines):
         c = st.columns(_W, vertical_alignment="center")
         c[0].markdown(common.num_label(i + 1, x.parent_sku), unsafe_allow_html=True)
-        c[1].write(x.customer_sku_name)
+        c[1].markdown(escape(x.customer_sku_name) + _remark(x), unsafe_allow_html=True)
         c[2].write(x.variety if has_variety else "")
         c[3].write(x.lot)
         c[4].write(lot_size(x.customer_sku_name) or "—")
@@ -547,9 +554,12 @@ def _edit_line_dialog(cur, name: str, user: User) -> None:
                             value=int(line.qty) if float(line.qty).is_integer() and line.qty >= 0 else 0,
                             help="Set 0 when there is no indent for this item. Items cannot be removed.")
     price = c[1].number_input("Price / lot", min_value=0.01, step=1.0, value=float(line.price) or 0.01)
+    remarks = clean_remark(st.text_input("Remarks", value=line.remarks, max_chars=200, placeholder="Optional"))
     new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
-                     lot=line.lot, qty=float(qty), price=float(price))
+                     lot=line.lot, qty=float(qty), price=float(price), remarks=remarks)
     changes = []
+    if remarks != line.remarks:
+        changes.append(f"Remarks: {line.remarks or '—'} → {remarks or '—'}")
     if int(to_number(line.qty)) != int(qty):
         changes.append(f"Qty: {line.qty:g} → {qty}")
     if round(line.price, 2) != round(float(price), 2):
@@ -579,7 +589,7 @@ def _remove_line_dialog(cur, name: str, user: User) -> None:
     b = st.columns(2)
     if b[0].button("Delete item", type="primary", icon=":material/delete:", width="stretch"):
         gone = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=line.variety,
-                          lot=line.lot, qty=0.0, price=float(line.price))
+                          lot=line.lot, qty=0.0, price=float(line.price), remarks=line.remarks)
         _save_lines(cur, [gone if x.customer_sku_name == name else x for x in cur.lines], user, "Item deleted:")
     if b[1].button("Cancel", width="stretch"):
         st.session_state.pop("mi_line", None)
@@ -611,11 +621,13 @@ def _add_line_dialog(cur, user: User) -> None:
     c = st.columns(2)
     qty = c[0].number_input("Qty", min_value=1, step=1, format="%d", value=1)
     price = c[1].number_input("Price / lot", min_value=0.01, step=1.0, value=1.0)
+    remarks = clean_remark(st.text_input("Remarks", max_chars=200, placeholder="Optional"))
     b = st.columns(2)
     ok = bool(name) and (not (parent and mm.needs_variety(parent)) or bool(variety))
     if b[0].button("Add item", type="primary", icon=":material/add:", width="stretch", disabled=not ok):
         new = IndentLine(parent_sku=parent, customer_sku_name=name, variety=variety,
-                         lot=mm.lot_for(h.city, h.customer, name), qty=float(qty), price=float(price))
+                         lot=mm.lot_for(h.city, h.customer, name), qty=float(qty), price=float(price),
+                         remarks=remarks)
         lines = [x for x in cur.lines if key(x.customer_sku_name) != key(name)] + [new]
         _save_lines(cur, lines, user, f"{name} added:")
     if b[1].button("Cancel", width="stretch"):

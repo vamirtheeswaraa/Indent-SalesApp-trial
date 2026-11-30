@@ -34,6 +34,13 @@ def fmt_num(v) -> str:
     return f"{n:.3f}".rstrip("0").rstrip(".")
 
 
+def clean_remark(v) -> str:
+    """One line of text (no line breaks, at most 200 characters); blank for nothing / NaN."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return ""
+    return " ".join(str(v).split())[:200]
+
+
 def _lot(v) -> str:
     from core.lots import normalize_lot
     return normalize_lot(v)
@@ -73,6 +80,7 @@ class IndentLine:
     lot: str = ""
     qty: float = 0.0
     price: float = 0.0
+    remarks: str = ""       # 30 Nov: what is required for this item (optional)
 
     @property
     def amount(self) -> float:
@@ -93,6 +101,7 @@ class IndentLine:
             lot=_lot(d.get("lot", "")),
             qty=to_number(d.get("qty")),
             price=to_number(d.get("price")),
+            remarks=clean_remark(d.get("remarks", "")),
         )
 
 
