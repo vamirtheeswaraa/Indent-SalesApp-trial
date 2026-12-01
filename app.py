@@ -170,9 +170,6 @@ URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "uplo
         "dispatch2": "dispatch-2", "returns2": "returns-2"}
 in_menu = [pg for group in sections.values() for pg in group]
 shown = {URLS[k] for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
-# 1 Dec: the default page answers only "/", so its own address (/home, or /production for warehouse) needs a
-# redirect page too, else it shows "Page not found"
-shown.discard("home" if makes_indents else "production")
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
 last = list(sections)[-1]
 sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), title=f"go {x}", url_path=x)
