@@ -747,6 +747,7 @@ def sidebar(user: auth.User) -> None:
     with st.sidebar:
         with st.container(key="sb_top"):
             html("<div class='gl-brand'><i>🍎</i>MT Indent</div>")
+            st.caption("Trial build check - 1 Dec")
             if "indent" in PAGES and str(getattr(user, "role", "")).lower() != "warehouse":
                 if st.button("Create indent", icon=":material/add:", type="primary", width="stretch", key="sb_create"):
                     st.switch_page(PAGES["indent"])
