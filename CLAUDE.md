@@ -1007,3 +1007,4 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **1 Dec (user-approved preview), side menu**: no visible scrollbar (it still scrolls); the brand sits on its own
   line with clear space before the Create indent button (`.st-key-sb_top` in `common._THEME_CSS`).
+- **1 Dec (user), Home day switch**: Yesterday / Today / Tomorrow; Today is chosen after every sign-in.

@@ -45,7 +45,8 @@ def _page(user: User) -> None:
     Upload PO button), every customer with its PO state, and the day at a glance on the right.
     A fragment: its switches rerun only this part."""
     today = config.now_ist().date()
-    days = [(today + timedelta(days=k)).isoformat() for k in (0, 1)]
+    # 1 Dec (user): Yesterday / Today / Tomorrow; Today is chosen after every sign-in
+    days = [(today + timedelta(days=k)).isoformat() for k in (-1, 0, 1)]
     k = "home_day"
     if k not in st.session_state or st.session_state[k] not in days:
         st.session_state[k] = today.isoformat()
@@ -54,7 +55,7 @@ def _page(user: User) -> None:
     first = (user.label or "").split()[0] if user.label and "@" not in user.label else ""
     day_txt = date.fromisoformat(st.session_state[k]).strftime("%A %d %B").replace(" 0", " ")
     act = common.page_head(f"{hello}{', ' + first if first else ''}",
-                           f"{day_txt} · {indents.scope_text(user)}", user, widths=[3.2])
+                           f"{day_txt} · {indents.scope_text(user)}", user, widths=[4.6])
     with act[0]:
         day = st.segmented_control("Delivery day", days, key=k, format_func=_fmt_day, required=True,
                                    label_visibility="collapsed") or today.isoformat()
