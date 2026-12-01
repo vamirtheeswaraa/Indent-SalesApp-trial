@@ -122,15 +122,14 @@ makes_indents = _role != "warehouse"
 sees_production = _role in ("owner", "owner_full", "warehouse")
 
 pages = {
-    "home": st.Page(lambda: home.render(user), title="Home", icon="🏠", url_path="home",
-                    default=makes_indents),
+    "home": st.Page(lambda: home.render(user), title="Home", icon="🏠", url_path="home"),
     "indent": st.Page(lambda: indent.render(user), title="Create indent", icon="📝", url_path="indent"),
     "my_indents": st.Page(lambda: my_indents.render(user), title="All indents" if user.is_owner else "My indents",
                           icon="📋", url_path="indents"),
     "po": st.Page(lambda: po_upload.render(user), title="Upload PO", icon="📤", url_path="upload-po"),
     "tracker": st.Page(lambda: tracker.render(user), title="Hourly tracker", icon="⏱️", url_path="tracker"),
     "production": st.Page(lambda: production.render(user), title="Production sheet", icon="🏭",
-                          url_path="production", default=not makes_indents),
+                          url_path="production"),
     "batching": st.Page(lambda: production.render_batching(user), title="Batching sheet", icon="📦",
                         url_path="batching"),
     # 30 Nov: only the table-by-table pages (the older Processed / Production Tracking are out of the menu)
@@ -174,7 +173,11 @@ _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
 last = list(sections)[-1]
 sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), title=f"go {x}", url_path=x)
                                    for x in _away]
-common.hide_nav_links(_away)
+# 1 Dec (user: "Page not found" on /home): Streamlit's default page answers only "/", never its own address.
+# So the default is a hidden start page that goes to the landing page; Home keeps /home, Production /production.
+sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), title="Start", url_path="start",
+                                           default=True)]
+common.hide_nav_links(_away + [""])       # "" = the start page's link (its address is the bare "/")
 nav = st.navigation(sections, expanded=True)
 common.sidebar(user)
 push_ui.prompt(user)   # 26 Nov: ask warehouse / owners to allow PO alerts (browser push)
