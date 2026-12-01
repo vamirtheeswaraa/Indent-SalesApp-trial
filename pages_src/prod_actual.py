@@ -73,7 +73,7 @@ CSS = """<style>
   .pa-hd-m i {font-style:normal; font-size:.86rem; color:#5B6678; margin-left:10px;}
   .pa-hd-m small {display:block; font-size:.8rem; color:#5B6678; margin-top:2px;}
   .pa-ro .lg {display:none;} .pa-ro .sm {display:inline;}
-  .pa-prog span {display:none;}
+  .pa-prog span {display:none;} .pa-prog {padding-bottom:14px;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:.6rem !important;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important; flex:0 0 auto !important;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(1) {order:1;}
