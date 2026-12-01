@@ -195,7 +195,7 @@ _THEME_CSS = """
       background: #ffffff !important; border: 1px solid var(--gl-b);
       -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
       box-shadow: 0 10px 30px rgba(40,60,100,.14), inset 0 1px 0 rgba(255,255,255,.95); }
-  [data-testid="stSidebarNav"] { margin-top: 4.3rem; }
+  [data-testid="stSidebarNav"] { margin-top: 5rem; }
   [data-testid="stSidebarNav"] a { border-radius: 999px; padding-left: .75rem; }
   [data-testid="stSidebarNav"] a:hover { background: var(--gl-hov) !important; }
   [data-testid="stSidebarNav"] a[aria-current="page"] { background: rgba(255,255,255,.92) !important;
@@ -206,7 +206,7 @@ _THEME_CSS = """
   .st-key-sb_top { position: absolute; top: 1.05rem; left: 1rem; width: calc(100% - 2rem) !important; z-index: 3;
       display: flex !important; flex-direction: column; gap: .9rem !important; }
   .st-key-sb_top > div { margin: 0 !important; }
-  .st-key-sb_top .gl-brand { min-height: 36px; padding-left: 2px; }
+  .st-key-sb_top .gl-brand { min-height: 36px; padding-left: 2px; margin-bottom: .8rem; }
   section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"],
   [data-testid="stSidebarContent"] > div { scrollbar-width: none !important; -ms-overflow-style: none; }
   section[data-testid="stSidebar"]::-webkit-scrollbar, section[data-testid="stSidebar"] > div::-webkit-scrollbar,
