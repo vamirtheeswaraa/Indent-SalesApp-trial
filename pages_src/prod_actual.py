@@ -75,7 +75,7 @@ CSS = """<style>
   .pa-ro .lg {display:none;} .pa-ro .sm {display:inline;}
   .pa-prog span {display:none;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:.6rem !important;}
-  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important; flex:1 1 100% !important;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important; flex:0 0 auto !important;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(1) {order:1;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(3) {order:2;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(2) {order:3;}
