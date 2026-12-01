@@ -299,9 +299,18 @@ def _r(v, n=2):
     return "" if v in ("", None) else round(float(v), n)
 
 
+def _lot_text(ln: dict) -> str:
+    """'2PC: 30' / '1Kg: 20 + 3 kg loose' / '1Kg: 3 kg loose' for one customer lot."""
+    packs, loose = _r(ln.get("mt_packs")), _r(ln.get("mt_loose_kg"))
+    bits = [f"{packs:g}" if packs not in ("", None) else "", f"{loose:g} kg loose" if loose not in ("", None) else ""]
+    return f"{ln.get('pack', '')}: " + " + ".join(b for b in bits if b) if any(bits) else str(ln.get("pack", ""))
+
+
 def track_rows(lots: pd.DataFrame, saved: pd.DataFrame) -> list[list]:
-    """Tracking rows, newest date first: one row per customer lot (its MT) + one 'Table total' row
-    (left-over, GT, dump); the item's efficiency and sum repeat on every row."""
+    """Tracking rows, newest date first: ONE row per item on a table (user, 1 Dec: no separate lot and
+    'Table total' rows). Cux Lot lists every customer lot with its MT ('2PC: 30 · 1Kg: 20'); D1 / D2 are that
+    lot's packs / loose kg when there is one lot (D2 = all loose kg when several); then the item's MT,
+    left-over, GT, dump, efficiency, sum check, status and comment."""
     if lots is None or lots.empty or "production_date" not in lots.columns:
         return []
     done = latest(saved)
@@ -318,13 +327,15 @@ def track_rows(lots: pd.DataFrame, saved: pd.DataFrame) -> list[list]:
                 rows.append(first + [""] * 10 + ["Not started", ""])
                 continue
             t = total(it, s["lines"], s["tbl"])
-            tail = [_r(t["used_kg"]), pr.pct(t["efficiency"]), pr.pct(t["sum"]),
-                    "Submitted" if s["status"] == "submitted" else "In process"]
-            for ln, kg in zip(s["lines"], t["mt_per_line"]):
-                rows.append(first + [ln["pack"], _r(ln.get("mt_packs")), _r(ln.get("mt_loose_kg")), _r(kg),
-                                     "", "", ""] + tail + [""])
-            rows.append(first + ["Table total", "", "", _r(t["mt_kg"]), _r(t["left_kg"]), _r(t["gt_kg"]),
-                                 _r(t["dump_kg"])] + tail + [s["comment"]])
+            lines = [ln for ln in s["lines"] if ln.get("pack")]
+            one = lines[0] if len(lines) == 1 else None
+            loose = sum(pr._f(ln.get("mt_loose_kg")) or 0 for ln in lines)
+            rows.append(first + [" · ".join(_lot_text(ln) for ln in lines),
+                                 _r(one.get("mt_packs")) if one else "",
+                                 (_r(one.get("mt_loose_kg")) if one else (_r(loose) if loose else "")),
+                                 _r(t["mt_kg"]), _r(t["left_kg"]), _r(t["gt_kg"]), _r(t["dump_kg"]),
+                                 _r(t["used_kg"]), pr.pct(t["efficiency"]), pr.pct(t["sum"]),
+                                 "Submitted" if s["status"] == "submitted" else "In process", s["comment"]])
     rows.sort(key=lambda r: (r[0], str(r[2]).replace("Table ", "").zfill(3), str(r[4])))
     rows.sort(key=lambda r: r[0], reverse=True)
     return rows

@@ -647,7 +647,7 @@ def _tracker(lots, saved, days: set[str], city: str, label: str) -> None:
     if df.empty:
         st.info("Nothing on the tables for this date yet. Start on **Pre-Production Actual**.")
         return
-    tot = df[df["Cux Lot"].isin(["Table total", ""])]
+    tot = df                     # 1 Dec: one row per item
     used = tot["Actual NW used for Production Kgs (J = H - I)"].map(pr._f).sum()
     mt = tot["MT Ready in Kgs (K)"].map(pr._f).sum()
     c = st.columns(5)
@@ -672,7 +672,7 @@ def _tracker(lots, saved, days: set[str], city: str, label: str) -> None:
     st.dataframe(shown.style.map(_eff, subset=["Category Efficiency% (K / J)"])
                  .map(_sum, subset=["Sum check (K+L+M) / J"]).map(_st, subset=["Status"]),
                  hide_index=True, width="stretch")
-    st.caption("One row per customer lot (its MT) + one **Table total** row (left-over, GT, dump). Also in the "
+    st.caption("One row per item on a table; **Cux Lot** lists each customer lot with its MT. Also in the "
                "**Production_Tracking_2** tab of the Google Sheet (rewritten after every save).")
     b = st.columns([1, 1, 4])
     b[0].download_button("CSV", data=df.to_csv(index=False).encode("utf-8-sig"),

@@ -42,9 +42,10 @@ def test_snapshot_latest_and_tracking_rows():
     rows = p2.track_rows(RAW, saved)
     t1 = [r for r in rows if r[2] == "Table 1"]
     lot = p2.TRACK_HEAD.index("Cux Lot")
-    assert [r[lot] for r in t1] == ["1PC", "2PC", "1Kg", "Table total"] and p2.TRACK_HEAD[3] == "Executive"
+    assert len(t1) == 1 and t1[0][lot].count(" · ") == 2 and t1[0][lot].startswith("1PC: ")
+    assert p2.TRACK_HEAD[3] == "Executive"
     eff = p2.TRACK_HEAD.index("Category Efficiency% (K / J)")
-    assert {r[eff] for r in t1} == {"96%"} and t1[-1][18] == 12 and t1[-1][19] == 8
+    assert t1[0][eff] == "96%" and t1[0][18] == 12 and t1[0][19] == 8 and len(t1[0]) == len(p2.TRACK_HEAD)
     assert p2.line_pcs('2PC', 50) == 100 and p2.line_pcs('1Kg', 5) == 0
     assert [r for r in rows if r[2] == "Table 2"][0][-2] == "Not started"
 
