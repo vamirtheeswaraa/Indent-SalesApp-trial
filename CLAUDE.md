@@ -1004,3 +1004,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   with a "Step n" chip, **two boxes a row** (`st-key-pa_step_n`), footer card. Footer on both: "n of 5 filled" +
   progress line + what is still to fill, **Add another lot**, **Save and proceed for production** (blue).
   No dark lot ticket (the user picked the phone view without it). Rules and saving are unchanged.
+
+- **1 Dec (user-approved preview), side menu**: no visible scrollbar (it still scrolls); the brand sits on its own
+  line with clear space before the Create indent button (`.st-key-sb_top` in `common._THEME_CSS`).

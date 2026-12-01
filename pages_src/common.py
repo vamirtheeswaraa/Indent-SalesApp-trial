@@ -195,14 +195,23 @@ _THEME_CSS = """
       background: #ffffff !important; border: 1px solid var(--gl-b);
       -webkit-backdrop-filter: var(--gl-blur); backdrop-filter: var(--gl-blur);
       box-shadow: 0 10px 30px rgba(40,60,100,.14), inset 0 1px 0 rgba(255,255,255,.95); }
-  [data-testid="stSidebarNav"] { margin-top: 3.4rem; }
+  [data-testid="stSidebarNav"] { margin-top: 4.3rem; }
   [data-testid="stSidebarNav"] a { border-radius: 999px; padding-left: .75rem; }
   [data-testid="stSidebarNav"] a:hover { background: var(--gl-hov) !important; }
   [data-testid="stSidebarNav"] a[aria-current="page"] { background: rgba(255,255,255,.92) !important;
       box-shadow: 0 2px 10px rgba(40,60,100,.14), inset 0 1px 0 #fff; }
   [data-testid="stSidebarNav"] a[aria-current="page"] span { color: var(--gl-on) !important; font-weight: 600; }
   [data-testid="stNavSectionHeader"], [data-testid="stNavSectionHeader"] * { color: var(--gl-ov) !important; font-weight: 600 !important; }
-  .st-key-sb_top { position: absolute; top: 1rem; left: 1rem; width: calc(100% - 2rem) !important; z-index: 3; }
+  /* 1 Dec (user): the brand on its own line, clear space before the Create indent button; no visible scrollbar */
+  .st-key-sb_top { position: absolute; top: 1.05rem; left: 1rem; width: calc(100% - 2rem) !important; z-index: 3;
+      display: flex !important; flex-direction: column; gap: .9rem !important; }
+  .st-key-sb_top > div { margin: 0 !important; }
+  .st-key-sb_top .gl-brand { min-height: 36px; padding-left: 2px; }
+  section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"],
+  [data-testid="stSidebarContent"] > div { scrollbar-width: none !important; -ms-overflow-style: none; }
+  section[data-testid="stSidebar"]::-webkit-scrollbar, section[data-testid="stSidebar"] > div::-webkit-scrollbar,
+  [data-testid="stSidebarContent"]::-webkit-scrollbar, [data-testid="stSidebarContent"] > div::-webkit-scrollbar {
+      display: none !important; width: 0 !important; height: 0 !important; }
   .st-key-sb_top .stButton, .st-key-sb_top .stButton button { width: 100% !important; max-width: 100%; box-sizing: border-box; }
   [data-testid="stSidebarHeader"] { justify-content: flex-end; }
   .gl-brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; color: var(--gl-on); }
