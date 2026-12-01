@@ -54,6 +54,7 @@ CSS = """<style>
 .pa-ro {height:42px; border-radius:12px; background:#F4F7FB; display:flex; align-items:center; justify-content:flex-start;
   padding:0 12px; gap:6px; font-weight:600; font-size:.86rem; color:#5B6678; cursor:not-allowed;}
 .pa-ro.has {color:#0E1726; font-size:1rem;}
+.pa-ro .sm, .pa-hd-m {display:none;}
 .pa-ro small {font-size:.72rem; color:#5B6678; font-weight:600;}
 .pa-ro.miss {background:#FCEBEB; color:#791F1F;}
 .pa-prog b {font-size:.84rem; font-weight:600; color:#0E1726;}
@@ -64,7 +65,20 @@ CSS = """<style>
 .pa-sub {font-size:.86rem; color:#174EA6; font-weight:600; text-align:left; margin:6px 0 0 0;}
 @media (max-width: 640px) {
   .st-key-pa_card {border:0; box-shadow:none; padding:0; background:transparent;}
-  .pa-hd span {border:0; padding:0;}
+  /* 1 Dec 2:40 PM (user: exactly like the phone design) */
+  .stApp:has(.st-key-pa_card) {background:#F7F9FC !important;}
+  .pa-hd {display:none;}
+  .pa-hd-m {display:block; padding:0 4px 2px;}
+  .pa-hd-m b {font-size:1.5rem; font-weight:600; letter-spacing:-.01em; color:#0E1726;}
+  .pa-hd-m i {font-style:normal; font-size:.86rem; color:#5B6678; margin-left:10px;}
+  .pa-hd-m small {display:block; font-size:.8rem; color:#5B6678; margin-top:2px;}
+  .pa-ro .lg {display:none;} .pa-ro .sm {display:inline;}
+  .pa-prog span {display:none;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:.6rem !important;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important; flex:1 1 100% !important;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(1) {order:1;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(3) {order:2;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(2) {order:3;}
   .st-key-pa_card [class*="st-key-pa_step_"] {border:1px solid #E3E8F0; border-radius:20px; padding:14px 14px 16px;
     background:#fff; box-shadow:0 10px 30px rgba(40,60,100,.08); margin-top:10px;}
   .pa-sec {text-transform:none; letter-spacing:0; font-size:.92rem; font-weight:600; margin:0 0 4px 0;}
@@ -307,7 +321,8 @@ def _locked(col, label: str, val, unit: str, size: str) -> None:
         body = f"{val:g}<small>{unit}</small> <span title='From the master'>🔒</span>"
         cls = "pa-ro has"
     else:
-        body, cls = ("Choose a spec size first", "pa-ro") if not size else ("Not in master", "pa-ro miss")
+        body, cls = (("<span class='lg'>Choose a spec size first</span><span class='sm'>Spec size first</span>",
+                      "pa-ro") if not size else ("Not in master", "pa-ro miss"))
     col.markdown(f"<div class='pa-l'>{label}</div><div class='{cls}'>{body}</div>", unsafe_allow_html=True)
 
 
@@ -317,8 +332,11 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
     k = f"pa_{pa.pkey(parent)}"
     only_box = False      # 27 Nov (user): a blueberry tray has pieces too (12 punnets, 1.5 kg)
     with st.container(key="pa_card"):
+        when = f"{city} · {day.strftime('%d/%m/%Y')}"
         st.markdown(f"<div class='pa-hd'><div><b>New lot on table</b><small>{parent}</small></div>"
-                    f"<span>{city} · {day.strftime('%d/%m/%Y')}</span></div>", unsafe_allow_html=True)
+                    f"<span>{when}</span></div>"
+                    f"<div class='pa-hd-m'><b>{parent}</b><i>New lot on table</i><small>{when}</small></div>",
+                    unsafe_allow_html=True)
         s1 = st.container(key="pa_step_1")
         s1.markdown(_sec(1, "Fruit picked from inventory"), unsafe_allow_html=True)
         r1 = s1.columns(4)
@@ -374,7 +392,7 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
         table = r3[1].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
         with r3[2].container(key=f"pa_box_{k}"):
             boxes = st.number_input("Number of boxes", min_value=0.0, step=1.0, value=None,
-                                    key=f"{k}_n", placeholder="Enter number of box", format="%g")
+                                    key=f"{k}_n", placeholder="Enter number", format="%g")
         stock = r3[3].selectbox("Stock", pa.STOCK_CHOICES, index=0, key=f"{k}_st")
 
         if boxes and box_kg:
