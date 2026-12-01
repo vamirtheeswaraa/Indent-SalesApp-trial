@@ -19,23 +19,21 @@ BLANK = "—"
 TABLES = [str(i) for i in range(1, 11)]
 
 CSS = """<style>
-/* 26 Nov: same look as Processed: blue header, centred bold fields, locked box kg / pcs from the master */
-.st-key-pa_card {border:2px solid rgba(59,130,246,.45); border-radius:16px; padding:14px 16px; background:#FFFFFF;}
-.pa-hd {font-size:1.08rem; background:#F4F8FE; color:#0C447C; border:2px solid #85B7EB; border-radius:12px; padding:10px 14px;
-  display:flex; justify-content:space-between; align-items:center; font-weight:800; flex-wrap:wrap; gap:6px;}
-.pa-hd span {background:#fff; color:#0C447C; border:1px solid #B5D4F4; border-radius:999px; padding:2px 10px;
-  font-size:0.86rem; font-weight:700;}
-.pa-sec {font-size:1.06rem; font-weight:800; color:#2C5496; text-align:left; margin:12px 0 4px 2px;}
+/* 1 Dec (user-approved design): laptop = plain white form (caps section heads, labels on the left);
+   phone = one card per step, two boxes a row, progress + buttons at the bottom */
+.st-key-pa_card {border:1px solid #E3E8F0; border-radius:22px; padding:22px 24px; background:#FFFFFF;
+  box-shadow:0 10px 30px rgba(40,60,100,.08);}
+.pa-hd {display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:8px; margin-bottom:4px;}
+.pa-hd b {font-size:1.55rem; font-weight:600; letter-spacing:-.01em; color:#0E1726; line-height:1.15;}
+.pa-hd small {display:block; font-size:.86rem; color:#5B6678; font-weight:500; margin-top:3px;}
+.pa-hd span {border:1px solid #E3E8F0; color:#5B6678; border-radius:999px; padding:5px 13px; font-size:.82rem;
+  font-weight:500; white-space:nowrap;}
+.pa-sec {font-size:.8rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#0E1726;
+  text-align:left; margin:14px 0 2px 0; display:flex; align-items:center; gap:10px;}
+.pa-sec .chip {display:none; height:26px; padding:0 10px; border-radius:999px; background:#E8F0FE; color:#174EA6;
+  font-size:.76rem; font-weight:700; align-items:center; white-space:nowrap; letter-spacing:0;}
 .st-key-pa_next {border:2px solid #639922; background:#EAF3DE; border-radius:12px; padding:10px 14px;}
 .pa-next {color:#27500A; font-size:1rem;}
-.st-key-pa_card [class*="st-key-pa_addrow_"] {position:relative;}
-.st-key-pa_card [class*="st-key-pa_addrow_"] [class*="st-key-pa_tick_"] {position:absolute; right:5px; top:5px;
-  width:34px; z-index:3;}
-.st-key-pa_card [class*="st-key-pa_addrow_"]:has(input:placeholder-shown) [class*="st-key-pa_tick_"] {display:none;}
-.st-key-pa_card [class*="st-key-pa_tick_"] button {background:#1F6B4A; border-color:#1F6B4A; color:#fff;
-  font-weight:800; min-height:30px; height:30px; width:34px; padding:0; border-radius:8px;}
-.st-key-pa_card [class*="st-key-pa_addrow_"] input {text-align:left; font-weight:600; padding-right:46px;}
-.st-key-pa_card [class*="st-key-pa_addrow_"] [data-testid="InputInstructions"] {display:none;}
 .pa-lh {font-size:0.93rem; font-weight:800; color:#475569; text-align:center;}
 .pa-line {font-size:1.08rem; color:#0F172A; padding:4px 2px;}
 .st-key-pa_added [data-baseweb="select"] > div, .st-key-pa_added [data-testid="stNumberInputContainer"] {
@@ -47,26 +45,36 @@ CSS = """<style>
 .pa-ex {background:#F4F8FE; color:#0C447C; border:1px solid #B5D4F4; border-radius:10px; padding:6px 12px;
   font-weight:800; margin:10px 0 4px 0; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;}
 .pa-ex span {font-weight:700; font-size:0.88rem; color:#185FA5;}
-.st-key-pa_card [class*="_go"] button {background:#1F6B4A; border-color:#1F6B4A; color:#fff; font-weight:800;}
-.st-key-pa_card [data-testid="stWidgetLabel"] {justify-content:center; width:100%;}
-.st-key-pa_card [data-testid="stWidgetLabel"] p {font-size:0.96rem; font-weight:700; color:#475569; text-align:center;}
+.st-key-pa_card [data-testid="stWidgetLabel"] p {font-size:.8rem; font-weight:600; color:#5B6678;}
 .st-key-pa_card [data-baseweb="select"] > div, .st-key-pa_card [data-testid="stNumberInputContainer"],
-.st-key-pa_card [data-testid="stTextInputRootElement"] {border:2px solid #85B7EB; border-radius:12px; background:#fff;}
-.st-key-pa_card [data-baseweb="select"] div, .st-key-pa_card input {text-align:center; justify-content:center;
-  font-weight:700;}
+.st-key-pa_card [data-testid="stTextInputRootElement"] {border:1px solid #D5DDE8; border-radius:12px; background:#fff;}
 .st-key-pa_card button[data-testid="stNumberInputStepUp"],
 .st-key-pa_card button[data-testid="stNumberInputStepDown"] {display:none;}
-.st-key-pa_card [class*="st-key-pa_box_"] [data-testid="stNumberInputContainer"] {border-color:#378ADD;}
-.pa-l {font-size:0.96rem; font-weight:700; color:#475569; text-align:center; margin-bottom:4px;}
-.pa-ro {height:42px; border-radius:12px; background:#E6F1FB; display:flex; align-items:center; justify-content:center;
-  gap:6px; font-weight:800; color:#0C447C; cursor:not-allowed;}
-.pa-ro small {font-size:0.72rem; color:#185FA5; font-weight:700;}
+.pa-l {font-size:.8rem; font-weight:600; color:#5B6678; text-align:left; margin-bottom:6px;}
+.pa-ro {height:42px; border-radius:12px; background:#F4F7FB; display:flex; align-items:center; justify-content:flex-start;
+  padding:0 12px; gap:6px; font-weight:600; font-size:.86rem; color:#5B6678; cursor:not-allowed;}
+.pa-ro.has {color:#0E1726; font-size:1rem;}
+.pa-ro small {font-size:.72rem; color:#5B6678; font-weight:600;}
 .pa-ro.miss {background:#FCEBEB; color:#791F1F;}
-.pa-foot {display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;}
-.pa-todo {background:#FAEEDA; color:#633806; border-radius:999px; padding:4px 12px; font-size:0.98rem; font-weight:700;}
-.pa-sub {font-size:0.9rem; color:#185FA5; font-weight:700; text-align:center; margin:6px 0 0 0;}
-.st-key-pa_card [class*="_add"] button {background:#2563EB; border-color:#2563EB; color:#fff;
-  font-weight:800;}
+.pa-prog b {font-size:.84rem; font-weight:600; color:#0E1726;}
+.pa-prog span {font-size:.8rem; color:#8A4B00; margin-left:8px;}
+.pa-prog .bar {height:6px; border-radius:3px; background:#E3E8F0; margin-top:8px; overflow:hidden;}
+.pa-prog .bar div {height:6px; border-radius:3px; background:#0B63D6;}
+.st-key-pa_foot {border-top:1px solid #E3E8F0; margin-top:14px; padding-top:14px;}
+.pa-sub {font-size:.86rem; color:#174EA6; font-weight:600; text-align:left; margin:6px 0 0 0;}
+@media (max-width: 640px) {
+  .st-key-pa_card {border:0; box-shadow:none; padding:0; background:transparent;}
+  .pa-hd span {border:0; padding:0;}
+  .st-key-pa_card [class*="st-key-pa_step_"] {border:1px solid #E3E8F0; border-radius:20px; padding:14px 14px 16px;
+    background:#fff; box-shadow:0 10px 30px rgba(40,60,100,.08); margin-top:10px;}
+  .pa-sec {text-transform:none; letter-spacing:0; font-size:.92rem; font-weight:600; margin:0 0 4px 0;}
+  .pa-sec .chip {display:inline-flex;} .pa-sec .num {display:none;}
+  .st-key-pa_card [class*="st-key-pa_step_"] [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important; gap:.6rem !important;}
+  .st-key-pa_card [class*="st-key-pa_step_"] [data-testid="stHorizontalBlock"] > div {
+    min-width:calc(50% - .3rem) !important; width:calc(50% - .3rem) !important; flex:1 1 calc(50% - .3rem) !important;}
+  .st-key-pa_foot {border:1px solid #E3E8F0; border-radius:20px; padding:14px; background:#fff;
+    box-shadow:0 10px 30px rgba(40,60,100,.08);}
+}
 </style>"""
 
 
@@ -85,31 +93,15 @@ def _typed(label: str, opts: list[str], key: str, hint: str) -> str:
     if cur and cur not in opts:
         opts = opts + [cur]
     v = st.selectbox(label, opts, key=key, index=None, placeholder=hint, accept_new_options=True)
-    return str(v or "").strip()
+    return " ".join(str(v or "").split())
 
 
-def _add_row(key: str, hint: str, on_tick, args: tuple) -> None:
-    """A visible 'add' box with a tick next to it: type the name, press the tick, it is added and chosen."""
-    # 27 Nov (user): the tick sits INSIDE the box and shows only once something is typed; Enter saves too
-    with st.container(key=f"pa_addrow_{key}"):
-        st.text_input(hint, key=f"{key}_new", placeholder=hint, label_visibility="collapsed",
-                      on_change=on_tick, args=args)
-        with st.container(key=f"pa_tick_{key}"):
-            st.button("✓", key=f"{key}_tick", on_click=on_tick, args=args, help="Save this name")
-
-
-def _add_brand(key: str) -> None:
-    """＋ Add brand name: choose the typed brand (it joins the brand list of this SKU on Save)."""
-    name = " ".join(str(st.session_state.get(f"{key}_new") or "").split())
-    if name:
-        st.session_state[key] = name
-        st.session_state[f"{key}_new"] = ""
-
-
-def _add_name(city: str, key: str) -> None:
-    """＋ Add name: save the typed name for this city and select it."""
-    name = " ".join(str(st.session_state.get(f"{key}_new") or "").split())
-    if not name:
+def _new_name(city: str, name: str, names: list[str]) -> None:
+    """1 Dec (user): a name typed into the Executive name box that is not on this city's list is saved for
+    the city at once (once per session), as the old '+ Add name' box did."""
+    done = st.session_state.setdefault("pa_exec_added", set())
+    key = (city.casefold(), name.casefold())
+    if not name or key in done or name.casefold() in {x.casefold() for x in names}:
         return
     u = st.session_state.get("user") or {}
     try:
@@ -117,8 +109,7 @@ def _add_name(city: str, key: str) -> None:
     except Exception as e:  # noqa: BLE001
         st.toast(f"Name not saved: {e}", icon="⚠️")
         return
-    st.session_state[key] = name
-    st.session_state[f"{key}_new"] = ""
+    done.add(key)
 
 
 def _fk() -> str:
@@ -304,11 +295,17 @@ def render(user: User, nxt: str = "") -> None:
         _saved_today(saved, city, day, exec_tab, user)
 
 
+def _sec(n: int, title: str) -> str:
+    """Section head: '1 · TITLE' on a laptop, a 'Step 1' chip + title on a phone (CSS picks one)."""
+    return (f"<div class='pa-sec'><span class='chip'>Step {n}</span><span><span class='num'>{n} · </span>"
+            f"{title}</span></div>")
+
+
 def _locked(col, label: str, val, unit: str, size: str) -> None:
     """Box kg / Pcs per box come from the master only (26 Nov, user): shown, never typed."""
     if val:
         body = f"{val:g}<small>{unit}</small> <span title='From the master'>🔒</span>"
-        cls = "pa-ro"
+        cls = "pa-ro has"
     else:
         body, cls = ("Choose a spec size first", "pa-ro") if not size else ("Not in master", "pa-ro miss")
     col.markdown(f"<div class='pa-l'>{label}</div><div class='{cls}'>{body}</div>", unsafe_allow_html=True)
@@ -320,10 +317,11 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
     k = f"pa_{pa.pkey(parent)}"
     only_box = False      # 27 Nov (user): a blueberry tray has pieces too (12 punnets, 1.5 kg)
     with st.container(key="pa_card"):
-        st.markdown(f"<div class='pa-hd'>{parent} · new lot on table<span>{city} · {day.strftime('%d/%m/%Y')}"
-                    "</span></div>", unsafe_allow_html=True)
-        st.markdown("<div class='pa-sec'>1 · Fruit picked from inventory</div>", unsafe_allow_html=True)
-        r1 = st.columns(4)
+        st.markdown(f"<div class='pa-hd'><div><b>New lot on table</b><small>{parent}</small></div>"
+                    f"<span>{city} · {day.strftime('%d/%m/%Y')}</span></div>", unsafe_allow_html=True)
+        s1 = st.container(key="pa_step_1")
+        s1.markdown(_sec(1, "Fruit picked from inventory"), unsafe_allow_html=True)
+        r1 = s1.columns(4)
         with r1[0]:
             origin = _pick("Origin", pa.choices(opts, "origin"), f"{k}_o")
         with r1[1]:
@@ -339,14 +337,14 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
             size = _pick("Spec size", list(sw), f"{k}_s", blank=False, fmt=_spec)
         with r1[3]:   # brands per SKU (fruit + origin + variety + size) from the Brand_Master tab
             b_opts = pa.brands(opts, origin, variety, size)
-            brand = _typed("Brand name", b_opts, f"{k}_b", "Choose")
-            _add_row(f"{k}_b", "＋ Add brand name", _add_brand, (f"{k}_b",))
+            brand = _typed("Brand name", b_opts, f"{k}_b", "Choose or type new")
 
         _, pcs0 = pa.defaults(opts, origin=origin, variety=variety, size=size) if size else (None, None)
         weights = pa.box_weights(opts, origin=origin, variety=variety, size=size) if size else []
         pcs0 = 0 if only_box else int(pcs0 or 0)
-        st.markdown("<div class='pa-sec'>2 · Choose the weight of the box</div>", unsafe_allow_html=True)
-        r2 = st.columns(1 if only_box else 2)
+        s2 = st.container(key="pa_step_2")
+        s2.markdown(_sec(2, "Weight of the box"), unsafe_allow_html=True)
+        r2 = s2.columns(1 if only_box else 2)
         if len(weights) > 1:      # several box weights in the master: the user says which box was taken
             wk = f"{k}_w_{origin}_{variety}_{size}"
             w = r2[0].selectbox("Box kg", weights, index=None, placeholder="Choose the box weight", key=wk,
@@ -363,15 +361,16 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
                 r2[1].markdown("<div class='pa-l'>Pcs/box</div><div class='pa-ro'>Kg only</div>",
                                unsafe_allow_html=True)
 
-        st.markdown("<div class='pa-sec'>3 · Assign box to grading executive</div>", unsafe_allow_html=True)
-        r3 = st.columns(4)
+        s3 = st.container(key="pa_step_3")
+        s3.markdown(_sec(3, "Assign to grading executive"), unsafe_allow_html=True)
+        r3 = s3.columns(4)
         names = pa.executives(exec_tab, city)
         names += [n for n in dict.fromkeys(r.get("executive", "") for r in _pending() if r.get("city") == city)
                   if n and n.casefold() not in {x.casefold() for x in names}]
         ek = f"pa_ex_{pa.pkey(city)}"
         with r3[0]:    # names of this city only; ＋ Add name onboards a new one for the city at once
-            person = _typed("Executive name", names, ek, "Choose a name")
-            _add_row(ek, "＋ Add name", _add_name, (city, ek))
+            person = _typed("Executive name", names, ek, "Choose or type new")
+            _new_name(city, person, names)
         table = r3[1].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
         with r3[2].container(key=f"pa_box_{k}"):
             boxes = st.number_input("Number of boxes", min_value=0.0, step=1.0, value=None,
@@ -379,18 +378,22 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
         stock = r3[3].selectbox("Stock", pa.STOCK_CHOICES, index=0, key=f"{k}_st")
 
         if boxes and box_kg:
-            st.markdown(f"<div class='pa-sub'>= {boxes * box_kg:g} kg on table "
+            s3.markdown(f"<div class='pa-sub'>= {boxes * box_kg:g} kg on table "
                         f"{table or '?'}{f' · {pcs * boxes:g} pcs' if pcs else ''}</div>", unsafe_allow_html=True)
         entry = {"production_date": day.isoformat(), "city": city, "parent_sku": parent, "origin": origin,
                  "variety": variety, "brand": brand, "size": size, "box_kg": box_kg, "pcs_per_box": pcs or "",
                  "table_no": table or "", "boxes_moved": boxes or 0, "stock_type": stock, "executive": person}
         missing = [("Box kg (choose the weight)" if len(weights) > 1 else "Box kg (not in master)")
                    if m == "Box kg" and size else m for m in pa.entry_errors(entry)]
-        f1, f2, f3 = st.columns([2, 1, 1.4], vertical_alignment="center")
-        if missing:
-            f1.markdown(f"<span class='pa-todo'>Still to fill: {', '.join(missing)}</span>", unsafe_allow_html=True)
+        foot = st.container(key="pa_foot")
+        f1, f2, f3 = foot.columns([2, 1, 1.5], vertical_alignment="center")
+        total = max(5, len(missing))
+        left = (f"<span>Still to fill: {', '.join(missing)}</span>" if missing else "")
+        f1.markdown(f"<div class='pa-prog'><b>{total - len(missing)} of {total} filled</b>{left}"
+                    f"<div class='bar'><div style='width:{max(4, round(100 * (total - len(missing)) / total))}%'></div>"
+                    "</div></div>", unsafe_allow_html=True)
         # never disabled: a number just typed is taken when the button is clicked (no Enter needed)
-        if f2.button("Add", icon=":material/add:", key=f"{k}_add", width="stretch"):
+        if f2.button("Add another lot", icon=":material/add:", key=f"{k}_add", width="stretch"):
             if missing:
                 st.toast("Still to fill: " + ", ".join(missing), icon="⚠️")
             else:
@@ -403,8 +406,8 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
                 st.session_state["pa_just"] = _line_name(entry)
                 st.rerun()
         # 27 Nov (user): save here itself and go on to production (a filled card is included)
-        if f3.button("Save / Proceed for production", icon=":material/arrow_forward:", key=f"{k}_go",
-                     width="stretch"):
+        if f3.button("Save and proceed for production", icon=":material/arrow_forward:", key=f"{k}_go",
+                     width="stretch", type="primary"):
             todo = _pending() + ([] if missing else [entry])
             if not todo:
                 st.toast("Nothing to save yet. Still to fill: " + ", ".join(missing), icon="⚠️")

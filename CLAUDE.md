@@ -993,3 +993,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Submit / Update as on live). No steps bar, **no Indent summary panel**. Only the page top (`common.page_head`)
   and the Add item card (`glc_additem`) are trial styling.
 - **Home**: Create indent + **Upload PO · n** side by side next to the title (`home_top_btns`), as before.
+
+### 1 Dec (TRIAL; user-approved designs "C" laptop + "B" phone): Pre-Production Actual new-lot form
+
+- **Add inside the dropdowns**: the separate "+ Add brand name" / "+ Add name" boxes are gone. **Brand name** and
+  **Executive name** are one box each ("Choose or type new", `accept_new_options`): a typed brand joins the SKU's
+  brand list on Save as before; a typed executive name is saved for the city at once (`prod_actual._new_name`).
+- **Look** (`prod_actual.CSS`): laptop = one white card, title "New lot on table" + the fruit, caps section heads
+  ("1 · FRUIT PICKED FROM INVENTORY"), labels on the left, thin grey boxes. Phone (≤640 px) = one card per step
+  with a "Step n" chip, **two boxes a row** (`st-key-pa_step_n`), footer card. Footer on both: "n of 5 filled" +
+  progress line + what is still to fill, **Add another lot**, **Save and proceed for production** (blue).
+  No dark lot ticket (the user picked the phone view without it). Rules and saving are unchanged.
