@@ -788,6 +788,21 @@ def po_info(po: pd.DataFrame | None, indent_id: str) -> dict:
     return out
 
 
+def po_parts(po: pd.DataFrame | None, indent_id: str) -> list[dict]:
+    """2 Dec: the POs of one indent one by one (the same POs po_info counts: every PO of a multi-PO
+    customer, else the latest): [{"number", "at" (confirmed_at), "qty" {sku: qty}}], oldest first."""
+    if po is None or po.empty or "indent_id" not in po.columns:
+        return []
+    rows = po[po["indent_id"].astype(str) == str(indent_id)]
+    kind = rows["kind"].astype(str).str.strip().str.lower() if "kind" in rows.columns else pd.Series(
+        [""] * len(rows), index=rows.index)
+    pos = rows[kind != PO_END]
+    if len(pos) > 1 and not is_multi_po(str(pos["po_customer"].iloc[-1]) if "po_customer" in pos.columns else ""):
+        pos = pos.iloc[[-1]]
+    return [{"number": str(r.get("po_number", "") or "").strip(), "at": str(r.get("confirmed_at", "") or "").strip(),
+             "qty": _qty_json(r.get("po_qty_json", ""))} for r in pos.to_dict("records")]
+
+
 def latest_po() -> dict[str, dict]:
     """Per indent: its latest uploaded PO row, plus `_pos` (how many POs) and
     `po_number` = all PO numbers joined (multi-PO customers)."""
