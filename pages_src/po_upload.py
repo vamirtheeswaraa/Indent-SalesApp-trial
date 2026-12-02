@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from html import escape
+from types import SimpleNamespace
 
 import pandas as pd
 import streamlit as st
@@ -72,7 +73,8 @@ def _num(v: float) -> str:
 
 
 def _po_view(r, lines: pd.DataFrame) -> None:
-    """2 Dec: every PO of this indent, oldest first: number, when, who, file, items and qty (no table)."""
+    """2 Dec: the indent's POs as in the PO window: each PO's number, time, who and file, then one row per
+    item with the indent qty, the qty on each PO, what is still pending and a coloured status."""
     try:
         pof = indents.read_po_freeze()
     except SheetError:
@@ -85,33 +87,58 @@ def _po_view(r, lines: pd.DataFrame) -> None:
         st.caption("No PO saved for this indent yet.")
         return
     multi = indents.is_multi_po(str(r.customer))
-    counted = 0.0
+    used = pos if multi else pos[-1:]                 # one-PO customers: only the latest PO counts (Replace PO)
     for i, p in enumerate(pos, 1):
-        old = not multi and i < len(pos)          # one-PO customers: an earlier PO was replaced by the latest
         num = str(p.get("po_number", "") or "").strip()
         name = str(p.get("po_file_name", "") or "").strip()
         link = str(p.get("po_file_link", "") or "").strip()
         who = str(p.get("confirmed_by", "") or "").split("@")[0] or "—"
-        q = indents._qty_json(p.get("po_qty_json"))
         file_ = f" · [open file]({link})" if link.startswith("http") else (f" · {name}" if name else "")
-        st.markdown(f"**PO {i}{' · ' + num if num else ''}**{' · replaced' if old else ''}  \n"
-                    f"Uploaded {_when(p.get('confirmed_at'))} · by {who} · {_kind(name)}{file_}")
-        if q:
-            st.caption("  \n".join(f"{k} · {_num(v)}" for k, v in q.items()))
-            st.caption(f"{len(q)} item(s) · {_num(sum(q.values()))} qty")
-            counted += 0 if old else sum(q.values())
-        else:
-            st.caption("No item quantities saved with this PO.")
-        st.divider()
+        st.caption(f"**PO {num or i}** {_when(p.get('confirmed_at'))} by {who} · {_kind(name)}{file_}"
+                   + ("" if p in used else " · replaced by a later PO"))
     for p in recs:
         if str(p.get("kind", "") or "").strip().lower() == PO_END:
-            st.markdown(f"🔒 End of POs · {_when(p.get('confirmed_at'))} · "
-                        f"by {str(p.get('confirmed_by', '') or '').split('@')[0] or '—'}")
+            st.caption(f"🔒 End of POs {_when(p.get('confirmed_at'))} by "
+                       f"{str(p.get('confirmed_by', '') or '').split('@')[0] or '—'}")
+    earlier = [{"number": str(p.get("po_number", "") or "").strip(), "qty": indents._qty_json(p.get("po_qty_json"))}
+               for p in used]
     mine = lines[lines["indent_id"] == r.indent_id] if not lines.empty else lines
-    ind = float(pd.to_numeric(mine["qty"], errors="coerce").fillna(0).sum()) if not mine.empty else 0.0
-    diff = counted - ind
-    st.caption(f"Indent {_num(ind)} · PO {_num(counted)} · "
-               + ("same as the indent" if abs(diff) < 1e-9 else f"{'+' if diff > 0 else '−'}{_num(abs(diff))} vs indent"))
+    items = [SimpleNamespace(customer_sku_name=str(x.customer_sku_name), qty=q) for x in mine.itertuples()
+             for q in [float(pd.to_numeric(x.qty, errors="coerce") or 0)] if q > 0]
+    rows = indents.po_progress(items, earlier, None)
+    heads, seen = [], set()
+    for i, p in enumerate(earlier, 1):
+        h = f"PO {p['number'] or i}"
+        h = h if h not in seen else f"{h} ({i})"
+        seen.add(h)
+        heads.append(h)
+    tab = []
+    for x in rows:
+        pend = x["pending"]
+        state = ("Not on indent" if x["indent"] is None else "Done" if abs(pend) < 1e-9
+                 else f"Pending {_num(pend)}" if pend > 0 else f"Extra {_num(-pend)}")
+        tab.append({"Customer SKU name": x["name"], "Indent": "" if x["indent"] is None else _num(x["indent"]),
+                    **{h: "" if q is None else _num(q) for h, q in zip(heads, x["pos"])},
+                    "Pending": "" if x["indent"] is None else _num(max(pend, 0)), "Status": state})
+    if not tab:
+        return
+    colour = {"Done": "#d8f0d8", "Not on indent": "#FFD3A1"}
+
+    def paint(row):
+        c = colour.get(row["Status"]) or ("#F8C9C9" if row["Status"].startswith("Pending") else "#FFE89A")
+        return [f"background-color: {c}; color: #1a1a1a"] * len(row)
+    st.dataframe(common.numbered(pd.DataFrame(tab)).style.apply(paint, axis=1), hide_index=True, width="stretch")
+    ind = sum(x.qty for x in items)
+    got = sum(sum(p["qty"].values()) for p in earlier)
+    st.caption(f"Indent total **{_num(ind)}** · POs **{_num(got)}** · "
+               + ("same as the indent" if abs(got - ind) < 1e-9 else
+                  f"{'+' if got > ind else '−'}{_num(abs(got - ind))} vs indent"))
+
+
+@st.dialog("POs on this indent", width="large")
+def _po_dialog_view(r, lines: pd.DataFrame) -> None:
+    st.markdown(f"**{r.customer} · {r.store}** · {r.indent_id} · delivery {_fmt_day(r.delivery_date)}")
+    _po_view(r, lines)
 
 
 def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
