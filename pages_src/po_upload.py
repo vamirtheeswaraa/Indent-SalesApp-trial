@@ -72,7 +72,7 @@ def _num(v: float) -> str:
     return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}".rstrip("0").rstrip(".")
 
 
-def _po_view(r, lines: pd.DataFrame) -> None:
+def _po_view(r, lines: pd.DataFrame, user=None) -> None:
     """2 Dec: the indent's POs as in the PO window: each PO's number, time, who and file, then one row per
     item with the indent qty, the qty on each PO, what is still pending and a coloured status."""
     try:
@@ -120,25 +120,70 @@ def _po_view(r, lines: pd.DataFrame) -> None:
         tab.append({"Customer SKU name": x["name"], "Indent": "" if x["indent"] is None else _num(x["indent"]),
                     **{h: "" if q is None else _num(q) for h, q in zip(heads, x["pos"])},
                     "Pending": "" if x["indent"] is None else _num(max(pend, 0)), "Status": state})
-    if not tab:
-        return
     colour = {"Done": "#d8f0d8", "Not on indent": "#FFD3A1"}
 
     def paint(row):
         c = colour.get(row["Status"]) or ("#F8C9C9" if row["Status"].startswith("Pending") else "#FFE89A")
         return [f"background-color: {c}; color: #1a1a1a"] * len(row)
-    st.dataframe(common.numbered(pd.DataFrame(tab)).style.apply(paint, axis=1), hide_index=True, width="stretch")
-    ind = sum(x.qty for x in items)
-    got = sum(sum(p["qty"].values()) for p in earlier)
-    st.caption(f"Indent total **{_num(ind)}** · POs **{_num(got)}** · "
-               + ("same as the indent" if abs(got - ind) < 1e-9 else
-                  f"{'+' if got > ind else '−'}{_num(abs(got - ind))} vs indent"))
+    if tab:
+        st.dataframe(common.numbered(pd.DataFrame(tab)).style.apply(paint, axis=1), hide_index=True, width="stretch")
+        ind = sum(x.qty for x in items)
+        got = sum(sum(p["qty"].values()) for p in earlier)
+        st.caption(f"Indent total **{_num(ind)}** · POs **{_num(got)}** · "
+                   + ("same as the indent" if abs(got - ind) < 1e-9 else
+                      f"{'+' if got > ind else '−'}{_num(abs(got - ind))} vs indent"))
+    if user is not None:
+        _po_edit(r, pos, lines, user)
+
+
+def _po_edit(r, pos: list, lines: pd.DataFrame, user) -> None:
+    """2 Dec: correct an uploaded PO (anyone who can upload POs): its qty per item, items on the PO that are not
+    on the indent (type a new row), and the PO number. Saved in place with who / when / old -> new."""
+    if not st.toggle("Edit a PO", key=f"poe_on_{r.indent_id}"):     # a toggle, so it also works inside an expander
+        return
+    labels = [f"PO {str(p.get('po_number', '') or '').strip() or i} · {_when(p.get('confirmed_at'))}"
+              for i, p in enumerate(pos, 1)]
+    k = st.selectbox("PO to correct", list(range(len(pos))), index=len(pos) - 1, format_func=lambda i: labels[i],
+                     key=f"poe_pick_{r.indent_id}")
+    p = pos[k]
+    old = indents._qty_json(p.get("po_qty_json"))
+    mine = lines[lines["indent_id"] == r.indent_id] if not lines.empty else lines
+    ind = {str(x.customer_sku_name): float(pd.to_numeric(x.qty, errors="coerce") or 0) for x in mine.itertuples()
+           if float(pd.to_numeric(x.qty, errors="coerce") or 0) > 0}
+    names = list(ind) + [n for n in old if n not in ind]
+    base = pd.DataFrame([{"Customer SKU name": n, "Indent": ind.get(n), "PO qty now": old.get(n),
+                          "Corrected PO qty": old.get(n)} for n in names])
+    st.caption("Change a quantity, clear it if the item is not on the PO, or add a row for an item on the PO "
+               "that is not on the indent.")
+    ed = st.data_editor(base, key=f"poe_ed_{r.indent_id}_{k}", num_rows="dynamic", hide_index=True,
+                        width="stretch", disabled=["Indent", "PO qty now"],
+                        column_config={"Corrected PO qty": st.column_config.NumberColumn(min_value=0, step=1)})
+    c = st.columns(2)
+    num = c[0].text_input("PO number", value=str(p.get("po_number", "") or ""), key=f"poe_no_{r.indent_id}_{k}")
+    why = c[1].text_input("Reason for the correction", placeholder="qty typed wrong", key=f"poe_why_{r.indent_id}_{k}")
+    if st.button("Save correction", icon=":material/save:", type="primary", key=f"poe_save_{r.indent_id}_{k}"):
+        new = {}
+        for x in ed.to_dict("records"):
+            n = " ".join(str(x.get("Customer SKU name") or "").split())
+            q = pd.to_numeric(x.get("Corrected PO qty"), errors="coerce")
+            if n and not pd.isna(q):
+                new[n] = float(q)
+        try:
+            n_ch = indents.edit_po(r.indent_id, str(p.get("confirmed_at", "")), new, num, user.email, why)
+        except SheetError as e:
+            st.error(str(e))
+            return
+        if n_ch:
+            st.success(f"PO corrected · {n_ch} change(s) saved.")
+            st.rerun()
+        else:
+            st.info("Nothing changed.")
 
 
 @st.dialog("POs on this indent", width="large")
-def _po_dialog_view(r, lines: pd.DataFrame) -> None:
+def _po_dialog_view(r, lines: pd.DataFrame, user=None) -> None:
     st.markdown(f"**{r.customer} · {r.store}** · {r.indent_id} · delivery {_fmt_day(r.delivery_date)}")
-    _po_view(r, lines)
+    _po_view(r, lines, user)
 
 
 def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
@@ -318,7 +363,7 @@ def _panel(r, lines: pd.DataFrame, po: dict, user: User) -> None:
         n_po = int(po.get(r.indent_id, {}).get("_pos", 0) or 0)
         if n_po:                                                   # 2 Dec: every PO on this indent, on click
             with st.expander("View PO" if n_po == 1 else f"View POs · {n_po}", icon=":material/description:"):
-                _po_view(r, lines)
+                _po_view(r, lines, user)
         if waiting or more or replace:
             if not waiting:
                 show = st.toggle("Add another PO" if more else "Replace the PO (owner)", key=f"po_more_{r.indent_id}")
