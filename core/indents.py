@@ -657,6 +657,45 @@ def lock(indent_id: str, base_version: int, user: str) -> int:
     return new_v
 
 
+def edit_po(indent_id: str, confirmed_at: str, po_qty: dict, po_number: str, user: str, reason: str = "") -> int:
+    """2 Dec: correct an uploaded PO in place: its qty per SKU (items can be changed, added or cleared) and its
+    PO number. The file and who uploaded it when stay as they were; every change goes to Change_Log as
+    po_corrected (who, when, old -> new, reason). Returns the number of changes saved."""
+    backend = get_backend()
+    po = backend.read(PO_FREEZE)
+    hit = po[(po["indent_id"].astype(str) == str(indent_id))
+             & (po["confirmed_at"].astype(str).str.strip() == str(confirmed_at).strip())
+             & (po["kind"].astype(str).str.strip().str.lower() != PO_END)] if not po.empty else po
+    if hit.empty:
+        raise SheetError("That PO was not found any more. Reload the page and try again.")
+    row = hit.iloc[-1]
+    old = _qty_json(row.get("po_qty_json"))
+    new = {" ".join(str(k).split()): float(v) for k, v in (po_qty or {}).items()
+           if str(k).strip() and v is not None and not pd.isna(v)}
+    old_no, new_no = str(row.get("po_number", "") or "").strip(), str(po_number or "").strip()
+    changes = [(k, old.get(k), new.get(k)) for k in list(old) + [k for k in new if k not in old]
+               if old.get(k) != new.get(k)]
+    if not changes and old_no == new_no:
+        return 0
+    backend.update_cells(PO_FREEZE, int(row["_row"]), {
+        "po_qty_json": json.dumps(new, ensure_ascii=False), "po_total_qty": sum(new.values()),
+        "po_lines": "; ".join(f"{k} = {fmt_num(v)}" for k, v in new.items()), "po_number": new_no})
+    stamp = config.now_iso()
+    ver = row.get("version", "")
+    note = f"PO {new_no or old_no or confirmed_at} corrected" + (f" · {reason.strip()}" if str(reason).strip() else "")
+    log = [{"changed_at": stamp, "indent_id": indent_id, "from_version": ver, "to_version": ver, "changed_by": user,
+            "change_type": "po_corrected", "customer_sku_name": k, "field": note,
+            "old_value": "" if a is None else fmt_num(a), "new_value": "" if b is None else fmt_num(b)}
+           for k, a, b in changes]
+    if old_no != new_no:
+        log.append({"changed_at": stamp, "indent_id": indent_id, "from_version": ver, "to_version": ver,
+                    "changed_by": user, "change_type": "po_corrected", "customer_sku_name": "", "field": note,
+                    "old_value": f"PO no {old_no}", "new_value": f"PO no {new_no}"})
+    backend.append_dicts(CHANGE_LOG, log)
+    clear_cache()
+    return len(log)
+
+
 def can_add_po(customer: str, status: str, info: dict) -> bool:
     """A multi-PO customer's indent that is already Frozen by a PO (not closed with End of POs) still takes more
     POs (30 Nov: Zepto / Zomato became multi-PO; their earlier indents were frozen by the first PO)."""
@@ -1046,6 +1085,6 @@ def _with_views(fn):
     return run
 
 
-for _name in ("submit_new", "submit_update", "freeze", "end_pos", "lock", "cancel", "move_date"):
+for _name in ("submit_new", "submit_update", "freeze", "end_pos", "lock", "cancel", "move_date", "edit_po"):
     globals()[_name] = _with_views(globals()[_name])
 del _name
