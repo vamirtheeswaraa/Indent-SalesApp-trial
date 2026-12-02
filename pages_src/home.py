@@ -124,16 +124,19 @@ def _page(user: User) -> None:
         view = rows[rows["city"] == city] if city and city != "All cities" else rows
         groups = list(view.groupby(["customer", "city"], sort=True))
         groups.sort(key=lambda g: (int(g[1]["status"].isin(WAITING_FOR_PO).sum()) == 0, str(g[0][0]).casefold()))
-        out = []
-        for (cust, c_city), part in groups:
-            d = int((part["status"] == STATUS_FROZEN).sum())
-            w = int(part["status"].isin(WAITING_FOR_PO).sum())
-            stores = ", ".join(sorted(set(part["store"].astype(str))))
-            right = (f"<span class='meta'>{d} of {len(part)} PO</span>"
-                     + common.chip("PO uploaded" if w == 0 else f"Waiting · {w}", "ok" if w == 0 else "wt"))
-            out.append(common.li(cust, f"{c_city} · {stores}", right, avatar=str(cust)))
+        lines = indents.current_rows(df) if not df.empty else df
         with common.card("home_list"):
-            common.html("<div class='gl-list'>" + "".join(out) + "</div>")
+            st.markdown(_LIST_CSS, unsafe_allow_html=True)
+            for i, ((cust, c_city), part) in enumerate(groups):   # 2 Dec: click a customer to open it
+                d = int((part["status"] == STATUS_FROZEN).sum())
+                w = int(part["status"].isin(WAITING_FOR_PO).sum())
+                state = ":green[PO uploaded]" if w == 0 else f":orange[Waiting for PO · {w}]"
+                with st.container(key=f"hl_{'done' if w == 0 else 'open'}_{i}"):
+                    with st.expander(f"**{cust}** · {c_city} &nbsp;·&nbsp; {d}/{len(part)} PO &nbsp;·&nbsp; {state}"):
+                        for r in part.itertuples():
+                            _indent_row(r, lines, user)
+                        if st.button(f"Create indent for {cust}", icon=":material/add_circle:", key=f"hl_new_{i}"):
+                            _create_for(day, str(c_city), str(cust))
 
     with right:
         with common.card("home_glance"):
@@ -161,3 +164,41 @@ def _page(user: User) -> None:
                 if st.button("Batching sheet", icon=":material/inventory_2:", width="stretch", key="home_batch"):
                     st.switch_page(common.PAGES["batching"])
     indent_actions.show_dialog(user)
+
+
+_LIST_CSS = """<style>
+[class*="st-key-hl_open_"] details { border-left: 5px solid #e3b341 !important; }
+[class*="st-key-hl_done_"] details { border-left: 5px solid #2da44e !important; }
+[class*="st-key-hl_"] { margin-bottom: -.4rem; }
+</style>"""
+
+
+def _indent_row(r, lines, user: User) -> None:
+    """2 Dec: one indent of the opened customer: View indent · Open / edit · Upload PO (or View PO)."""
+    from pages_src import po_upload
+    waiting = r.status in WAITING_FOR_PO
+    c = st.columns([2.2, 1, 1, 1], vertical_alignment="center")
+    c[0].markdown(f"**{r.indent_id}** · {r.store} · {r.lines} item{'s' if r.lines != 1 else ''}")
+    with c[1].popover("View indent", icon=":material/visibility:", width="stretch"):
+        st.markdown(f"**{r.indent_id}** · {r.customer} · {r.store} · delivery {_fmt_day(str(r.delivery_date))}")
+        po_upload._items_table(lines, r.indent_id)
+    if c[2].button("Open · edit", icon=":material/edit:", key=f"hl_open_{r.indent_id}", width="stretch"):
+        st.session_state["mi_open"] = r.indent_id          # All indents opens this indent (edit, PO, history)
+        st.switch_page(common.PAGES["my_indents"])
+    if waiting:
+        if c[3].button("Upload PO", icon=":material/upload_file:", type="primary", key=f"hl_po_{r.indent_id}",
+                       width="stretch"):
+            indent_actions.ask("po", r.indent_id)
+    else:
+        with c[3].popover("View PO", icon=":material/description:", width="stretch"):
+            po_upload._po_view(r, lines, user)
+
+
+def _create_for(day: str, city: str, customer: str) -> None:
+    """2 Dec: Create indent with the day, city and customer already picked (unsaved work in the form is kept)."""
+    from pages_src import state
+    if not state.has_unsaved_work():
+        state.start_new()
+        for f, v in (("delivery_date", day), ("city", city), ("customer", customer)):
+            state.set_header_field(f, v)
+    st.switch_page(common.PAGES["indent"])
