@@ -139,6 +139,7 @@ def plan(existing: list[list], new: list[dict], day_serials: set[int], city_set:
     as day numbers). Returns {"update": [(row, values, status)], "append_at": row,
     "append": [(values, status)]}. Changed rows only; nothing is ever deleted or moved."""
     by_key: dict[tuple, int] = {}
+    occ: dict[tuple, int] = {}
     last_used = first_data_row - 1
     for i, r in enumerate(existing):
         row = first_data_row + i
@@ -146,12 +147,18 @@ def plan(existing: list[list], new: list[dict], day_serials: set[int], city_set:
         if any(str(x).strip() for x in r[:WIDTH]):
             last_used = row
             k = key(r[0], r[3], r[4], r[6], r[7])
-            if k[0] is not None and k not in by_key:
-                by_key[k] = row
+            n = occ.get(k, 0)
+            occ[k] = n + 1
+            if k[0] is not None:
+                by_key[k + (n,)] = row
     update, append, seen = [], [], set()
+    occ_new: dict[tuple, int] = {}
     for n in new:
-        row = by_key.get(n["key"])
-        seen.add(n["key"])
+        i = occ_new.get(n["key"], 0)            # 2 Dec: the n-th row with the same key (one per PO) has its own line
+        occ_new[n["key"]] = i + 1
+        k = n["key"] + (i,)
+        row = by_key.get(k)
+        seen.add(k)
         if row is None:
             append.append((n["values"], n["status"]))
             continue
