@@ -134,8 +134,9 @@ def _page(user: User) -> None:
         pick = st.pills("Show", opts, default=opts[0], key="po_show2", label_visibility="collapsed") or opts[0]
         base = {"Waiting": waiting, "Past delivery": overdue, "Done": done, "All": summ}[pick.rsplit(" · ", 1)[0]]
         f = st.columns(2)
-        days = sorted(set(base["delivery_date"].astype(str)), reverse=True)
+        days = sorted(set(base["delivery_date"].astype(str)) | {today}, reverse=True)   # 2 Dec: today always offered
         day = f[0].selectbox("Delivery date", ["All dates"] + days, key="po_day", label_visibility="collapsed",
+                             index=1 + days.index(today),
                              format_func=lambda d: d if d == "All dates" else _fmt_day(d))
         cities = sorted(set(base["city"].astype(str)))
         city = f[1].selectbox("City", ["All cities"] + cities, key="po_city",
