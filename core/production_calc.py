@@ -545,8 +545,11 @@ def with_po(bat: pd.DataFrame, po_qty: dict, po_indents: set, extras: list[dict]
     out["Difference"] = pd.array(diffs, dtype=object)
     out["Status"] = stats
     out["Indent qty"] = out["Indent qty"].astype(object)
+    out["PO no"], out["PO time"] = "", ""      # 2 Dec: filled on PO-only rows (one row per PO); app only
+    desc = ("Parent SKU", "Variety", "Lot", "Lot Size", "Spec", "PO no", "PO time")
     rows = [{**{c: "" for c in out.columns}, "City": e["City"], "Customer": e["Customer"],
              "Delivery point": e["Delivery point"], "Customer SKU Name": e["Customer SKU Name"],
+             **{c: e.get(c, "") or "" for c in desc if c in out.columns},
              "Indent qty": 0, "PO qty": _n(e["PO qty"]), "Difference": _n(e["PO qty"]),
              "Status": NOT_ON_INDENT} for e in (extras or [])]
     if rows:
