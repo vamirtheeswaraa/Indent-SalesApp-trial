@@ -232,7 +232,9 @@ def production_mail_html(rows: pd.DataFrame, m: Masters | None, day: str,
 
 def po_quantities(lines: pd.DataFrame) -> tuple[dict, set, list[dict]]:
     """{(indent_id, sku key): PO qty or None = not on the PO}, the indents whose PO has qty per item
-    (PO_Item_Map links used), and the PO-only items (on a PO, not on the indent)."""
+    (PO_Item_Map links used), and the PO-only items (on a PO, not on the indent).
+    2 Dec: a PO-only item is one row PER PO (never clubbed, even with the same name), with that PO's
+    qty, number and time, and its Parent SKU / Variety / Lot / Lot Size / Spec from the master."""
     from core.models import IndentLine
     from core.sheets import SheetError
     try:
@@ -242,6 +244,7 @@ def po_quantities(lines: pd.DataFrame) -> tuple[dict, set, list[dict]]:
     out, ids, extras = {}, set(), []
     if lines is None or lines.empty:
         return out, ids, extras
+    nk = lambda v: " ".join(str(v).split()).casefold()   # noqa: E731
     for iid, g in lines.groupby("indent_id"):
         info = indents.po_info(po, iid)
         if info["qty"] is None:
@@ -251,14 +254,66 @@ def po_quantities(lines: pd.DataFrame) -> tuple[dict, set, list[dict]]:
         items = [IndentLine(parent_sku=r["parent_sku"], customer_sku_name=r["customer_sku_name"],
                             variety=r.get("variety", ""), lot=r.get("lot", ""), qty=r["qty"])
                  for r in g.to_dict("records")]
+        only = set()
         for r in indents.po_vs_indent(items, info, customer=str(first["customer"])):
             if r["indent_qty"] is not None:
-                out[(iid, " ".join(str(r["customer_sku_name"]).split()).casefold())] = r["po_qty"]
+                out[(iid, nk(r["customer_sku_name"]))] = r["po_qty"]
             elif r["po_qty"]:
-                extras.append({"day": first["delivery_date"], "City": first["city"], "Customer": first["customer"],
-                               "Delivery point": first["store"], "Customer SKU Name": r["customer_sku_name"],
-                               "PO qty": r["po_qty"]})
+                only.add(nk(r["customer_sku_name"]))
+        if not only:
+            continue
+        for part in indents.po_parts(po, iid):
+            for name, q in part["qty"].items():
+                if nk(name) in only and q:
+                    extras.append({"day": first["delivery_date"], "City": first["city"],
+                                   "Customer": first["customer"], "Delivery point": first["store"],
+                                   "Customer SKU Name": " ".join(str(name).split()), "PO qty": q,
+                                   "PO no": part["number"], "PO time": _po_time(part["at"]),
+                                   "_at": part["at"], "_facility": first.get("facility", "")})
+    _describe(extras)
+    extras.sort(key=lambda e: (str(e["day"]), str(e["City"]), str(e["Customer"]), str(e["Delivery point"]),
+                               str(e["_at"])))
     return out, ids, extras
+
+
+def _po_time(at: str) -> str:
+    """'2026-12-02T10:42:11+05:30' -> '02 Dec, 10:42 AM' (blank when not a time)."""
+    try:
+        return datetime.fromisoformat(str(at).strip()).strftime("%d %b, %I:%M %p")
+    except ValueError:
+        return ""
+
+
+def _describe(extras: list[dict]) -> None:
+    """2 Dec: Parent SKU, Variety, Lot, Lot Size and Spec of each PO-only row, as an indent line of that name
+    would get them (master first; else the fruit guessed from the name and the unit in the name)."""
+    if not extras:
+        return
+    try:
+        from core import master_add, masters as _ms
+        m = _ms.load_masters()
+        parents = sorted({str(p) for p in m.sku["Parent SKU"] if str(p).strip()})
+    except Exception:  # noqa: BLE001 - the row still shows with its name and qty
+        return
+    for e in extras:
+        city, cust, name = e["City"], e["Customer"], e["Customer SKU Name"]
+        try:
+            parent = m.parent_of(city, cust, name) or master_add.guess_parent(name, parents)
+            lot = m.lot_for(city, cust, name) or master_add.lot_of(name)
+            row = pd.DataFrame([{"city": city, "customer": cust, "store": e["Delivery point"],
+                                 "parent_sku": parent, "customer_sku_name": name,
+                                 "variety": m.default_variety(city, cust, name) if parent else "",
+                                 "lot": lot, "qty": 1, "indent_id": "", "remarks": "",
+                                 "facility": e.get("_facility", "")}])
+            b = production_calc.batching(row, m)
+        except Exception:  # noqa: BLE001
+            continue
+        if not b.empty:
+            for c in ("Parent SKU", "Variety", "Lot", "Lot Size", "Spec"):
+                e[c] = b[c].iloc[0]
+
+
+PO_REF = ("PO no", "PO time")
 
 
 def batching_view(rows: pd.DataFrame, m: Masters | None, day: str) -> pd.DataFrame:
@@ -268,6 +323,7 @@ def batching_view(rows: pd.DataFrame, m: Masters | None, day: str) -> pd.DataFra
         return pd.DataFrame()
     po_qty, po_ids, extras = po_quantities(rows)
     view = pc.with_po(pc.batching(rows, m), po_qty, po_ids, [e for e in extras if e["day"] == day])
+    view = view.drop(columns=[c for c in PO_REF if c in view.columns])   # 2 Dec: PO no / time only in the app
     return pc.add_facility(view, rows)          # 27 Nov: Facility after City, as on the page
 
 
