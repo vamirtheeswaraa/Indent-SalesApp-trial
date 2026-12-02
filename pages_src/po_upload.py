@@ -5,7 +5,7 @@ Uploading the customer's PO (PDF) freezes the indent and e-mails the PDF
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from html import escape
 
 import pandas as pd
@@ -13,7 +13,7 @@ import streamlit as st
 
 from core import config, indents
 from core.auth import User
-from core.schema import STATUS_FROZEN, STATUS_LOCKED, STATUS_SUBMITTED, WAITING_FOR_PO
+from core.schema import PO_END, STATUS_FROZEN, STATUS_LOCKED, STATUS_SUBMITTED, WAITING_FOR_PO
 from core.sheets import SheetError
 from pages_src import common, indent_actions
 
@@ -49,6 +49,69 @@ def _items_table(lines: pd.DataFrame, indent_id: str) -> None:
                  "qty": "Qty", "price": "Price", "amount": "Amount"})
     st.dataframe(common.numbered(show), hide_index=True, width="stretch")
     st.caption(f"{len(rows)} items · qty {rows['qty'].sum():,.0f} · ₹ {rows['amount'].sum():,.0f}")
+
+
+def _when(at) -> str:
+    """'2026-12-02T10:41:00+05:30' -> '02 Dec, 10:41 AM'."""
+    try:
+        return datetime.fromisoformat(str(at).strip()).strftime("%d %b, %I:%M %p")
+    except ValueError:
+        return str(at or "")[:16].replace("T", " ")
+
+
+def _kind(name: str) -> str:
+    """What was uploaded, from the file name: PDF / Excel / CSV / Screenshot; no file = a Freeze."""
+    name = str(name or "").strip()
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return {"pdf": "PDF", "xlsx": "Excel", "xls": "Excel", "csv": "CSV", "png": "Screenshot",
+            "jpg": "Screenshot", "jpeg": "Screenshot", "webp": "Screenshot"}.get(ext, "File" if name else "Freeze, no file")
+
+
+def _num(v: float) -> str:
+    return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}".rstrip("0").rstrip(".")
+
+
+def _po_view(r, lines: pd.DataFrame) -> None:
+    """2 Dec: every PO of this indent, oldest first: number, when, who, file, items and qty (no table)."""
+    try:
+        pof = indents.read_po_freeze()
+    except SheetError:
+        st.caption("POs could not be loaded.")
+        return
+    recs = pof[pof["indent_id"].astype(str) == str(r.indent_id)].to_dict("records") \
+        if not pof.empty and "indent_id" in pof.columns else []
+    pos = [p for p in recs if str(p.get("kind", "") or "").strip().lower() != PO_END]
+    if not pos:
+        st.caption("No PO saved for this indent yet.")
+        return
+    multi = indents.is_multi_po(str(r.customer))
+    counted = 0.0
+    for i, p in enumerate(pos, 1):
+        old = not multi and i < len(pos)          # one-PO customers: an earlier PO was replaced by the latest
+        num = str(p.get("po_number", "") or "").strip()
+        name = str(p.get("po_file_name", "") or "").strip()
+        link = str(p.get("po_file_link", "") or "").strip()
+        who = str(p.get("confirmed_by", "") or "").split("@")[0] or "—"
+        q = indents._qty_json(p.get("po_qty_json"))
+        file_ = f" · [open file]({link})" if link.startswith("http") else (f" · {name}" if name else "")
+        st.markdown(f"**PO {i}{' · ' + num if num else ''}**{' · replaced' if old else ''}  \n"
+                    f"Uploaded {_when(p.get('confirmed_at'))} · by {who} · {_kind(name)}{file_}")
+        if q:
+            st.caption("  \n".join(f"{k} · {_num(v)}" for k, v in q.items()))
+            st.caption(f"{len(q)} item(s) · {_num(sum(q.values()))} qty")
+            counted += 0 if old else sum(q.values())
+        else:
+            st.caption("No item quantities saved with this PO.")
+        st.divider()
+    for p in recs:
+        if str(p.get("kind", "") or "").strip().lower() == PO_END:
+            st.markdown(f"🔒 End of POs · {_when(p.get('confirmed_at'))} · "
+                        f"by {str(p.get('confirmed_by', '') or '').split('@')[0] or '—'}")
+    mine = lines[lines["indent_id"] == r.indent_id] if not lines.empty else lines
+    ind = float(pd.to_numeric(mine["qty"], errors="coerce").fillna(0).sum()) if not mine.empty else 0.0
+    diff = counted - ind
+    st.caption(f"Indent {_num(ind)} · PO {_num(counted)} · "
+               + ("same as the indent" if abs(diff) < 1e-9 else f"{'+' if diff > 0 else '−'}{_num(abs(diff))} vs indent"))
 
 
 def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
@@ -131,7 +194,8 @@ def _page(user: User) -> None:
     with left:
         opts = [f"Waiting · {len(waiting)}", f"Past delivery · {len(overdue)}", f"Done · {len(done)}",
                 f"All · {len(summ)}"]
-        pick = st.pills("Show", opts, default=opts[0], key="po_show2", label_visibility="collapsed") or opts[0]
+        # 2 Dec: opens on All = waiting on top, the frozen (PO done) ones below
+        pick = st.pills("Show", opts, default=opts[3], key="po_show2", label_visibility="collapsed") or opts[3]
         base = {"Waiting": waiting, "Past delivery": overdue, "Done": done, "All": summ}[pick.rsplit(" · ", 1)[0]]
         f = st.columns(2)
         days = sorted(set(base["delivery_date"].astype(str)) | {today}, reverse=True)   # 2 Dec: today always offered
@@ -167,8 +231,13 @@ def _page(user: User) -> None:
             if sel not in ids:
                 sel = ids[0]
             with common.card("po_list"):
+                group = None
                 for r in rows.head(60).itertuples():
                     w = r.status in WAITING_FOR_PO
+                    if pick.startswith("All") and group != w:          # 2 Dec: waiting first, then PO done
+                        group = w
+                        n_g = int((rows["status"].isin(WAITING_FOR_PO) == w).sum())
+                        st.markdown(f"**{'Waiting for PO' if w else 'PO done'} · {n_g}**")
                     late = w and str(r.delivery_date) < today
                     with st.container(key=f"porow_{'on' if r.indent_id == sel else 'off'}_{r.indent_id}"):
                         c = st.columns([4.4, 1.7, 0.6], vertical_alignment="center")
@@ -177,7 +246,7 @@ def _page(user: User) -> None:
                                                       f"{' · ' + r.expected_time if r.expected_time else ''}"),
                                       unsafe_allow_html=True)
                         n_po = po.get(r.indent_id, {}).get("_pos", 0)
-                        c[1].markdown(common.chip("Past delivery" if late else "Waiting" if w else "PO in",
+                        c[1].markdown(common.chip("Past delivery" if late else "Waiting" if w else "Frozen",
                                                   "bad" if late else "wt" if w else "ok")
                                       + (f"<div class='gl-d' style='margin-top:3px'>{n_po} PO(s) so far</div>"
                                          if w and n_po else ""), unsafe_allow_html=True)
@@ -202,7 +271,7 @@ def _panel(r, lines: pd.DataFrame, po: dict, user: User) -> None:
     with common.card(f"po_panel_{r.indent_id}"):
         c = st.columns([4, 1.4], vertical_alignment="center")
         c[0].markdown(f"### {r.customer} · {r.store} · {r.indent_id}")
-        c[1].markdown("<div style='text-align:right'>" + common.chip("Waiting" if waiting else "PO in",
+        c[1].markdown("<div style='text-align:right'>" + common.chip("Waiting" if waiting else "Frozen",
                                                                    "wt" if waiting else "ok") + "</div>",
                       unsafe_allow_html=True)
         st.caption(f"Delivery {_fmt_day(r.delivery_date)}{', ' + r.expected_time if r.expected_time else ''} · "
@@ -213,11 +282,16 @@ def _panel(r, lines: pd.DataFrame, po: dict, user: User) -> None:
             p = po.get(r.indent_id, {})
             name = str(p.get("po_file_name", "") or "PO")
             link = str(p.get("po_file_link", "") or "")
-            when = str(p.get("confirmed_at", ""))[:16].replace("T", " ")
             shown = escape(name)
             label = f"<a href='{escape(link)}' target='_blank'>{shown}</a>" if link.startswith("http") else shown
-            common.html(f"<div class='gl-d'>✅ PO {label} · {escape(when)} · "
+            n_po = int(p.get("_pos", 1) or 1)
+            common.html(f"<div class='gl-d'>✅ {'PO ' + label if n_po == 1 else f'{n_po} POs · last'} · "
+                        f"{escape(_when(p.get('confirmed_at', '')))} · "
                         f"{escape(str(p.get('confirmed_by', '')).split('@')[0])}</div>")
+        n_po = int(po.get(r.indent_id, {}).get("_pos", 0) or 0)
+        if n_po:                                                   # 2 Dec: every PO on this indent, on click
+            with st.expander("View PO" if n_po == 1 else f"View POs · {n_po}", icon=":material/description:"):
+                _po_view(r, lines)
         if waiting or more or replace:
             if not waiting:
                 show = st.toggle("Add another PO" if more else "Replace the PO (owner)", key=f"po_more_{r.indent_id}")
