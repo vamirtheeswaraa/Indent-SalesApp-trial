@@ -405,10 +405,12 @@ def render_batching(user: User) -> None:
     cols = ["Parent SKU", "Customer SKU Name"] + (["Variety"] if has_var else []) + \
         ["Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status"]
     has_rem = bat["Remarks"].astype(bool).any()          # 30 Nov: shown on screen / PDF only when any line has one
-    cols += ["Remarks"] if has_rem else []
+    has_ref = bat["PO no"].astype(bool).any() or bat["PO time"].astype(bool).any()   # 2 Dec: PO-only rows, per PO
+    cols += (["PO no", "PO time"] if has_ref else []) + (["Remarks"] if has_rem else [])
     points = list(bat.groupby(["Delivery date", "City", "Customer", "Delivery point"], sort=False))
     counts = bat["Status"].value_counts()
-    show = bat.drop(columns=([] if has_var else ["Variety"]) + ([] if has_rem else ["Remarks"])).copy()
+    show = bat.drop(columns=([] if has_var else ["Variety"]) + ([] if has_rem else ["Remarks"])
+                    + ([] if has_ref else ["PO no", "PO time"])).copy()
     for c_ in ("Indent qty", "PO qty", "Difference"):        # blank, not "None", while there is no PO
         show[c_] = [("+" if c_ == "Difference" and isinstance(x, (int, float)) and x > 0 else "")
                     + fmt_num(x) if x is not None and x != "" and not pd.isna(x) else "" for x in show[c_]]
