@@ -72,7 +72,7 @@ def _num(v: float) -> str:
     return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}".rstrip("0").rstrip(".")
 
 
-def _po_view(r, lines: pd.DataFrame, user=None) -> None:
+def _po_view(r, lines: pd.DataFrame, user=None, edit: bool = False) -> None:
     """2 Dec: the indent's POs as in the PO window: each PO's number, time, who and file, then one row per
     item with the indent qty, the qty on each PO, what is still pending and a coloured status."""
     try:
@@ -133,13 +133,23 @@ def _po_view(r, lines: pd.DataFrame, user=None) -> None:
                    + ("same as the indent" if abs(got - ind) < 1e-9 else
                       f"{'+' if got > ind else '−'}{_num(abs(got - ind))} vs indent"))
     if user is not None:
-        _po_edit(r, pos, lines, user)
+        _po_edit(r, pos, lines, user, on=edit)
 
 
-def _po_edit(r, pos: list, lines: pd.DataFrame, user) -> None:
+def _po_edit(r, pos: list | None, lines: pd.DataFrame, user, on: bool = False) -> None:
     """2 Dec: correct an uploaded PO (anyone who can upload POs): its qty per item, items on the PO that are not
     on the indent (type a new row), and the PO number. Saved in place with who / when / old -> new."""
-    if not st.toggle("Edit a PO", key=f"poe_on_{r.indent_id}"):     # a toggle, so it also works inside an expander
+    if pos is None:                                   # called on its own (outside View PO): this indent's POs
+        try:
+            pof = indents.read_po_freeze()
+        except SheetError:
+            return
+        pos = [p for p in (pof[pof["indent_id"].astype(str) == str(r.indent_id)].to_dict("records")
+                           if not pof.empty and "indent_id" in pof.columns else [])
+               if str(p.get("kind", "") or "").strip().lower() != PO_END]
+        if not pos:
+            return
+    if not st.toggle("Edit a PO", value=on, key=f"poe_on_{r.indent_id}"):  # a toggle: also works inside an expander
         return
     labels = [f"PO {str(p.get('po_number', '') or '').strip() or i} · {_when(p.get('confirmed_at'))}"
               for i, p in enumerate(pos, 1)]
@@ -363,7 +373,8 @@ def _panel(r, lines: pd.DataFrame, po: dict, user: User) -> None:
         n_po = int(po.get(r.indent_id, {}).get("_pos", 0) or 0)
         if n_po:                                                   # 2 Dec: every PO on this indent, on click
             with st.expander("View PO" if n_po == 1 else f"View POs · {n_po}", icon=":material/description:"):
-                _po_view(r, lines, user)
+                _po_view(r, lines)
+            _po_edit(r, None, lines, user)                # 2 Dec: Edit a PO outside View PO
         if waiting or more or replace:
             if not waiting:
                 show = st.toggle("Add another PO" if more else "Replace the PO (owner)", key=f"po_more_{r.indent_id}")
