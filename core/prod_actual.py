@@ -126,6 +126,8 @@ def option_rows(parent: str, parent_tab: pd.DataFrame | None, saved: pd.DataFram
     for c in ("origin", "variety", "brand", "size"):
         df[c] = df[c].map(_t)
     df["origin"] = df["origin"].map(country)
+    from core.mapping_sheet import plain_variety       # 3 Dec (user): NZ grades only for Gala
+    df["variety"] = [plain_variety(o, v) for o, v in zip(df["origin"], df["variety"])]
     if k in TRAY:      # 27 Nov (user): a blueberry tray is always 12 punnets = 1.5 kg ("12 pcs tray" in the master)
         kg, pcs = TRAY[k]
         df["box_kg"] = [kg if not _num(x) else x for x in df["box_kg"]]
