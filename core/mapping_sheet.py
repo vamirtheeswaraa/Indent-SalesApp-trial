@@ -158,6 +158,19 @@ def _box_kg(lot: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+GRADED_VARIETIES = {"gala"}     # 3 Dec (user): in NZ only Gala comes as HG / SG / XF; Sonya is just Sonya ...
+_NZ = {"nz", "newzealand", "new zealand"}
+
+
+def plain_variety(country: str, variety: str) -> str:
+    """'Sonya HG' (NZ) -> 'Sonya'; 'Gala HG' stays. Other countries are left as they are."""
+    v = " ".join(str(variety or "").split())
+    if str(country or "").strip().casefold() not in _NZ:
+        return v
+    m = re.fullmatch(r"(.+?)\s+(HG|SG|XF)", v, flags=re.I)
+    return m.group(1) if m and m.group(1).casefold() not in GRADED_VARIETIES else v
+
+
 def combos_from(df: pd.DataFrame) -> pd.DataFrame:
     """Combination 1 rows -> city, customer (app), sku, our, parent, cust_variety, country, grade, spec, box_kg, lot."""
     cols = ["city", "customer", "sku", "our", "parent", "cust_variety", "cust_spec", "country", "grade", "spec",
@@ -171,6 +184,7 @@ def combos_from(df: pd.DataFrame) -> pd.DataFrame:
         "grade": _col(df, "Variety (Parent tab)"), "spec": _col(df, "Country Spec"), "lot": _col(df, "Origin Lot"),
     })
     out = out[(out["sku"] != "") & (out["country"] != "")]
+    out["grade"] = [plain_variety(c, g) for c, g in zip(out["country"], out["grade"])]
     given = _col(df, "Customer SKU Name")        # our-style name filled in the sheet (22 Nov) wins
     out["our"] = [g or our_name(s, p) for g, s, p in zip(given.loc[out.index], out["sku"], out["packaging"])]
     out["box_kg"] = out["lot"].map(_box_kg)
@@ -184,6 +198,7 @@ def parent_from(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame({"parent": _col(df, "Parent SKU", "Parent Category"), "grade": _col(df, "Variety"),
                         "country": _col(df, "Origin"), "spec": _col(df, "Spec"), "lot": _col(df, "Origin Lot")})
     out = out[out["parent"] != ""]
+    out["grade"] = [plain_variety(c, g) for c, g in zip(out["country"], out["grade"])]
     out["box_kg"] = out["lot"].map(_box_kg)
     return out[cols].reset_index(drop=True)
 
