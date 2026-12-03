@@ -78,6 +78,7 @@ GRAM_PACKS = ["100gm", "200gm", "250gm", "500gm", "750gm"]   # 27 Nov (user): cu
 GRAM_PARENTS = {"grapes", "blueberry", "litchi", "longan"}   # never offered piece lots (1PC, 2PC ...)
 EXTRA_GRAM = {"blueberry": ["125gm"]}                        # the punnet
 PIECE_GRAM = {"orange": ["250gm"]}                           # 27 Nov (user): Orange is also packed in 250 gm
+PIECE_ONLY = {"kiwi": ["1PC", "2PC", "3PC", "6PC"]}           # 3 Dec (user): Kiwi in piece lots, never gram packs
 
 
 def lot_choices(parent: str, piece: bool, indent_packs: list[str]) -> list[str]:
@@ -86,7 +87,9 @@ def lot_choices(parent: str, piece: bool, indent_packs: list[str]) -> list[str]:
     Every item also has '1Box' = one box of its own box weight (graded and repacked as a box)."""
     from core.prod_actual import pkey
     k = pkey(parent)
-    if not piece or k in GRAM_PARENTS:
+    if k in PIECE_ONLY:
+        base = ([p for p in indent_packs if pack_kg(p, None)[1] != "Pack"] + PIECE_ONLY[k] + ["1Kg", "1Box"])
+    elif not piece or k in GRAM_PARENTS:
         base = ([p for p in indent_packs if pack_kg(p, None)[0]] + EXTRA_GRAM.get(k, []) + GRAM_PACKS
                 + ["1Kg", "1Box"])
     else:
