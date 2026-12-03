@@ -375,6 +375,9 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
         if not only_box:
             if pcs0 or not size:
                 _locked(r2[1], "Pcs/box", pcs0, "pcs", size)
+            elif pa.pkey(parent) in pr_piece_only():     # 3 Dec (user): Kiwi is sold in pieces; type the count
+                pcs = int(r2[1].number_input("Pcs/box", min_value=0, step=1, value=None, placeholder="Pieces in a box",
+                                             key=f"{k}_pcs_{origin}_{variety}_{size}") or 0)
             else:
                 r2[1].markdown("<div class='pa-l'>Pcs/box</div><div class='pa-ro'>Kg only</div>",
                                unsafe_allow_html=True)
@@ -556,3 +559,9 @@ def _sure(changes: dict, notes: list[str], zero: dict, email: str, nonce: int) -
             apply(False)
         if c2.button("Back", width="stretch", key="pa_sure_back"):
             st.rerun()
+
+
+def pr_piece_only() -> set:
+    """Fruits sold in piece lots only (core.processed.PIECE_ONLY)."""
+    from core import processed
+    return set(processed.PIECE_ONLY)
