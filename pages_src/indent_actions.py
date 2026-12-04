@@ -3,6 +3,7 @@ Upload PO, End of POs (multi-PO customers), Lock (processing started) and
 Delete (marks it Cancelled)."""
 from __future__ import annotations
 
+import copy
 import re
 
 import pandas as pd
@@ -381,12 +382,31 @@ def same_fruit(po_name: str, indent_lines: list, taken: set[str], po_qty: float 
 NEW_ITEM = "— new item (not on indent)"
 
 
+def _fruit_words(text: str) -> set[str]:
+    words = set(re.findall(r"[a-z]+", str(text or "").casefold()))
+    return words | {w[:-3] + "y" for w in words if w.endswith("ies")} | {w[:-1] for w in words if w.endswith("s")}
+
+
+def po_parent(name: str, parents: list[str]) -> str:
+    """4 Dec: the Parent SKU named in a PO line ('Bulk PP Avocado 1.00 Piece' -> 'Avocado'; 'Blueberries' matches
+    'Blueberry'); the longest when several; '' when the name names none."""
+    from core import master_add
+    words = _fruit_words(name)
+    for w, parent in master_add.PARENT_HINTS.items():
+        if set(w.split()) <= words and parent in parents:
+            return parent
+    hits = [p for p in parents if p and _fruit_words(p) and _fruit_words(p) <= words]
+    return max(hits, key=len) if hits else ""
+
+
 def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[dict, list[dict], dict]:
-    """4 Dec (user): the lines read from the PO, every customer. A name we know (saved link / same name) is
-    matched; any other name is NOT guessed: 'Our SKU' starts on the PO's own name in our style ('Unripe Avocado
-    1.00 Piece' -> '1Pc - Unripe Avocado') and the user chooses: keep the new name (as a new item, or as the new
-    name of an indent item, 'Indent item') or pick one of our SKUs. Every choice is saved to PO_Item_Map so the
-    next PO matches by itself. Returns (PO qty per SKU, links to save, plan {'new': [...], 'rename': {...}})."""
+    """4 Dec (user): the lines read from the PO, every customer. 'Our SKU' offers only this customer's SKU names of
+    the line's own fruit (Parent SKU) plus the PO's own name in our style ('Bulk PP Avocado 1.00 Piece' ->
+    '1PC - Bulk PP Avocado'). A name we know (saved link / same name) starts on it, any other line starts on the
+    PO's own name. A PO name that is not in the sheet yet is ALWAYS added to All Cux City + New for this city +
+    customer under its fruit (spec copied from the SKU it is mapped to, else empty), and the choice is saved to
+    PO_Item_Map so the next PO matches by itself. Keeping the new name, 'Indent item' can rename an indent item
+    to it. Returns (PO qty per SKU, links to save, plan {'new': [...], 'rename': {...}})."""
     from core import master_add
     h = cur.header
     cands = _candidates(cur)
@@ -394,16 +414,34 @@ def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[
     lines = po_reader.match(read.lines, cands, _item_map(h.customer),
                             prefer=[x.customer_sku_name for x in cur.lines])
     own = {_norm(x.customer_sku_name): x for x in cur.lines}
-    news: dict[int, str] = {}
-    for i, x in enumerate(lines):
-        if x.how in ("map", "name") and x.sku:
-            continue
+    try:
+        m = load_masters()
+        cust_parents = list(m.parents(h.city, h.customer))
+        all_parents = sorted({str(p) for p in m.sku["Parent SKU"] if str(p).strip()})
+    except Exception:  # noqa: BLE001
+        m, cust_parents, all_parents = None, [], []
+
+    def parent_of_sku(name: str) -> str:
+        line = own.get(_norm(name))
+        if line is not None and line.parent_sku:
+            return line.parent_sku
+        return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
+
+    rows = []
+    for x in lines:
         nn = master_add.new_sku_name(x.name) or " ".join(str(x.name).split())
-        if _norm(nn) in known:                          # the PO name in our style is already ours
-            x.sku, x.how = known[_norm(nn)], "name"
-        else:
-            x.sku, x.how = nn, "new"
-            news[i] = nn
+        is_new = _norm(nn) not in known
+        if not (x.how in ("map", "name") and x.sku):
+            if is_new:
+                x.sku, x.how = nn, "new"
+            else:
+                x.sku, x.how = known[_norm(nn)], "name"
+        parent = ((parent_of_sku(x.sku) if x.how in ("map", "name") else "")
+                  or po_parent(x.name, cust_parents) or po_parent(x.name, all_parents))
+        same = [c for c in cands if parent and _norm(parent_of_sku(c)) == _norm(parent)]
+        opts = list(dict.fromkeys(([nn] if is_new else []) + (same if parent else cands)
+                                  + ([x.sku] if x.sku else [])))
+        rows.append({"x": x, "nn": nn, "is_new": is_new, "parent": parent, "opts": opts + [NOT_OURS]})
     ok = not read.checks
     msg = (f"**Read from the PDF:** {len(lines)} line(s) · qty **{fmt_num(read.total_qty)}**"
            + (f" · PO value ₹{read.total:,.2f}" if read.total else "")
@@ -412,46 +450,63 @@ def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[
     store = po_reader.store_hint(po_number, config.po_store_prefixes())
     if store and store.strip().casefold() != h.store.strip().casefold():
         st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
-    taken = {_norm(x.sku) for i, x in enumerate(lines) if i not in news}
-    free = [x.customer_sku_name for x in cur.lines if _norm(x.customer_sku_name) not in taken]
-    opts = list(dict.fromkeys(list(news.values()) + cands)) + [NOT_OURS]
-    base = pd.DataFrame([{"#": i + 1, "On the PO": x.name, "Code": x.code, "Qty": fmt_num(x.qty),
-                          "Our SKU": x.sku or None,
-                          "Match": HOW.get(x.how, "") + (" · ⚠ hard to read" if x.unsure else ""),
-                          **({"Indent item": NEW_ITEM if i in news else None} if news else {}),
-                          "Vs indent": _vs_indent(x, own)} for i, x in enumerate(lines)])
-    ed = st.data_editor(base, key=f"po_read_{indent_id}_{hash(read.po_number)}_{len(lines)}",
-                        hide_index=True, width="stretch",
-                        disabled=["#", "On the PO", "Code", "Qty", "Match", "Vs indent"],
-                        column_config={"#": st.column_config.NumberColumn("#", width=40, format="%d"),
-                                       "Our SKU": st.column_config.SelectboxColumn(options=opts, width="large"),
-                                       "Indent item": st.column_config.SelectboxColumn(
-                                           "Indent item", options=[NEW_ITEM] + free, width="medium",
-                                           help="🆕 lines: keep it as a new item, or choose the indent item this "
-                                                "PO name replaces (that item is renamed to the PO's name)")})
-    picks = [p if isinstance(p, str) and p.strip() else None for p in ed["Our SKU"]]
-    inds = list(ed["Indent item"]) if "Indent item" in ed.columns else [None] * len(lines)
-    if news:
-        st.caption("🆕 **New name**: kept exactly as on the PO and added to the SKU list for "
-                   f"{h.customer} · {h.city}. In **Indent item** choose the indent item it replaces (renamed to "
-                   "this name, spec copied), or leave it as a new item. To use one of our names instead, pick it "
-                   "in **Our SKU**. Every choice is remembered for the next PO.")
-    if any(p is None for p in picks):
-        st.caption("✗ lines: pick **Our SKU** (or “not in our list”).")
+    key0 = f"po_read_{indent_id}_{hash(read.po_number)}_{len(lines)}"
+    widths = [0.35, 2.6, 0.7, 3.2, 2.2, 1.3, 1.2]
+    with st.container(border=True):
+        for col, head in zip(st.columns(widths), ["#", "On the PO", "Qty", "Our SKU", "Indent item", "Match",
+                                                   "Vs indent"]):
+            col.caption(f"**{head}**")
+        picks, inds = [], []
+        taken = {_norm(r["x"].sku) for r in rows if r["x"].how in ("map", "name")}
+        for i, r in enumerate(rows):
+            x = r["x"]
+            c = st.columns(widths, vertical_alignment="center")
+            c[0].write(str(i + 1))
+            c[1].write(x.name + (f"  \n:gray[{x.code}]" if x.code else ""))
+            c[2].write(fmt_num(x.qty))
+            pick = c[3].selectbox("Our SKU", r["opts"], index=r["opts"].index(x.sku) if x.sku in r["opts"] else 0,
+                                  key=f"{key0}_sku_{i}", label_visibility="collapsed",
+                                  format_func=lambda o, nn=r["nn"], new=r["is_new"]: f"🆕 {o}" if new and o == nn else o)
+            ind = None
+            if pick == r["nn"] and r["is_new"]:
+                free = [y.customer_sku_name for y in cur.lines if _norm(y.customer_sku_name) not in taken
+                        and (not r["parent"] or _norm(y.parent_sku) == _norm(r["parent"]))]
+                ind = c[4].selectbox("Indent item", [NEW_ITEM] + free, key=f"{key0}_ind_{i}",
+                                     label_visibility="collapsed",
+                                     help="Keep it as a new item, or choose the indent item this PO name replaces "
+                                          "(that item is renamed to the PO's name, its spec is copied)")
+            else:
+                c[4].caption("—")
+            how = x.how if pick == x.sku else ("new" if pick == r["nn"] and r["is_new"] else "map")
+            c[5].caption(("✓ your pick" if how == "map" and pick != x.sku else HOW.get(how, ""))
+                         + (" · ⚠ hard to read" if x.unsure else ""))
+            y = copy.copy(x)
+            y.sku = pick if pick != NOT_OURS else ""
+            c[6].caption(_vs_indent(y, own))
+            picks.append(pick)
+            inds.append(ind)
+    if any(r["is_new"] for r in rows):
+        st.caption(f"🆕 = the PO's own name: it is added to the SKU list of {h.customer} · {h.city} under its fruit "
+                   "(spec copied from the SKU you map it to, else empty). Keep it, or pick one of our names of the "
+                   "same fruit. Every choice is remembered for the next PO.")
+    if any(not r["parent"] for r in rows if r["is_new"]):
+        st.caption("🔴 The fruit of a 🆕 line was not found in its name: it can't be added to the SKU list; "
+                   "pick one of our SKUs for it.")
     this_po: dict[str, float] = {}
     learned, plan = [], {"new": [], "rename": {}}
     stamp = config.now_iso()
-    for x, pick, ind in zip(lines, picks, inds):
+    for r, pick, ind in zip(rows, picks, inds):
+        x = r["x"]
         key = pick if pick and pick != NOT_OURS else x.name
         this_po[key] = this_po.get(key, 0.0) + x.qty
+        target = ind if isinstance(ind, str) and ind != NEW_ITEM else ""
+        if r["is_new"] and r["parent"] and r["nn"] not in [n["name"] for n in plan["new"]]:
+            spec_from = target or (pick if pick and pick != NOT_OURS and pick != r["nn"] else "")
+            plan["new"].append({"name": r["nn"], "parent": r["parent"], "from": spec_from})
+        if target and target not in plan["rename"]:
+            plan["rename"][target] = r["nn"]
         if not pick or pick == NOT_OURS:
             continue
-        is_new = _norm(pick) not in known
-        target = ind if is_new and isinstance(ind, str) and ind in free else ""
-        if is_new and pick not in [n["name"] for n in plan["new"]]:
-            plan["new"].append({"name": pick, "from": target})
-        if target and target not in plan["rename"]:
-            plan["rename"][target] = pick
         if _norm(pick) != _norm(x.name) and not (x.how == "map" and pick == x.sku):
             learned.append({"Customer": h.customer, "PO Item Code": x.code, "PO Item Name": x.name,
                             "Customer SKU Name": pick, "Updated_At": stamp})
@@ -498,12 +553,15 @@ def _apply_plan(backend, cur, plan: dict, user: User):
     plain, specd = [], []
     for n in plan.get("new", []):
         src = lines_by.get(n["from"])
-        parent = (src.parent_sku if src else "") or (master_add.guess_parent(n["name"], parents) if parents else "")
+        parent = (n.get("parent") or (src.parent_sku if src else "")
+                  or (master_add.guess_parent(n["name"], parents) if parents else ""))
         if not parent or (m is not None and m.parent_of(h.city, h.customer, n["name"])):
             continue
-        item = {"Parent SKU": parent, "Customer SKU Name": n["name"], "Variety": src.variety if src else "",
+        variety = src.variety if src else (m.default_variety(h.city, h.customer, n["from"])
+                                           if m is not None and n["from"] and hasattr(m, "default_variety") else "")
+        item = {"Parent SKU": parent, "Customer SKU Name": n["name"], "Variety": variety or "",
                 "Lot": master_add.lot_of(n["name"])}
-        spec = _spec_of(backend, h.city, h.customer, src.customer_sku_name) if src else {}
+        spec = _spec_of(backend, h.city, h.customer, n["from"]) if n["from"] else {}
         (specd if spec else plain).append({**item, "Spec": spec} if spec else item)
     try:
         if plain:
