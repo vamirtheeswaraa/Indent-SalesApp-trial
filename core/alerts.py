@@ -137,6 +137,13 @@ def publish(email: str, title: str, lines: list[str], tags=None, priority: int =
         return False, f"{type(e).__name__}: {e}"[:300]
 
 
+def spec_to() -> list[str]:
+    """4 Dec (user): 'Spec not mapped' alerts go only to these logins (secret `spec_alert_to`)."""
+    from core import config
+    v = config.get("spec_alert_to", ["vamirtheeswaraa@ninjacart.com"])
+    return [str(x).strip() for x in ([v] if isinstance(v, str) else list(v or [])) if str(x).strip()]
+
+
 def send(to: list[str], msgs: list[dict], ref: str = "") -> list[tuple[str, str, bool, str]]:
     from core import config
     if config.trial_copy():          # the trial app sends no alerts
@@ -144,7 +151,7 @@ def send(to: list[str], msgs: list[dict], ref: str = "") -> list[tuple[str, str,
     from core import recipients as rec
     results = []
     for msg in msgs:
-        for email in to:
+        for email in (spec_to() if msg["kind"] == "spec" else to):
             ok, why = publish(email, msg["title"], msg["lines"], kind=msg["kind"])
             results.append((email, msg["title"], ok, why))
             try:
@@ -176,7 +183,7 @@ def after_po(cur, this_po: dict, multi: bool) -> None:
         to, msgs = _prepare(cur, {"qty": this_po}, multi, end=False)
     except Exception:  # noqa: BLE001
         return
-    if to and msgs:
+    if msgs and (to or any(x["kind"] == "spec" for x in msgs)):
         _in_background(send, to, msgs, cur.indent_id)
 
 
