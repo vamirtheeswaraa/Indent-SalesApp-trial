@@ -139,8 +139,9 @@ def _po_dialog(indent_id: str, user: User) -> None:
     so_far = {k.strip().casefold(): v for k, v in so_far.items()}
 
     learned: list[dict] = []
+    plan: dict = {}
     if read and read.lines:
-        this_po, learned = _read_table(cur, read, po_number, indent_id, user)
+        this_po, learned, plan = _read_table(cur, read, po_number, indent_id, user)
     else:
         if read is not None:
             st.warning(" ".join(read.checks) or "No item lines found in this file: type the quantities.")
@@ -167,10 +168,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
     if no_po:
         label = "Freeze with differences" if diffs else "Freeze"
         file_name = "No PO file (frozen in the app)"
-    unconfirmed = st.session_state.get(f"po_unconfirmed_{indent_id}", 0) if read and read.lines else 0
     need = [w for w, ok in (("choose the PO file", file_bytes or no_po), ("type the PO qty of at least one item",
-                                                                this_po),
-                            ("Confirm or Cancel the 🟡 same-fruit line(s)", not unconfirmed)) if not ok]
+                                                                this_po)) if not ok]
     if need:
         st.caption("To upload: " + " and ".join(need) + ".")
     if b[0].button(label, icon=":material/upload_file:", type="primary", width="stretch",
@@ -187,6 +186,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
         try:
             with st.spinner("Saving the PO…"):
                 _learn(learned)
+                cur, note_plan = _apply_plan(backend, cur, plan, user)
+                note += note_plan
                 this_po, note_new = _name_new_items(backend, cur, this_po, user)
                 note += note_new
                 v, frozen_now = indents.freeze(indent_id, cur.version, file_name, user.email, po_file_link=link,
@@ -334,7 +335,7 @@ def _learn(rows: list[dict]) -> None:
 
 
 HOW = {"map": "✓ saved match", "name": "✓ same name", "close": "✓ close name", "guess": "? best guess",
-       "fruit": "🟡 same fruit · confirm", "": "✗ pick SKU"}
+       "fruit": "🟡 same fruit · confirm", "new": "🆕 new name", "": "✗ pick SKU"}
 
 
 def fruit_match_on(customer: str, city: str) -> bool:
@@ -377,25 +378,32 @@ def same_fruit(po_name: str, indent_lines: list, taken: set[str], po_qty: float 
     return max(free, key=score).customer_sku_name
 
 
-def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[dict, list[dict]]:
-    """The lines read from the PDF, matched to our SKUs; the user can change
-    'Our SKU'. A new name link (PO name = our SKU) is remembered in PO_Item_Map
-    only when an owner ticks Approve (19 Nov). Returns (PO qty per SKU, links to save)."""
+NEW_ITEM = "— new item (not on indent)"
+
+
+def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[dict, list[dict], dict]:
+    """4 Dec (user): the lines read from the PO, every customer. A name we know (saved link / same name) is
+    matched; any other name is NOT guessed: 'Our SKU' starts on the PO's own name in our style ('Unripe Avocado
+    1.00 Piece' -> '1Pc - Unripe Avocado') and the user chooses: keep the new name (as a new item, or as the new
+    name of an indent item, 'Indent item') or pick one of our SKUs. Every choice is saved to PO_Item_Map so the
+    next PO matches by itself. Returns (PO qty per SKU, links to save, plan {'new': [...], 'rename': {...}})."""
+    from core import master_add
     h = cur.header
     cands = _candidates(cur)
+    known = {_norm(c): c for c in cands}
     lines = po_reader.match(read.lines, cands, _item_map(h.customer),
                             prefer=[x.customer_sku_name for x in cur.lines])
-    by_fruit = fruit_match_on(h.customer, h.city)
     own = {_norm(x.customer_sku_name): x for x in cur.lines}
-    if by_fruit:
-        taken = {_norm(x.sku) for x in lines if x.how in ("map", "name") and _norm(x.sku) in own}
-        for x in lines:
-            if x.how in ("map", "name") and _norm(x.sku) in own:
-                continue
-            pick = same_fruit(x.name, cur.lines, taken, x.qty)
-            if pick:
-                x.sku, x.how = pick, "fruit"
-                taken.add(_norm(pick))
+    news: dict[int, str] = {}
+    for i, x in enumerate(lines):
+        if x.how in ("map", "name") and x.sku:
+            continue
+        nn = master_add.new_sku_name(x.name) or " ".join(str(x.name).split())
+        if _norm(nn) in known:                          # the PO name in our style is already ours
+            x.sku, x.how = known[_norm(nn)], "name"
+        else:
+            x.sku, x.how = nn, "new"
+            news[i] = nn
     ok = not read.checks
     msg = (f"**Read from the PDF:** {len(lines)} line(s) · qty **{fmt_num(read.total_qty)}**"
            + (f" · PO value ₹{read.total:,.2f}" if read.total else "")
@@ -404,50 +412,130 @@ def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[
     store = po_reader.store_hint(po_number, config.po_store_prefixes())
     if store and store.strip().casefold() != h.store.strip().casefold():
         st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
-    owner = bool(getattr(user, "is_owner", False))
+    taken = {_norm(x.sku) for i, x in enumerate(lines) if i not in news}
+    free = [x.customer_sku_name for x in cur.lines if _norm(x.customer_sku_name) not in taken]
+    opts = list(dict.fromkeys(list(news.values()) + cands)) + [NOT_OURS]
     base = pd.DataFrame([{"#": i + 1, "On the PO": x.name, "Code": x.code, "Qty": fmt_num(x.qty),
-                          "Our SKU": x.sku or None, "Match": HOW.get(x.how, "") + (" · ⚠ hard to read" if x.unsure else ""),
-                          "Vs indent": _vs_indent(x, own),
-                          **({"Check": None} if any(y.how == "fruit" for y in lines) else {}),
-                          **({"Approve": False} if owner else {})} for i, x in enumerate(lines)])
+                          "Our SKU": x.sku or None,
+                          "Match": HOW.get(x.how, "") + (" · ⚠ hard to read" if x.unsure else ""),
+                          **({"Indent item": NEW_ITEM if i in news else None} if news else {}),
+                          "Vs indent": _vs_indent(x, own)} for i, x in enumerate(lines)])
     ed = st.data_editor(base, key=f"po_read_{indent_id}_{hash(read.po_number)}_{len(lines)}",
                         hide_index=True, width="stretch",
                         disabled=["#", "On the PO", "Code", "Qty", "Match", "Vs indent"],
-                        column_config={"#": st.column_config.NumberColumn("#", width=40, format="%d"),"Our SKU": st.column_config.SelectboxColumn(
-                            options=cands + [NOT_OURS], width="large"),
-                            "Check": st.column_config.SelectboxColumn(
-                                "Check", options=["Confirm", "Cancel"],
-                                help="🟡 lines: Confirm = it is this item (remembered for next time); "
-                                     "Cancel = not this item (kept as 'not on indent')"),
-                            "Approve": st.column_config.CheckboxColumn(
-                                "Approve", help="Same item: remember this PO name for next time")})
+                        column_config={"#": st.column_config.NumberColumn("#", width=40, format="%d"),
+                                       "Our SKU": st.column_config.SelectboxColumn(options=opts, width="large"),
+                                       "Indent item": st.column_config.SelectboxColumn(
+                                           "Indent item", options=[NEW_ITEM] + free, width="medium",
+                                           help="🆕 lines: keep it as a new item, or choose the indent item this "
+                                                "PO name replaces (that item is renamed to the PO's name)")})
     picks = [p if isinstance(p, str) and p.strip() else None for p in ed["Our SKU"]]
-    approved = list(ed["Approve"]) if owner else [False] * len(lines)
-    checks = list(ed["Check"]) if "Check" in ed.columns else [None] * len(lines)
-    for i, (x, p, c) in enumerate(zip(lines, picks, checks)):
-        if x.how == "fruit" and p == x.sku and c == "Cancel":
-            picks[i] = NOT_OURS            # not this item: the PO line stays 'not on indent'
-    waiting = [x.name for x, p, c in zip(lines, picks, checks) if x.how == "fruit" and p == x.sku and c != "Confirm"]
-    st.session_state[f"po_unconfirmed_{indent_id}"] = len(waiting)
-    if waiting:
-        st.warning("🟡 **Check:** " + "; ".join(f"“{n}” is matched to the indent's same fruit" for n in waiting)
-                   + ". Is it exactly that item for this order? Choose **Confirm** or **Cancel** in Check (or pick another SKU).")
+    inds = list(ed["Indent item"]) if "Indent item" in ed.columns else [None] * len(lines)
+    if news:
+        st.caption("🆕 **New name**: kept exactly as on the PO and added to the SKU list for "
+                   f"{h.customer} · {h.city}. In **Indent item** choose the indent item it replaces (renamed to "
+                   "this name, spec copied), or leave it as a new item. To use one of our names instead, pick it "
+                   "in **Our SKU**. Every choice is remembered for the next PO.")
     if any(p is None for p in picks):
         st.caption("✗ lines: pick **Our SKU** (or “not in our list”).")
-    if any(x.how in ("close", "guess", "") for x in lines):
-        st.caption("? lines: check **Our SKU**. " + ("Tick **Approve** to link the PO name to our SKU for next time."
-                                                    if owner else "An Owner approves new name links."))
     this_po: dict[str, float] = {}
-    learned = []
+    learned, plan = [], {"new": [], "rename": {}}
     stamp = config.now_iso()
-    for x, pick, ok, chk in zip(lines, picks, approved, checks):
+    for x, pick, ind in zip(lines, picks, inds):
         key = pick if pick and pick != NOT_OURS else x.name
         this_po[key] = this_po.get(key, 0.0) + x.qty
-        ok = ok or (x.how == "fruit" and chk == "Confirm" and pick == x.sku)   # confirmed: same name next time
-        if ok and pick and pick != NOT_OURS and x.how != "map" and _norm(pick) != _norm(x.name):
+        if not pick or pick == NOT_OURS:
+            continue
+        is_new = _norm(pick) not in known
+        target = ind if is_new and isinstance(ind, str) and ind in free else ""
+        if is_new and pick not in [n["name"] for n in plan["new"]]:
+            plan["new"].append({"name": pick, "from": target})
+        if target and target not in plan["rename"]:
+            plan["rename"][target] = pick
+        if _norm(pick) != _norm(x.name) and not (x.how == "map" and pick == x.sku):
             learned.append({"Customer": h.customer, "PO Item Code": x.code, "PO Item Name": x.name,
                             "Customer SKU Name": pick, "Updated_At": stamp})
-    return this_po, learned
+    return this_po, learned, plan
+
+
+def _spec_of(backend, city: str, customer: str, name: str) -> dict:
+    """The New-tab spec (variety, repacking, size, origin) of one of our SKUs, to copy to its new name."""
+    from core import importer
+    from core.sheets import norm_header
+    try:
+        values = backend.read_values(importer.PROD_BASE) or []
+    except Exception:  # noqa: BLE001
+        return {}
+    if not values:
+        return {}
+    head = [norm_header(h) for h in values[0]]
+    want = {"variety": "variety", "specrepacking": "Spec-Repacking", "specsize": "Spec-Size",
+            "specorigin": "Spec-Origin"}
+
+    def col(row, k):
+        return str(row[head.index(k)]).strip() if k in head and head.index(k) < len(row) else ""
+    for row in values[1:]:
+        if (_norm(col(row, "customerskuname")) == _norm(name) and _norm(col(row, "customer")) == _norm(customer)
+                and _norm(col(row, "city")) in ("", _norm(city))):
+            return {v: col(row, k) for k, v in want.items() if col(row, k)}
+    return {}
+
+
+def _apply_plan(backend, cur, plan: dict, user: User):
+    """4 Dec: new PO names -> SKU list of this city + customer (spec copied from the item it replaces, else
+    empty) and indent items renamed to the PO's name (qty kept; a new version). Returns (fresh cur, note)."""
+    from core import master_add, masters
+    from core.models import IndentLine
+    if not plan or not (plan.get("new") or plan.get("rename")):
+        return cur, ""
+    h, note = cur.header, ""
+    lines_by = {x.customer_sku_name: x for x in cur.lines}
+    try:
+        m = masters.load_masters()
+        parents = sorted({str(p) for p in m.sku["Parent SKU"] if str(p).strip()})
+    except Exception:  # noqa: BLE001
+        m, parents = None, []
+    plain, specd = [], []
+    for n in plan.get("new", []):
+        src = lines_by.get(n["from"])
+        parent = (src.parent_sku if src else "") or (master_add.guess_parent(n["name"], parents) if parents else "")
+        if not parent or (m is not None and m.parent_of(h.city, h.customer, n["name"])):
+            continue
+        item = {"Parent SKU": parent, "Customer SKU Name": n["name"], "Variety": src.variety if src else "",
+                "Lot": master_add.lot_of(n["name"])}
+        spec = _spec_of(backend, h.city, h.customer, src.customer_sku_name) if src else {}
+        (specd if spec else plain).append({**item, "Spec": spec} if spec else item)
+    try:
+        if plain:
+            master_add.add_items(backend, h.city, h.customer, plain, user.email)
+        if specd:
+            master_add.add_items(backend, h.city, h.customer, specd, user.email, highlight=False)
+        if plain or specd:
+            masters.clear_cache()
+            note += f" {len(plain) + len(specd)} new name(s) added to the SKU list."
+    except Exception:  # noqa: BLE001 - never block the PO
+        pass
+    ren = {k: v for k, v in (plan.get("rename") or {}).items() if k in lines_by}
+    if ren:
+        new_lines = []
+        for x in cur.lines:
+            if x.customer_sku_name in ren:
+                nn = ren[x.customer_sku_name]
+                new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=x.customer_sku_name,
+                                            variety=x.variety, lot=x.lot, qty=0, price=x.price, remarks=x.remarks))
+                new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=nn, variety=x.variety,
+                                            lot=master_add.lot_of(nn) or x.lot, qty=x.qty, price=x.price,
+                                            remarks=x.remarks))
+            else:
+                new_lines.append(x)
+        try:
+            indents.submit_update(cur.indent_id, cur.version, h, new_lines, user.email, po_fix=True)
+            cur = indents.snapshot(indents.read_lines(fresh=True), cur.indent_id) or cur
+            _strip(cur)
+            note += " Renamed on the indent: " + "; ".join(f"{a} → {b}" for a, b in ren.items()) + "."
+        except Exception as e:  # noqa: BLE001 - the PO is still saved; the item shows as 'not on indent'
+            note += f" The indent item(s) could not be renamed ({e})."
+    return cur, note
 
 
 def _vs_indent(x, own: dict) -> str:
