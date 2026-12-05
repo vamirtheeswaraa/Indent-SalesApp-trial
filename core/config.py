@@ -367,7 +367,8 @@ def _ckey(v) -> str:
 def facilities(city: str) -> list[str]:
     """27 Nov (user): facilities of a city, picked on Create indent after the city. Secret
     `facilities` {word of the city: [names]}; the first one is the default (old indents)."""
-    v = get("facilities", {"Bangalore": ["PTP_Cheemchandra", "PTP_Spar", "PTP_Fusion_Huskur"]})
+    v = get("facilities", {"Bangalore": ["PTP_Cheemchandra", "PTP_Spar", "PTP_Fusion_Huskur"],
+                         "Mumbai": ["PTP_Nishigandha", "PTP_Satyaraj"]})   # Mumbai: user 5 Dec
     try:
         items = dict(v).items()
     except (TypeError, ValueError):
