@@ -196,7 +196,8 @@ def typed_store_customers(city: str) -> list[str]:
     """Customers offered on Create indent in a typed-store city (25 Nov, user: Mumbai =
     Zepto, Swiggy, Zomato). Empty = every customer of the city. Secret
     `typed_store_customers` {city: [customers]}."""
-    v = get("typed_store_customers", {"PTP Mumbai": ["Zepto", "Swiggy", "Zomato"]}) or {}
+    v = get("typed_store_customers", {"PTP Mumbai": ["Zepto", "Swiggy", "Zomato", "Flipkart", "Amazon",
+                                                     "Bigbasket", "Reliance"]}) or {}   # 5 Dec: + 4 (user)
     key = " ".join(str(city or "").split()).casefold()
     for c, names in dict(v).items():
         if " ".join(str(c).split()).casefold() == key:
@@ -384,7 +385,8 @@ def facilities(city: str) -> list[str]:
 def direct_facilities() -> set[str]:
     """Facilities with no store step: facility -> customer -> items (the facility is the delivery
     point). Secret `direct_facilities`, default Spar and Fusion Huskur."""
-    v = get("direct_facilities", ["PTP_Spar", "PTP_Fusion_Huskur"])
+    v = get("direct_facilities", ["PTP_Spar", "PTP_Fusion_Huskur",
+                                  "PTP_Nishigandha", "PTP_Satyaraj"])   # 5 Dec: Mumbai, no store step yet (user)
     v = [v] if isinstance(v, str) else list(v or [])
     return {_ckey(x) for x in v if str(x).strip()}
 
