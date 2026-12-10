@@ -75,7 +75,7 @@ _SEED = [("PTP Bangalore", "PTP Cheemachandra", "Avocado Chamber 1"),
          ("PTP Mumbai", "PTP Unit 5", "Avocado Chamber 1"),
          ("PTP Mumbai", "PTP Hiravati", "Avocado Chamber 1")]
 SEED_CHAMBERS = [{"City": c, "Facility": f, "Chamber": ch, "Active": "Y"} for c, f, ch in _SEED]
-ROLES = ["Ops", "Reviewer"]
+ROLES = ["Ops", "Reviewer", "Owner"]   # Owner (11 Dec): every Avo function incl. Chambers + Avo Access
 DEPARTMENTS = ["PTP", "PHD"]   # 10 Dec (user): PTP / PHD
 AVO_ROLE = "avo"             # a person who signs in to Avo Monitoring only
 RESPONSES = ["Followed", "Not followed"]
@@ -539,11 +539,22 @@ def user_from_token(token: str):
 
 
 def role_of(user) -> str:
-    """'Creator' (everything), 'Reviewer' (daily input + all logs) or 'Ops' (log, Sunday, reply)."""
+    """'Creator' / 'Owner' (everything), 'Reviewer' (daily input + all logs) or 'Ops' (log, Sunday, reply)."""
     if is_creator(user):
         return "Creator"
     r = access_row(getattr(user, "email", "")) or {}
-    return "Reviewer" if _k(r.get("Avo Role")) == "reviewer" else "Ops"
+    k = _k(r.get("Avo Role"))
+    return "Owner" if k == "owner" else "Reviewer" if k == "reviewer" else "Ops"
+
+
+def is_admin(user) -> bool:
+    """Creator of the app or an Avo Owner: every Avo function (Chambers, Avo Access)."""
+    if is_creator(user):
+        return True
+    try:
+        return role_of(user) == "Owner"
+    except AvoError:
+        return False
 
 
 def norm_dept(v) -> str:
@@ -559,7 +570,7 @@ def department_of(user) -> str:
 
 def user_facilities(user, city: str, all_facilities: list[str]) -> list[str]:
     """Ops are tied to their warehouses (Avo_Access Facilities; empty = every facility of the city)."""
-    if role_of(user) in ("Creator", "Reviewer"):
+    if role_of(user) in ("Creator", "Owner", "Reviewer"):
         return all_facilities
     r = access_row(getattr(user, "email", "")) or {}
     mine = {_k(f) for f in str(r.get("Facilities", "") or "").split(",") if f.strip()}
@@ -569,7 +580,7 @@ def user_facilities(user, city: str, all_facilities: list[str]) -> list[str]:
 
 
 def user_cities(user, all_cities: list[str]) -> list[str]:
-    if role_of(user) in ("Creator", "Reviewer"):
+    if role_of(user) in ("Creator", "Owner", "Reviewer"):
         return all_cities
     r = access_row(getattr(user, "email", "")) or {}
     mine = [c.strip() for c in str(r.get("Cities", "") or "").split(",") if c.strip()]

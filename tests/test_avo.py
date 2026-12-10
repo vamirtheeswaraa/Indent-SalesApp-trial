@@ -158,3 +158,17 @@ def test_preview_when_sheet_not_shared(monkeypatch):
     with pytest.raises(avo.AvoError, match="not shared"):
         avo.save_input(date(2026, 12, 10), "PTP Bangalore", "x", "c@x.com")
     avo._CHECK.clear()
+
+
+def test_avo_owner_has_everything(local, monkeypatch):
+    from core import config
+    monkeypatch.setattr(config, "pin_pepper", lambda: "pep")
+    avo.save_person(email="x@x.com", name="X", role="Owner", department="PTP", cities=[], status="active",
+                    pin="1357", by="c@x.com", facilities=["PTP Spar"])
+    u, _ = avo.authenticate("x@x.com", "1357")
+    assert avo.role_of(u) == "Owner" and avo.is_admin(u)
+    assert avo.user_cities(u, ["PTP Bangalore", "PTP Mumbai"]) == ["PTP Bangalore", "PTP Mumbai"]
+    assert avo.user_facilities(u, "PTP Bangalore", ["A", "B"]) == ["A", "B"]
+    avo.save_person(email="y@x.com", name="Y", role="Ops", department="PTP", cities=[], status="active",
+                    pin="1357", by="c@x.com")
+    assert not avo.is_admin(avo.authenticate("y@x.com", "1357")[0])

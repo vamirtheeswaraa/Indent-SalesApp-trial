@@ -300,7 +300,7 @@ def _photos(day: date, sub) -> None:
 
 def _input_box(user: User, role: str, dept: str, day: date, city: str, inp, resp) -> None:
     with st.container(border=True):
-        if role in ("Creator", "Reviewer"):
+        if role in ("Creator", "Owner", "Reviewer"):
             txt = st.text_area("Xavier's input (one a day)", value=inp["Input"] if inp else "",
                                key=f"ava_in_{day}_{city}", height=80)
             if st.button("Save input", key=f"ava_ins_{day}_{city}", type="primary"):
@@ -471,7 +471,7 @@ def render(user: User) -> None:
     problem = avo.connection_problem()
     if problem:
         _setup_box(problem)
-    names = ["Log", "Logs", "Sunday"] + (["Chambers"] if role == "Creator" else [])
+    names = ["Log", "Logs", "Sunday"] + (["Chambers"] if role in ("Creator", "Owner") else [])
     # only the chosen part runs (tabs would run all of them and read every Avo tab on each click)
     part = st.segmented_control("Avo menu", names, default=names[0], key="av_part",
                                 label_visibility="collapsed", width="stretch") or names[0]
@@ -483,7 +483,7 @@ def render(user: User) -> None:
                 _logs(user, role, dept)
             elif part == "Sunday":
                 _sunday(user, dept)
-            elif part == "Chambers" and role == "Creator":
+            elif part == "Chambers" and role in ("Creator", "Owner"):
                 _setup(user)
         except avo.AvoError as e:
             _err(e)
@@ -496,8 +496,8 @@ def render_access(user: User) -> None:
     (own e-mail + PIN), grouped by department PTP / PHD."""
     common.show_flash()
     common.page_head("Avo Access", "Who can use Avo Monitoring · separate from the app's Access page")
-    if not avo.is_creator(user):
-        st.error("Only Creators manage Avo access.")
+    if not avo.is_admin(user):
+        st.error("Only Creators and Avo Owners manage Avo access.")
         return
     common.html(CSS)
     problem = avo.connection_problem()
@@ -533,8 +533,11 @@ def render_access(user: User) -> None:
             name = a.text_input("Name", value=old.get("Name", ""))
             dept = b.selectbox("Department", avo.DEPARTMENTS,
                                index=avo.DEPARTMENTS.index(avo.norm_dept(old.get("Department"))))
-            role = c.selectbox("Role", avo.ROLES, index=1 if avo._k(old.get("Avo Role")) == "reviewer" else 0,
-                               help="Ops: log readings, Sunday change, reply. Reviewer: daily input, sees all.")
+            roles = avo.ROLES if avo.is_creator(user) or avo._k(old.get("Avo Role")) == "owner" else avo.ROLES[:2]
+            old_r = {"reviewer": "Reviewer", "owner": "Owner"}.get(avo._k(old.get("Avo Role")), "Ops")
+            role = c.selectbox("Role", roles, index=roles.index(old_r) if old_r in roles else 0,
+                               help="Ops: log readings, Sunday change, reply. Reviewer: daily input, sees all. "
+                                    "Owner: everything, incl. Chambers and Avo Access.")
             d, e2, f = st.columns(3)
             pick = d.multiselect("Cities (empty = all)", cities, default=old_c)
             status = e2.selectbox("Status", ["active", "revoked"],

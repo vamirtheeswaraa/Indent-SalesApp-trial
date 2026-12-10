@@ -125,11 +125,17 @@ if user is None:
 if _avo.is_avo_only(user):
     _avo_pg = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑", url_path="avo-monitoring",
                       default=True)
-    _other = [st.Page(lambda: st.switch_page(_avo_pg), title=f"go {x}", url_path=x)
-              for x in ("signin", "login", "start") + GATE_PATHS if x != "avo-monitoring"]
-    common.hide_nav_links([x for x in ("signin", "login", "start") + GATE_PATHS if x != "avo-monitoring"])
+    _avo_pages = [_avo_pg]
+    _own = {"avo-monitoring"}
+    if _avo.is_admin(user):   # 11 Dec: an Avo Owner also manages Avo Access
+        _avo_pages.append(st.Page(lambda: avo_page.render_access(user), title="Avo Access", icon="🔐",
+                                  url_path="avo-access"))
+        _own.add("avo-access")
+    _gone = [x for x in ("signin", "login", "start") + GATE_PATHS if x not in _own]
+    _other = [st.Page(lambda: st.switch_page(_avo_pg), title=f"go {x}", url_path=x) for x in _gone]
+    common.hide_nav_links(_gone)
     st.session_state.pop("_go_avo", None)
-    _nav = st.navigation({"Avo Monitoring": [_avo_pg] + _other}, expanded=True)
+    _nav = st.navigation({"Avo Monitoring": _avo_pages + _other}, expanded=True)
     avo_page.sidebar(user)
     _nav.run()
     st.stop()
@@ -180,7 +186,7 @@ except Exception:  # noqa: BLE001  (Avo sheet not reachable: the rest of the app
 if _sees_avo:
     pages["avo"] = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑",
                            url_path="avo-monitoring")
-    if _avo.is_creator(user):
+    if _avo.is_admin(user):
         pages["avo_access"] = st.Page(lambda: avo_page.render_access(user), title="Avo Access", icon="🔐",
                                       url_path="avo-access")
 common.PAGES.clear()
