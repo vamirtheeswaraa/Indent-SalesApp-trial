@@ -253,10 +253,44 @@ def store():
 
 _CACHE: dict[str, tuple[float, pd.DataFrame]] = {}
 CACHE_SECONDS = 45
+_CHECK: dict[str, tuple[float, str]] = {}
+
+
+def service_email() -> str:
+    """The app's Google service account (the address to share the Avo sheet with)."""
+    from core.sheets import get_backend
+    return str(getattr(get_backend(), "service_email", "") or "")
+
+
+def connection_problem(fresh: bool = False) -> str:
+    """'' when the Avo sheet opens; else why not. Checked at most once a minute for everyone."""
+    import time
+    s = store()
+    if not isinstance(s, _GoogleStore):
+        return ""
+    hit = _CHECK.get(s.sid)
+    if hit and not fresh and time.time() - hit[0] < 60:
+        return hit[1]
+    try:
+        _ = s.ss
+        msg = ""
+    except AvoError as e:
+        msg = str(e)
+    _CHECK[s.sid] = (time.time(), msg)
+    return msg
+
+
+def _preview(tab: str) -> pd.DataFrame:
+    """Sheet not shared yet: the pages still show, with the placeholder chambers and no data."""
+    if tab == "Avo_Chambers":
+        return pd.DataFrame(SEED_CHAMBERS, columns=HEADERS[tab])
+    return pd.DataFrame(columns=HEADERS[tab])
 
 
 def read(tab: str, fresh: bool = False) -> pd.DataFrame:
     import time
+    if connection_problem():
+        return _preview(tab)
     hit = _CACHE.get(tab)
     if hit and not fresh and time.time() - hit[0] < CACHE_SECONDS:
         return hit[1].copy()
@@ -271,6 +305,8 @@ def read(tab: str, fresh: bool = False) -> pd.DataFrame:
 
 
 def _write(fn, tab: str, rows: list[dict]) -> None:
+    if connection_problem(fresh=True):
+        raise AvoError("Not saved: the Avo Monitoring sheet is not shared with the app yet (see the box at the top).")
     try:
         fn(tab, rows)
     except AvoError:
@@ -333,7 +369,7 @@ def last_sunday(at: datetime | None = None) -> date:
 
 def chambers(active_only: bool = True) -> pd.DataFrame:
     df = read("Avo_Chambers")
-    if df.empty:
+    if df.empty and not connection_problem():
         replace("Avo_Chambers", SEED_CHAMBERS)
         df = read("Avo_Chambers", fresh=True)
     df = df[df["Chamber"].astype(str).str.strip() != ""]
@@ -478,6 +514,8 @@ def is_old(taken_at: str, uploaded_at: str, minutes: int = OLD_PHOTO_MIN) -> boo
 
 def photos(ids: list[str]) -> dict[str, dict]:
     ids = [i for i in ids if str(i).strip()]
+    if connection_problem():
+        return {}
     try:
         return store().photos(ids)
     except Exception as e:  # noqa: BLE001

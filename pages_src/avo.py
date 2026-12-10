@@ -327,6 +327,24 @@ def _setup(user: User) -> None:
 
 # ------------------------------------------------------------------ page
 
+def _setup_box(problem: str) -> None:
+    email = avo.service_email()
+    with st.container(border=True):
+        st.markdown("**Preview mode: the Avo Monitoring sheet is not shared with the app yet.** "
+                    "Every part below shows, but nothing can be saved until this is done.")
+        st.markdown("1. Open the sheet **Avo Monitoring Master** → **Share**.\n"
+                    "2. Add this e-mail as **Editor** (untick \"Notify people\"):")
+        if email:
+            st.code(email, language=None)
+        else:
+            st.caption("The service account e-mail is the `client_email` in the app's secrets.")
+        st.markdown("3. Press **Check again**.")
+        st.caption(f"Reason: {problem}")
+        if st.button("Check again", key="av_recheck", icon=":material/refresh:"):
+            avo.connection_problem(fresh=True)
+            st.rerun()
+
+
 def render(user: User) -> None:
     common.show_flash()
     common.page_head("Avo Monitoring", "Avocado chamber readings · Xavier's daily input · ops response")
@@ -334,6 +352,9 @@ def render(user: User) -> None:
         st.error("You do not have Avo Monitoring access.")
         return
     common.html(CSS)
+    problem = avo.connection_problem()
+    if problem:
+        _setup_box(problem)
     role, dept = avo.role_of(user), avo.department_of(user)
     names = ["Log inputs", "All logs", "Sunday change"] + (["Setup"] if role == "Creator" else [])
     st.caption(f"Signed in as {user.email} · {role} · department {dept}")

@@ -121,3 +121,19 @@ def test_old_photo():
     assert avo.is_old("2026-12-10 11:58:00", "2026-12-10 16:33:00")
     assert not avo.is_old("2026-12-10 16:20:00", "2026-12-10 16:33:00")
     assert not avo.is_old("", "2026-12-10 16:33:00")
+
+
+def test_preview_when_sheet_not_shared(monkeypatch):
+    class NoAccess:
+        def open_by_key(self, sid):
+            raise PermissionError("403")
+    g = avo._GoogleStore(NoAccess(), "x")
+    monkeypatch.setattr(avo, "store", lambda: g)
+    avo._CACHE.clear()
+    avo._CHECK.clear()
+    assert "Share it" in avo.connection_problem()
+    assert avo.cities() == ["PTP Hyderabad"]                 # pages still show the placeholders
+    assert avo.readings(date(2026, 12, 10), "PTP Hyderabad").empty
+    with pytest.raises(avo.AvoError, match="not shared"):
+        avo.save_input(date(2026, 12, 10), "PTP Hyderabad", "x", "c@x.com")
+    avo._CHECK.clear()
