@@ -183,15 +183,31 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
         "Cux expected quality / variety / spec ✎": [""] * len(f.names),
     })
     ek = f"zm_ed_{st.session_state.get('zm_rev', 0)}"
-    out = st.data_editor(
-        base, hide_index=True, width="stretch", num_rows="fixed", key=ek,
-        height=35 * (len(base) + 1) + 3,   # every line visible, no scrolling inside the table
-        disabled=["#", "In the file"] + used,
-        column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(options=ours, required=True),
-                       "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
-                       "Cux expected quality / variety / spec ✎": st.column_config.TextColumn(max_chars=200,
-                                                                                               required=True)})
-    st.caption("Type the remark once per item: it goes to every store's indent. Pick our SKU where it is blank.")
+    # 10 Dec (Akash): a form, so typing a remark does not rerun the page (keystrokes were lost
+    # while it reran). Everything is checked when Submit is pressed.
+    with st.form(f"zm_form_{st.session_state.get('zm_rev', 0)}", border=False):
+        out = st.data_editor(
+            base, hide_index=True, width="stretch", num_rows="fixed", key=ek,
+            height=35 * (len(base) + 1) + 3,   # every line visible, no scrolling inside the table
+            disabled=["#", "In the file"] + used,
+            column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(options=ours, required=True),
+                           "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
+                           "Cux expected quality / variety / spec ✎": st.column_config.TextColumn(
+                               max_chars=200, required=True)})
+        st.caption("Type the remark once per item: it goes to every store's indent. Pick our SKU where it is "
+                   "blank. Nothing is checked or saved until you press Submit.")
+        n_st = len([c for c in used if where[c]])
+        b = st.columns([1.4, 1, 3])
+        go = b[0].form_submit_button(f"Submit {n_st} indent{'s' if n_st != 1 else ''}", type="primary",
+                                     icon=":material/send:", width="stretch",
+                                     disabled=bool(missing_store or not n_st))
+        clear = b[1].form_submit_button("Clear file", width="stretch")
+    if clear:
+        st.session_state.pop(KEY, None)
+        st.session_state["zm_rev"] = st.session_state.get("zm_rev", 0) + 1
+        st.rerun()
+    if not go:
+        return
     errs, per_store = [], {where[c]: [] for c in used if where[c]}
     for i in range(len(out)):
         sku = str(out["Our SKU name ✎"].iloc[i] or "").strip()
@@ -223,17 +239,13 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
         per_store[store] = list(merged.values())
     if not hdr.expected_time:
         errs.append("choose the expected delivery time above")
+    if not errs:                                 # check every store first: all or nothing
+        for store, lines in per_store.items():
+            h = IndentHeader(**{**hdr.to_dict(), "store": store})
+            errs += [f"{store}: {x}" for x in indents.validate(h, lines, m, check_date=True)]
     if errs:
-        st.error("To submit: " + " · ".join(errs[:8]) + (" …" if len(errs) > 8 else ""))
-    b = st.columns([1.4, 1, 3])
-    go = b[0].button(f"Submit {len(per_store)} indent{'s' if len(per_store) != 1 else ''}", type="primary",
-                     icon=":material/send:", width="stretch", disabled=bool(errs or missing_store or not per_store),
-                     key="zm_submit")
-    if b[1].button("Clear file", width="stretch", key="zm_clear"):
-        st.session_state.pop(KEY, None)
-        st.session_state["zm_rev"] = st.session_state.get("zm_rev", 0) + 1
-        st.rerun()
-    if not go:
+        st.error("Not submitted. Fix these and press Submit again: " + " · ".join(errs[:12])
+                 + (f" … (+{len(errs) - 12} more)" if len(errs) > 12 else ""))
         return
     made, failed = [], []
     with st.spinner("Saving the indents…"):
@@ -245,7 +257,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
                 continue
             try:
                 made.append(f"**{indents.submit_new(h, lines, user.email)}** {store} ({len(lines)} items)")
-            except SheetError as e:
+            except SheetError as e:   # duplicate, cutoff or sheet error: shown
                 failed.append(f"{store}: {e}")
     if made:
         common.flash("success", "Submitted: " + " · ".join(made))
