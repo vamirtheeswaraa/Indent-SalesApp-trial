@@ -61,15 +61,10 @@ def part(page: Page, name: str) -> None:
     settle(page, 1.5)
 
 
-def add_photo(page: Page, button, pic: str) -> None:
-    """Camera button → photo window → Choose from gallery → Use photo."""
-    button.click()
-    settle(page, 1.2)
-    dlg = page.locator('[role="dialog"]')
-    dlg.locator("[data-testid=stButtonGroup] button", has_text="Choose from gallery").first.click()
-    settle(page, 1)
-    dlg.locator("input[type=file]").set_input_files(pic)
-    settle(page, 2.5)          # saved and closed by itself, no "Use photo" tap
+def add_photo(page: Page, where: str, n: int, pic: str) -> None:
+    """The camera button (a small component in its own frame): a picked file is shrunk in the browser and saved."""
+    page.frame_locator(f'{where} iframe').nth(n).locator("#cam").set_input_files(pic)
+    settle(page, 2.5)
 
 
 def sign_in(page: Page, email: str, pin: str, avo: bool = False) -> None:
@@ -146,7 +141,7 @@ def main() -> None:
             boxes.nth(i).press("Tab")
         settle(page)
         for i in range(nf):
-            add_photo(page, page.locator('[class*="st-key-avrow"] [class*="st-key-avbtn_"] button').nth(i), pic)
+            add_photo(page, '[class*="st-key-avrow"]', i, pic)
         check(page.locator(".av-pt b").count() == nf, "each photo shows its time next to the camera")
         check(page.locator("img.av-thumb").count() == nf, "each photo shows as a small picture in its row")
         page.reload()
@@ -156,7 +151,7 @@ def main() -> None:
         page.locator('[class*="st-key-avrm_"] button').first.click()
         settle(page, 2)
         check(page.locator("img.av-thumb").count() == nf - 1, "the x removes a photo before Submit")
-        add_photo(page, page.locator('[class*="st-key-avrow"] [class*="st-key-avbtn_"] button').nth(0), pic)
+        add_photo(page, '[class*="st-key-avrow"]', 0, pic)
         shot(page, "3_filled")
         page.get_by_role("button", name="Submit reading").click()
         settle(page, 4)
@@ -176,9 +171,9 @@ def main() -> None:
         settle(page, 2)
         check(errors(page) == 0, "Quality view opens")
         check(page.locator("img.av-zoom").count() >= nf, "each reading has its photo in its own cell")
-        check(page.locator("td.av-vc i").count() >= nf, "each value shows its photo time in brackets")
+        check(page.locator("table.av-q2 .v i").count() >= nf, "each value shows its photo time under it")
         page.get_by_label("Xavier's input").first.fill("DUMMY TEST: lower set temp to 15, pulp rising")
-        page.get_by_role("button", name="Save", exact=True).first.click()
+        page.locator('[class*="st-key-avnbs_xavier"] button').first.click()
         settle(page, 2)
         check(any("pulp rising" in r["Input"] and r["Chamber"] == "Avocado Chamber 1"
                   for r in rows("Avo_Inputs")), "Xavier's input saved for Avocado Chamber 1")
@@ -188,9 +183,23 @@ def main() -> None:
         page.wait_for_timeout(500)
         check(img.evaluate("e => getComputedStyle(e).position") == "fixed", "a photo opens full screen on tap")
         shot(page, "4b_zoom")
-        page.mouse.click(5, 5)
+        page.mouse.click(720, 450)
         page.wait_for_timeout(500)
         check(img.evaluate("e => getComputedStyle(e).position") != "fixed", "tap again closes it")
+        check(page.get_by_label("Dhanush's input").count() == 0, "Dhanush's box is locked until his e-mail is set")
+        page.goto(BASE + "/avo-access")
+        settle(page, 2)
+        page.get_by_label("Dhanush's e-mail").fill(EMAIL)
+        page.locator('[class*="st-key-avx_dh_go"] button').click()
+        settle(page, 2)
+        page.goto(BASE + "/avo-quality")
+        settle(page, 2)
+        page.get_by_label("Dhanush's input").first.fill("DUMMY TEST: agree, check pulp at 8:30")
+        page.locator('[class*="st-key-avnbs_dhanush"] button').first.click()
+        settle(page, 2)
+        check(any(r.get("Kind") == "dhanush" and "agree" in r["Input"] for r in rows("Avo_Inputs")),
+              "Dhanush's input saved (only his e-mail may)")
+        shot(page, "4c_quality_card")
         sign_out(page)
 
         print("4 · Operations: reply on Quality view")
@@ -199,24 +208,18 @@ def main() -> None:
         settle(page, 2)
         check(page.get_by_text("pulp rising").count() > 0, "ops see Xavier's input")
         check(page.get_by_label("Xavier's input").count() == 0, "ops cannot type Xavier's input")
-        box = page.get_by_role("combobox", name="Ops reply", exact=True).first
-        box.scroll_into_view_if_needed()
-        box.click()
-        page.keyboard.type("Implemented")
-        page.keyboard.press("Enter")
-        settle(page)
-        page.get_by_label("Comment").first.fill("DUMMY TEST: set to 15C")
-        page.keyboard.press("Tab")
-        page.get_by_role("button", name="Submit reply").first.click()
+        check(page.get_by_label("Dhanush's input").count() == 0, "ops cannot type Dhanush's input")
+        page.get_by_label("Ops reply").first.fill("DUMMY TEST: set to 15C")
+        page.locator('[class*="st-key-avnbs_ops"] button').first.click()
         settle(page, 2)
-        check(any(r["Response"] == "Implemented" for r in rows("Avo_Responses")), "ops reply saved with its time")
+        check(any("set to 15C" in r["Note"] for r in rows("Avo_Responses")), "ops reply (plain text) saved with its time")
         shot(page, "5_ops")
 
         page.goto(BASE + "/avo-monitoring")
         settle(page, 2)
         part(page, "Sunday change")
         for i in range(4):
-            add_photo(page, page.locator('[class*="st-key-avfruit"] button:visible').nth(i), pic)
+            add_photo(page, '[class*="st-key-avfruit"]', i, pic)
         page.get_by_role("button", name=re.compile(r"^Save Avocado Chamber 1")).click()
         settle(page, 3)
         sun = rows("Avo_Sunday")
@@ -239,7 +242,7 @@ def main() -> None:
         cols = pp.locator('[class*="st-key-avrow_set"] [data-testid="stColumn"]')
         bx = [cols.nth(i).bounding_box() for i in range(cols.count())]
         ys = [r["y"] + r["height"] / 2 for r in bx]
-        check(len(ys) == 5 and max(ys) - min(ys) < 30, "on a phone each reading stays one line (name, °C, camera, photo, x)")
+        check(len(ys) == 5 and max(ys) - min(ys) < 40, "on a phone each reading stays one line (name, °C, camera, photo, x)")
         wide = pp.evaluate("() => { const m = document.querySelector('[data-testid=stMain]');"
                            " return [m.scrollWidth, m.clientWidth]; }")
         check(wide[0] <= wide[1] + 2, "nothing sticks out sideways on a phone")

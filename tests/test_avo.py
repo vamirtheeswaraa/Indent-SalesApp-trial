@@ -88,22 +88,39 @@ def test_save_reading_and_grid(local):
 def test_input_and_response(local):
     d, c, f = date(2026, 12, 10), "PTP Bangalore", "PTP Cheemachandra"
     with pytest.raises(avo.AvoError, match="no input"):
-        avo.save_response(d, c, f, "Avocado Chamber 1", "Implemented", "", "o@x.com", "PTP")
+        avo.save_response(d, c, f, "Avocado Chamber 1", "done", "o@x.com", "PTP")
     with pytest.raises(avo.AvoError):
         avo.save_input(d, c, f, "Avocado Chamber 1", "  ", "x@x.com")
     avo.save_input(d, c, f, "Avocado Chamber 1", "Keep as is", "x@x.com")
     avo.save_input(d, c, f, "Avocado Chamber 1", "lower set temp to 15,  pulp rising", "x@x.com")
     assert avo.chamber_input(d, c, f, "Avocado Chamber 1")["Input"] == "lower set temp to 15, pulp rising"
     assert avo.chamber_input(d, c, f, "Avocado Chamber 2") is None
+    avo.save_input(d, c, f, "Avocado Chamber 1", "agree", "dh@x.com", "dhanush")
+    assert avo.chamber_input(d, c, f, "Avocado Chamber 1", "dhanush")["Input"] == "agree"
+    assert avo.chamber_input(d, c, f, "Avocado Chamber 1")["Input"].startswith("lower")   # Xavier's not replaced
     with pytest.raises(avo.AvoError):
-        avo.save_response(d, c, f, "Avocado Chamber 1", "Not implemented", "", "o@x.com", "PTP")
-    avo.save_response(d, c, f, "Avocado Chamber 1", "Implemented", "set to 15C", "o@x.com", "PTP")
-    assert avo.chamber_response(d, c, f, "Avocado Chamber 1")["Response"] == "Implemented"
-    avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "x@x.com")
+        avo.save_response(d, c, f, "Avocado Chamber 1", " ", "o@x.com", "PTP")
+    avo.save_response(d, c, f, "Avocado Chamber 1", "gassing initiated", "o@x.com", "PTP")
+    assert avo.chamber_response(d, c, f, "Avocado Chamber 1")["Note"] == "gassing initiated"
+    avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "x@x.com", "dhanush")
     sm = avo.summary(d, c).set_index(["Facility", "Chamber"])
-    assert sm.loc[(f, "Avocado Chamber 1"), "Followed"] == "Yes"
+    row = sm.loc[(f, "Avocado Chamber 1")]
+    assert row["Followed"] == "Yes" and row["Responded by"] == "o" and row["Reason / comment"] == "gassing initiated"
+    assert row["Dhanush's input"].startswith("agree")
     assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Followed"] == "No reply"
     assert sm.loc[(f, "Avocado Chamber 2"), "Followed"] == ""
+    assert list(sm.reset_index().columns) == avo.SUMMARY_COLS
+
+
+def test_who_gives_which_input(local):
+    class U:
+        def __init__(self, email, role):
+            self.email, self.role = email, role
+    creator, dh = U("c@x.com", "owner_full"), U("Dh@X.com", "avo")
+    assert avo.can_give(creator, "xavier") and not avo.can_give(creator, "dhanush")
+    avo.set_setting("dhanush_emails", "dh@x.com", "c@x.com")
+    avo._CACHE.clear()
+    assert avo.can_give(dh, "dhanush") and not avo.can_give(creator, "dhanush")
 
 
 def test_access_and_roles(local, monkeypatch):

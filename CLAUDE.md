@@ -1221,3 +1221,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   st.cache_resource, keyed by e-mail + date + facility + chamber + slot), so a refresh or leaving the page keeps
   them; clearing a box removes it; Submit empties that draft. Lost only on an app restart / reboot.
 - `ui_tests/avo_check.py`: 31 checks (incl. refresh keeps the draft, ✕ removes a photo), all ok 10 Dec 23:45.
+
+### 11 Dec 1 AM (TRIAL; user-approved previews): back camera, Dhanush's input, plain ops reply, cleaner card
+
+- **Camera button = own component** `pages_src/avocam/index.html` (`avo_page._cam`): tap opens the phone's **back
+  camera** directly (`capture=environment`), a small **gallery** link under it; the photo is **shrunk on the phone**
+  (900 px JPEG, ≤ 60 KB) and only that is sent, saved at once (no window). Photo time: camera = now, gallery = file
+  time. Used on Log inputs rows and Sunday change fruits. The old photo dialog is gone.
+- Full-screen photo: tap opens; a dark cover (`.av-veil`) behind it; tap anywhere (photo too) closes.
+- **Quality view card** (user-approved v6): chips (last reading · Xavier · Dhanush · Ops), one clean table across the
+  card (value + photo time under it + photo per slot; last row Captured time · by / Missed), then three boxes side by
+  side: **Xavier's input** (Creators + Avo Owners), **Dhanush's input** (only the e-mails saved on Access →
+  "Dhanush's input", Avo_Settings key `dhanush_emails`; `avo.can_give`), **Ops reply** = plain text + Send (anyone,
+  once there is an input). Avo_Inputs column **Kind** (xavier / dhanush; blank = xavier); Avo_Responses Response =
+  "Replied", Note = the text.
+- **Summary** = the older table + new columns: Facility, Chamber, Xavier's input, Input at, Dhanush's input, Ops reply
+  (time), Responded by, Followed (Yes once replied / No reply), Reason / comment (= the reply text) (`avo.SUMMARY_COLS`).
+- `ui_tests/avo_check.py`: 31 checks ok 11 Dec 01:00 (incl. Dhanush locked until his e-mail is set).

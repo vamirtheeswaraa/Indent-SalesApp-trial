@@ -64,10 +64,11 @@ HEADERS = {
                      + ["City", "Facility", "Logged At", "Logged By", "Department", "Reading ID"]
                      + [c for _, _, v, p in FIELDS[5:] for c in (v, p)]),
     "Avo_Photos": ["Photo ID", "Reading ID", "Field", "Taken At", "Uploaded At", "Size KB", "Data"],
-    "Avo_Inputs": ["Date", "City", "Input", "Given At", "Given By", "Facility", "Chamber", "Option", "Note"],
+    "Avo_Inputs": ["Date", "City", "Input", "Given At", "Given By", "Facility", "Chamber", "Option", "Note", "Kind"],
     "Avo_Responses": ["Date", "City", "Response", "Note", "Responded At", "Responded By", "Department",
                       "Facility", "Chamber"],
     "Avo_Sunday": ["Date", "City", "Facility", "Chamber", "Done", "Photo", "Done At", "Done By", "Department"],
+    "Avo_Settings": ["Key", "Value", "Updated At", "Updated By"],
 }
 
 # 10 Dec evening (user): Bangalore + Mumbai stock facilities; chamber names are placeholders until ops send theirs
@@ -83,7 +84,9 @@ ROLES = ["Owner", "Operations"]   # 10 Dec night: Owner = everything (both depar
 #                                   Operations = log, Sunday change, ops reply; never Xavier's input
 DEPARTMENTS = ["PTP", "PHD"]   # 10 Dec (user): PTP / PHD
 AVO_ROLE = "avo"             # a person who signs in to Avo Monitoring only
-RESPONSES = ["Implemented", "Not implemented"]   # 10 Dec night: ops reply per chamber
+# 11 Dec: two quality inputs per chamber (Xavier = Avo Owners; Dhanush = only the e-mails saved on Access) and
+# one free-text ops reply per chamber
+KINDS = {"xavier": "Xavier", "dhanush": "Dhanush"}
 MAX_B64 = 45_000            # one Google Sheets cell holds 50,000 characters
 OLD_PHOTO_MIN = 30          # a photo taken this long before upload is marked "old"
 
@@ -806,13 +809,36 @@ def photo_time(data: bytes) -> datetime | None:
         return None
 
 
-_CH_KEYS = ["Date", "City", "Facility", "Chamber"]
+def setting(key: str) -> str:
+    try:
+        df = read("Avo_Settings")
+    except AvoError:
+        return ""
+    m = df["Key"].map(_k) == _k(key)
+    return str(df[m].iloc[-1]["Value"]) if m.any() else ""
 
 
-def _latest(tab: str, day: date, city: str) -> pd.DataFrame:
+def set_setting(key: str, value: str, by: str) -> None:
+    append("Avo_Settings", [{"Key": key, "Value": value, "Updated At": stamp(), "Updated By": by}])
+
+
+def dhanush_emails() -> list[str]:
+    return [e.strip().lower() for e in setting("dhanush_emails").replace(";", ",").split(",") if e.strip()]
+
+
+def can_give(user, kind: str) -> bool:
+    """Xavier's input: Creators and Avo Owners. Dhanush's input: only the e-mail(s) saved on Access."""
+    if kind == "dhanush":
+        return _k(getattr(user, "email", "")) in {_k(e) for e in dhanush_emails()}
+    return is_admin(user)
+
+
+def _latest(tab: str, day: date, city: str, kind: str | None = None) -> pd.DataFrame:
     """Last row per chamber of the day (old city-level rows with no chamber are left out)."""
     df = read(tab)
     m = (df["Date"] == day.isoformat()) & (df["City"].map(_k) == _k(city)) & (df["Chamber"].astype(str).str.strip() != "")
+    if kind is not None:                     # old input rows have no Kind = Xavier's
+        m &= df["Kind"].map(lambda v: _k(v) or "xavier") == kind
     df = df[m].copy()
     if df.empty:
         return df
@@ -824,8 +850,8 @@ def _key(facility: str, chamber: str) -> str:
     return _k(facility) + "|" + _k(chamber)
 
 
-def inputs_for(day: date, city: str) -> dict[str, dict]:
-    df = _latest("Avo_Inputs", day, city)
+def inputs_for(day: date, city: str, kind: str = "xavier") -> dict[str, dict]:
+    df = _latest("Avo_Inputs", day, city, kind)
     return {k: r.to_dict() for k, r in df.iterrows()}
 
 
@@ -834,57 +860,58 @@ def responses_for(day: date, city: str) -> dict[str, dict]:
     return {k: r.to_dict() for k, r in df.iterrows()}
 
 
-def chamber_input(day: date, city: str, facility: str, chamber: str) -> dict | None:
-    return inputs_for(day, city).get(_key(facility, chamber))
+def chamber_input(day: date, city: str, facility: str, chamber: str, kind: str = "xavier") -> dict | None:
+    return inputs_for(day, city, kind).get(_key(facility, chamber))
 
 
 def chamber_response(day: date, city: str, facility: str, chamber: str) -> dict | None:
     return responses_for(day, city).get(_key(facility, chamber))
 
 
-def save_input(day: date, city: str, facility: str, chamber: str, text: str, by: str) -> None:
-    """Xavier's input for one chamber: free text (10 Dec night, user: no options)."""
+def save_input(day: date, city: str, facility: str, chamber: str, text: str, by: str, kind: str = "xavier") -> None:
+    """Xavier's / Dhanush's input for one chamber: free text."""
     text = " ".join(str(text or "").split())
     if not text:
         raise AvoError("Type the input first.")
     append("Avo_Inputs", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
-                           "Input": text, "Given At": stamp(), "Given By": by}])
+                           "Input": text, "Given At": stamp(), "Given By": by, "Kind": kind}])
 
 
-def save_response(day: date, city: str, facility: str, chamber: str, response: str, note: str, by: str,
-                  department: str) -> None:
-    if response not in RESPONSES:
-        raise AvoError("Choose Implemented or Not implemented.")
-    note = " ".join(str(note or "").split())
-    if response == "Not implemented" and not note:
-        raise AvoError("Write why it was not implemented.")
-    if not chamber_input(day, city, facility, chamber):
-        raise AvoError("There is no input from Xavier for this chamber yet.")
+def save_response(day: date, city: str, facility: str, chamber: str, text: str, by: str, department: str) -> None:
+    """Ops reply: free text (no Implemented / Not implemented any more)."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        raise AvoError("Type the reply first.")
+    if not (chamber_input(day, city, facility, chamber) or chamber_input(day, city, facility, chamber, "dhanush")):
+        raise AvoError("There is no input for this chamber yet.")
     append("Avo_Responses", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
-                              "Response": response, "Note": note, "Responded At": stamp(),
+                              "Response": "Replied", "Note": text, "Responded At": stamp(),
                               "Responded By": by, "Department": department}])
 
 
+SUMMARY_COLS = ["Facility", "Chamber", "Xavier's input", "Input at", "Dhanush's input", "Ops reply",
+                "Responded by", "Followed", "Reason / comment"]
+
+
 def summary(day: date, city: str, ch: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Manager view: per facility + chamber the input, the reply, followed Yes / No and the reason."""
+    """Manager view: per facility + chamber both inputs, the reply (time, who), Followed and the reply text."""
     ch = chambers() if ch is None else ch
-    ins, res = inputs_for(day, city), responses_for(day, city)
+    xi, di, res = inputs_for(day, city), inputs_for(day, city, "dhanush"), responses_for(day, city)
     rows = []
     for f in facilities(city, ch):
         for c in chamber_names(city, f, ch):
-            i, r = ins.get(_key(f, c)), res.get(_key(f, c))
-            if r:
-                followed = "Yes" if r["Response"] == "Implemented" else "No"
-            else:
-                followed = "No reply" if i else ""
+            k = _key(f, c)
+            i, d, r = xi.get(k), di.get(k), res.get(k)
+            followed = "Yes" if r else ("No reply" if (i or d) else "")
             rows.append({"Facility": f, "Chamber": c,
                          "Xavier's input": i["Input"] if i else "",
                          "Input at": nice_time(i["Given At"]) if i else "",
-                         "Ops reply": f"{r['Response']} · {nice_time(r['Responded At'])}" if r else "",
+                         "Dhanush's input": (f"{d['Input']} ({nice_time(d['Given At'])})" if d else ""),
+                         "Ops reply": nice_time(r["Responded At"]) if r else "",
+                         "Responded by": str(r["Responded By"]).split("@")[0] if r else "",
                          "Followed": followed,
                          "Reason / comment": r["Note"] if r else ""})
-    return pd.DataFrame(rows, columns=["Facility", "Chamber", "Xavier's input", "Input at", "Ops reply",
-                                       "Followed", "Reason / comment"])
+    return pd.DataFrame(rows, columns=SUMMARY_COLS)
 
 
 # ------------------------------------------------------------------ Sunday fruit change

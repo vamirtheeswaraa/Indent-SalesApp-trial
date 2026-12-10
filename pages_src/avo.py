@@ -7,9 +7,11 @@ Photos: each reading's camera button opens a small window: Take photo (camera) o
 from __future__ import annotations
 
 import base64
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from core import avo
 from core.auth import User
@@ -55,8 +57,34 @@ table.av-cells td.av-vc{text-align:left;line-height:1.15}table.av-cells td.av-vc
 table.av-cells td.av-vc i{font-style:normal;font-size:10.5px;color:#5B6358}
 table.av-cells td.av-pc{padding:2px}table.av-cells td.av-old{outline:2px solid #D9A400}
 img.av-zoom{width:38px;height:32px;object-fit:cover;border-radius:5px;cursor:zoom-in;display:block;margin:auto}
-img.av-zoom:focus{position:fixed;inset:0;margin:auto;width:auto;height:auto;max-width:94vw;max-height:88vh;
-  z-index:999999;border-radius:8px;box-shadow:0 0 0 100vmax rgba(0,0,0,.82);cursor:zoom-out;outline:none}
+img.av-zoom:focus{position:fixed;inset:0;margin:auto !important;width:auto !important;height:auto !important;
+  max-width:94vw;max-height:88vh;z-index:999999;border-radius:8px;outline:none;pointer-events:none}
+.av-veil{display:none}
+img.av-zoom:focus + .av-veil{display:block;position:fixed;inset:0;z-index:999998;background:rgba(0,0,0,.82);cursor:zoom-out}
+table.av-q2{width:100%;border-collapse:collapse;table-layout:fixed;min-width:620px}
+table.av-q2 col.l{width:12%}
+table.av-q2,table.av-q2 th,table.av-q2 td{border-left:none !important;border-right:none !important;border-top:none !important;
+  background:transparent !important}
+table.av-q2 th{font-weight:400;color:#5B6358;font-size:12px;text-align:left;padding:0 6px 8px;border-bottom:1px solid #E6E9E3}
+table.av-q2 td{padding:7px 6px;border-bottom:1px solid #EEF0EC;vertical-align:middle}
+table.av-q2 td.l{color:#5B6358;font-size:13px}table.av-q2 td.d{color:#A3A9A0}
+table.av-q2 td.m{color:#A32D2D;font-size:12.5px}table.av-q2 td.o{color:#7A4A00;font-size:12.5px}
+table.av-q2 tr.f td{border-bottom:none;padding-top:9px}
+table.av-q2 .c{display:flex;gap:8px;align-items:center;justify-content:space-between}
+table.av-q2 .v b{display:block;font-size:15px;font-weight:600;white-space:nowrap}
+table.av-q2 .v i{font-style:normal;font-size:11px;color:#5B6358;white-space:nowrap}
+table.av-q2 img.av-zoom{width:46px;height:36px;border-radius:6px;margin:0;flex:none}
+table.av-q2 img.av-oldimg{outline:2px solid #D9A400}
+.av-chip{display:inline-block;font-size:11.5px;padding:2px 10px;border-radius:999px;margin:0 0 4px 6px;white-space:nowrap}
+.av-chg{background:#E7F3E9;color:#1F4A27}.av-cha{background:#FFF4E5;color:#7A4A00}.av-chn{background:#F1F2EF;color:#5B6358}
+.av-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.av-top b{font-size:16px;font-weight:600}
+[class*="st-key-avbox_"]{border:1px solid #E3E7E0;border-radius:0 10px 10px 0;padding:9px 11px;gap:.35rem}
+[class*="st-key-avbox_xavier"]{border-left:3px solid #378ADD}
+[class*="st-key-avbox_dhanush"]{border-left:3px solid #7F77DD}
+[class*="st-key-avbox_ops"]{border-left:3px solid #1D9E75}
+.av-bh{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:#5B6358}.av-bh b{color:#1f1f1f;font-size:13px}
+.av-bt{font-size:14.5px;min-height:20px}.av-bt .d{color:#A3A9A0}
 .av-q{border-left:3px solid #378ADD;background:#E6F1FB;color:#0C447C;padding:6px 10px;font-size:13.5px;margin:4px 0}
 [class*="st-key-avtwo"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.5rem !important}
 [class*="st-key-avtwo"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important;flex:1 1 0 !important}
@@ -152,54 +180,43 @@ def _photo_time_html(pkey: str) -> str:
     old = age > avo.OLD_PHOTO_MIN or (src == "gallery" and not m[2])
     b64 = base64.b64encode(data).decode("ascii")
     return (f"<div class='av-pt'><img tabindex='0' class='av-zoom av-thumb' src='data:image/jpeg;base64,{b64}'>"
+            "<span class='av-veil' tabindex='-1'></span>"
             f"<b class='{'av-wt' if old else 'av-ok'}'>{t:%-I:%M %p}</b></div>")
 
 
-def _keep(pkey: str, data: bytes, src: str) -> None:
-    """Make the photo small once, right when it comes in, and keep it in the draft."""
-    cam = avo.photo_time(data)
-    b64, _, _ = avo.shrink(data)
-    _photo_store()[pkey] = base64.b64decode(b64)
-    _photo_meta()[pkey] = (cam or avo.now().replace(tzinfo=None), src, cam is not None)
+_cam = components.declare_component("avo_cam", path=str(Path(__file__).parent / "avocam"))
 
 
-@st.dialog("Photo")
-def _photo_dialog(pkey: str, label: str, hint: str) -> None:
-    st.markdown(f"**{label}**")
-    if hint:
-        st.caption(hint)
-    how = st.segmented_control("How", ["Take photo", "Choose from gallery"], default="Take photo",
-                               key=f"avdlg_how_{pkey}", label_visibility="collapsed") or "Take photo"
-    if how == "Take photo":
-        pic = st.camera_input("Take photo", key=f"avdlg_cam_{pkey}", label_visibility="collapsed")
-    else:
-        pic = st.file_uploader("Choose from gallery", type=["jpg", "jpeg", "png", "webp"],
-                               key=f"avdlg_up_{pkey}", label_visibility="collapsed")
-    if pic is not None:                      # saved as soon as it is in: no extra "Use photo" tap
-        try:
-            with st.spinner("Saving photo…"):
-                _keep(pkey, pic.getvalue(), "camera" if how == "Take photo" else "gallery")
-        except avo.AvoError as e:
-            _err(e)
-            return
-        st.rerun()
-    old = _photo_store().get(pkey)
-    if old:
-        st.image(old, caption="Current photo", width=220)
-        if st.button("Remove photo", key=f"avdlg_rm_{pkey}", icon=":material/delete:", width="stretch"):
-            _drop_photo(pkey)
-            st.rerun()
-    if st.button("Close", key=f"avdlg_no_{pkey}", width="stretch"):
-        st.rerun()
+def _keep(pkey: str, b64: str, taken_ms, src: str) -> None:
+    """The phone already made the photo small (11 Dec: back camera + shrink on the phone, so the upload is tiny).
+    One more pass here only guarantees it fits one sheet cell; on a 900 px picture that is instant."""
+    small, _, _ = avo.shrink(base64.b64decode(b64))
+    _photo_store()[pkey] = base64.b64decode(small)
+    tz = avo.now().tzinfo
+    try:
+        t = datetime.fromtimestamp(float(taken_ms) / 1000, tz).replace(tzinfo=None)
+    except (TypeError, ValueError, OSError):
+        t = avo.now().replace(tzinfo=None)
+    _photo_meta()[pkey] = (t, src, True)
 
 
 def _photo_button(pkey: str, label: str, hint: str, btn_label: str = "") -> bool:
-    """Camera button (no photo yet) or green tick (photo taken; tap = see / retake / remove)."""
+    """Camera button: opens the phone's BACK camera at once (a 'gallery' link under it). The photo is shrunk on
+    the phone and saved here the moment it arrives; no window, no extra tap. True when a photo is held."""
     has = pkey in _photo_store()
-    if st.button(btn_label, key=f"avbtn_{pkey}",
-                 icon=":material/check_circle:" if has else ":material/photo_camera:",
-                 type="secondary"):
-        _photo_dialog(pkey, label, hint)
+    val = _cam(key=f"avcam_{pkey}", has=has, label=btn_label, default=None)
+    seen = _mine().setdefault("seen", set())
+    if isinstance(val, dict) and val.get("id") and val["id"] not in seen:
+        seen.add(val["id"])
+        if val.get("error"):
+            st.error(f"{label}: could not read this photo. Take it again.")
+        elif val.get("b64"):
+            try:
+                _keep(pkey, val["b64"], val.get("taken"), val.get("src", "camera"))
+            except avo.AvoError as e:
+                _err(e)
+            else:
+                st.rerun()
     return has
 
 
@@ -310,43 +327,44 @@ def _slot_head(slot: str) -> str:
 
 
 def _cells_table(day: date, sub) -> str:
-    """One row per reading; each slot = a value cell (value + photo time in brackets) and its own photo cell
-    (tap = full screen, tap again = close). Then Captured at and By across both cells."""
+    """11 Dec (user-approved preview): one clean table across the card. Each slot: the value with its photo time
+    under it and the photo next to it (tap = full screen); last row = captured time · by, or Missed."""
     by_slot = {s: (sub[sub["Time"] == s].iloc[-1] if (sub["Time"] == s).any() else None) for s in avo.SLOTS}
     ids = [r[p] for r in by_slot.values() if r is not None for *_, p in avo.FIELDS if str(r.get(p, "")).strip()]
     got = avo.photos(ids) if ids else {}
-    head = ("<tr><th class='l'>Reading</th>"
-            + "".join(f"<th colspan='2'>{_slot_head(s)}</th>" for s in avo.SLOTS) + "</tr>")
+    head = "<tr><th></th>" + "".join(f"<th>{s}</th>" for s in avo.SLOTS) + "</tr>"
     body = ""
     for _, label, vcol, pcol in avo.FIELDS:
         short = label.replace(" temperature", " temp").replace("Pulp temp ", "Pulp ").split(" · ")[0]
         body += f"<tr><td class='l'>{common.esc(short)}</td>"
         for s, r in by_slot.items():
             if r is None or not str(r.get(vcol, "")).strip():
-                body += "<td class='av-n'>—</td><td class='av-pc av-n'></td>"
+                body += "<td class='d'>—</td>"
                 continue
             ph = got.get(str(r.get(pcol, ""))) or {}
             t = avo.nice_time(ph.get("Taken At"))
             old = avo.is_old(ph.get("Taken At"), ph.get("Uploaded At"))
-            body += (f"<td class='av-vc'><b>{common.esc(r[vcol])}</b>"
-                     + (f"<i>({t})</i>" if t else "") + "</td>")
-            if ph.get("Data"):
-                body += (f"<td class='av-pc{' av-old' if old else ''}'><img tabindex='0' class='av-zoom' "
-                         f"alt='{common.esc(short)} {s}' src='data:image/jpeg;base64,{ph['Data']}'></td>")
-            else:
-                body += "<td class='av-pc av-n'></td>"
+            img = (f"<img tabindex='0' class='av-zoom{' av-oldimg' if old else ''}' alt='{common.esc(short)} {s}' "
+                   f"src='data:image/jpeg;base64,{ph['Data']}'><span class='av-veil' tabindex='-1'></span>") if ph.get("Data") else ""
+            body += (f"<td><div class='c'><div class='v'><b>{common.esc(r[vcol])}</b>"
+                     + (f"<i>{t}</i>" if t else "") + f"</div>{img}</div></td>")
         body += "</tr>"
-    body += "<tr><td class='l av-muted'>Captured at</td>" + "".join(
-        (f"<td colspan='2' class='{'av-g' if avo.on_time(day, s, r['Logged At']) else 'av-a'}'>"
-         f"{avo.nice_time(r['Logged At'])}</td>") if r is not None else
-        {"missed": "<td colspan='2' class='av-r'>Missed</td>", "open": "<td colspan='2' class='av-a'>Open</td>"}.get(
-            avo.slot_state(day, s), "<td colspan='2' class='av-n'>—</td>")
-        for s, r in by_slot.items()) + "</tr>"
-    body += "<tr><td class='l av-muted'>By</td>" + "".join(
-        f"<td colspan='2' class='av-muted'>{common.esc(str(r['Logged By']).split('@')[0])}</td>" if r is not None
-        else "<td colspan='2'></td>" for r in by_slot.values()) + "</tr>"
-    cols = "<col class='l'>" + "<col><col class='p'>" * len(avo.SLOTS)
-    return f"<div class='av-scroll'><table class='av-t av-cells'><colgroup>{cols}</colgroup>{head}{body}</table></div>"
+    cells = ""
+    for s, r in by_slot.items():
+        if r is not None:
+            ok = avo.on_time(day, s, r["Logged At"])
+            cells += (f"<td><span class='av-chip {'av-chg' if ok else 'av-cha'}'>{avo.nice_time(r['Logged At'])} · "
+                      f"{common.esc(str(r['Logged By']).split('@')[0])}</span></td>")
+        else:
+            stt = avo.slot_state(day, s)
+            cells += {"missed": "<td class='m'>Missed</td>", "open": "<td class='o'>Open</td>"}.get(stt, "<td class='d'>—</td>")
+    body += f"<tr class='f'><td class='l'>Captured</td>{cells}</tr>"
+    return (f"<div class='av-scroll'><table class='av-q2'><colgroup><col class='l'>{'<col>' * len(avo.SLOTS)}"
+            f"</colgroup>{head}{body}</table></div>")
+
+
+def _chip(text: str, cls: str, tick: bool = False) -> str:
+    return f"<span class='av-chip {cls}'>{'✓ ' if tick else ''}{common.esc(text)}</span>"
 
 
 def _quality(user: User, role: str, dept: str) -> None:
@@ -355,64 +373,77 @@ def _quality(user: User, role: str, dept: str) -> None:
     if not city:
         return
     df = avo.readings(day, city)
-    ins, res = avo.inputs_for(day, city), avo.responses_for(day, city)
+    xi, di, res = avo.inputs_for(day, city), avo.inputs_for(day, city, "dhanush"), avo.responses_for(day, city)
     pairs = _chambers_of(city, facs, ch)
     keys = [avo._key(f, c) for f, c in pairs]
-    n_in = sum(1 for k in keys if k in ins)
+    n_in = sum(1 for k in keys if k in xi or k in di)
     n_re = sum(1 for k in keys if k in res)
-    common.html("<div class='av-tiles'>" + _tile("Xavier's inputs", str(n_in)) + _tile("Chambers", str(len(pairs)))
-                + _tile("Replies", f"{n_re} / {n_in}") + "</div>")
+    common.html("<div class='av-tiles'>" + _tile("Chambers", str(len(pairs))) + _tile("With input", str(n_in))
+                + _tile("Ops replied", f"{n_re} / {n_in}") + "</div>")
     for fac in facs:
         st.markdown(f"#### {fac}")
         for chamber in avo.chamber_names(city, fac, ch):
             k = avo._key(fac, chamber)
-            with st.container(border=True):
-                left, right = st.columns([2.3, 1])
-                with left:
-                    st.markdown(f"**{chamber}**")
-                    sub = df[(df["Facility"] == fac) & (df["Chamber"] == chamber)] if not df.empty else df
-                    common.html(_cells_table(day, sub))
-                with right:
-                    _input_box(user, role, dept, day, city, fac, chamber, ins.get(k), res.get(k))
+            sub = df[(df["Facility"] == fac) & (df["Chamber"] == chamber)] if not df.empty else df
+            last = sub["Logged At"].max() if not sub.empty else ""
+            x, d, r = xi.get(k), di.get(k), res.get(k)
+            chips = (_chip(f"Last reading {avo.nice_time(last)}" if last else "No reading yet", "av-chn")
+                     + (_chip("Xavier", "av-chg", True) if x else _chip("Xavier · waiting", "av-cha"))
+                     + (_chip("Dhanush", "av-chg", True) if d else _chip("Dhanush · waiting", "av-cha"))
+                     + (_chip("Ops replied", "av-chg", True) if r else
+                        (_chip("Ops · waiting", "av-cha") if (x or d) else "")))
+            with st.container(border=True, key=f"avcard_{k.replace('|', '__').replace(' ', '_')}"):
+                common.html(f"<div class='av-top'><b>{common.esc(chamber)}</b><div>{chips}</div></div>")
+                common.html(_cells_table(day, sub))
+                a, b, c = st.columns(3)
+                with a:
+                    _note_box(user, "xavier", "Xavier's input", day, city, fac, chamber, x, dept)
+                with b:
+                    _note_box(user, "dhanush", "Dhanush's input", day, city, fac, chamber, d, dept)
+                with c:
+                    _note_box(user, "ops", "Ops reply", day, city, fac, chamber, r, dept, any_input=bool(x or d))
 
 
-def _input_box(user: User, role: str, dept: str, day: date, city: str, fac: str, chamber: str, inp, resp) -> None:
-    k = avo._key(fac, chamber)
-    if role in ("Creator", "Owner"):
-        txt = st.text_area("Xavier's input", value=inp["Input"] if inp else "", key=f"avq_t_{day}_{k}",
-                           height=80, placeholder="Type the input for this chamber")
-        if st.button("Save", type="primary", key=f"avq_s_{day}_{k}", width="stretch"):
+def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str, chamber: str, row, dept: str,
+              any_input: bool = True) -> None:
+    """One of the three boxes under a chamber's table: what was said (time · who) and, for whoever may, a box to
+    type / change it."""
+    k = avo._key(fac, chamber).replace("|", "__").replace(" ", "_")
+    if kind == "ops":
+        text, at, who = (row["Note"], row["Responded At"], row["Responded By"]) if row else ("", "", "")
+        may = any_input
+    else:
+        text, at, who = (row["Input"], row["Given At"], row["Given By"]) if row else ("", "", "")
+        may = avo.can_give(user, kind)
+    meta = (f"{avo.nice_time(at)} · {common.esc(str(who).split('@')[0])}" if row else
+            ("waiting" if kind != "ops" or any_input else "after an input"))
+    with st.container(key=f"avbox_{kind}_{k}"):
+        shown = common.esc(text) if text else "<span class='d'>—</span>"
+        common.html(f"<div class='av-bh'><b>{title}</b><span>{meta}</span></div><div class='av-bt'>{shown}</div>")
+        if not may:
+            if kind == "dhanush" and not avo.dhanush_emails():
+                st.caption("Dhanush's e-mail is not set yet (Access).")
+            return
+        with st.container(key=f"avtwo_nb_{kind}_{k}"):
+            p, q = st.columns([3, 1], vertical_alignment="bottom")
+            with p:
+                new = st.text_input(title, key=f"avnb_{kind}_{day}_{k}", label_visibility="collapsed",
+                                    placeholder=("Change …" if row else "Type …") if kind != "ops"
+                                    else ("Update reply …" if row else "Type the reply …"))
+            with q:
+                go = st.button("Send" if kind == "ops" else "Save", key=f"avnbs_{kind}_{day}_{k}",
+                               type="secondary" if row else "primary", width="stretch")
+        if go:
             try:
-                avo.save_input(day, city, fac, chamber, txt, user.email)
+                if kind == "ops":
+                    avo.save_response(day, city, fac, chamber, new, user.email, dept)
+                else:
+                    avo.save_input(day, city, fac, chamber, new, user.email, kind)
             except avo.AvoError as e:
                 _err(e)
             else:
-                common.flash("success", f"Xavier's input saved · {chamber}")
+                common.flash("success", f"{title} saved · {chamber}")
                 st.rerun()
-    else:
-        st.markdown("**Xavier's input**")
-    if inp:
-        common.html(f"<div class='av-q'><b>{avo.nice_time(inp['Given At'])}</b>: {common.esc(inp['Input'])}</div>")
-    elif role not in ("Creator", "Owner"):
-        st.caption("No input yet.")
-    if not inp:
-        return
-    st.markdown("**Ops reply**")
-    r_ = st.selectbox("Ops reply", avo.RESPONSES, key=f"avo_r_{day}_{k}", label_visibility="collapsed",
-                      index=avo.RESPONSES.index(resp["Response"]) if resp else None, placeholder="Choose")
-    note = st.text_input("Comment", value=resp["Note"] if resp else "", key=f"avo_n_{day}_{k}",
-                         label_visibility="collapsed", placeholder="Comment (needed for Not implemented)")
-    if st.button("Submit reply" if not resp else "Update reply", key=f"avo_s_{day}_{k}", width="stretch"):
-        try:
-            avo.save_response(day, city, fac, chamber, r_ or "", note, user.email, dept)
-        except avo.AvoError as e:
-            _err(e)
-        else:
-            common.flash("success", f"Reply saved · {chamber}")
-            st.rerun()
-    if resp:
-        st.caption(f"{resp['Response']} · {avo.nice_time(resp['Responded At'])} by "
-                   f"{str(resp['Responded By']).split('@')[0]}")
 
 
 # ------------------------------------------------------------------ Consolidated summary (manager)
@@ -424,7 +455,7 @@ def _summary(user: User) -> None:
         return
     sm = avo.summary(day, city, ch)
     sm = sm[sm["Facility"].isin(facs)]
-    given = sm[sm["Xavier's input"] != ""]
+    given = sm[(sm["Xavier's input"] != "") | (sm["Dhanush's input"] != "")]
     common.html("<div class='av-tiles' style='grid-template-columns:repeat(4,minmax(0,1fr))'>"
                 + _tile("Inputs", str(len(given))) + _tile("Followed", str(int((sm["Followed"] == "Yes").sum())))
                 + _tile("Not followed", str(int((sm["Followed"] == "No").sum())))
@@ -683,6 +714,27 @@ def render_access(user: User) -> None:
                              "app link, their e-mail and PIN privately.")
                 st.rerun()
 
+    with st.container(border=True):
+        st.markdown("**Dhanush's input** · only these logins can type it on Quality view "
+                    "(Xavier's input: every Owner)")
+        a, b = st.columns([4, 1], vertical_alignment="bottom")
+        with a:
+            dh = st.text_input("Dhanush's e-mail", value=", ".join(avo.dhanush_emails()), key="avx_dh",
+                               placeholder="name@ninjacart.com (several: comma between)")
+        with b:
+            if st.button("Save", key="avx_dh_go", width="stretch"):
+                bad = [e for e in dh.replace(";", ",").split(",") if e.strip() and "@" not in e]
+                if bad:
+                    st.error("Type a full e-mail.")
+                else:
+                    try:
+                        avo.set_setting("dhanush_emails", ", ".join(e.strip().lower() for e in dh.replace(";", ",")
+                                                                    .split(",") if e.strip()), user.email)
+                    except avo.AvoError as e:
+                        _err(e)
+                    else:
+                        common.flash("success", "Dhanush's e-mail saved.")
+                        st.rerun()
     show = st.segmented_control("Show", ["All"] + avo.DEPT_CHOICES, default="All", key="avx_show") or "All"
     view = df if show == "All" else df[df["Department"] == show]
     if view.empty:
