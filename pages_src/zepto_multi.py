@@ -185,6 +185,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     ek = f"zm_ed_{st.session_state.get('zm_rev', 0)}"
     out = st.data_editor(
         base, hide_index=True, width="stretch", num_rows="fixed", key=ek,
+        height=35 * (len(base) + 1) + 3,   # every line visible, no scrolling inside the table
         disabled=["#", "In the file"] + used,
         column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(options=ours, required=True),
                        "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
