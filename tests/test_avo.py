@@ -112,7 +112,7 @@ def test_access_and_roles(local, monkeypatch):
     assert not avo.can_open(ops)                     # main-app user while shut to Creators
     monkeypatch.setattr(avo, "creators_only", lambda: False)
     assert avo.can_open(ops)
-    assert avo.role_of(ops) == "Ops" and avo.department_of(ops) == "PHD"
+    assert avo.role_of(ops) == "Operations" and avo.department_of(ops) == "PHD"
     assert avo.user_cities(ops, ["PTP Bangalore", "PTP Mumbai"]) == ["PTP Bangalore"]
     # Avo-only sign-in with its own PIN; editing keeps the PIN; revoked = no sign-in
     u, why = avo.authenticate("o@x.com", "1111")
@@ -121,10 +121,10 @@ def test_access_and_roles(local, monkeypatch):
     assert u.role == avo.AVO_ROLE and avo.can_open(u)
     tok = avo.make_token("o@x.com")
     assert avo.user_from_token(tok).email == "o@x.com"
-    assert avo.save_person(email="o@x.com", name="Ops 2", role="Reviewer", department="PTP", cities=[],
+    assert avo.save_person(email="o@x.com", name="Ops 2", role="Owner", department="PTP", cities=[],
                            status="active", pin=None, by="c@x.com") == "updated"
     assert avo.authenticate("o@x.com", "2468")[0] is not None
-    assert avo.role_of(u) == "Reviewer" and len(avo.people()) == 1
+    assert avo.role_of(u) == "Owner" and len(avo.people()) == 1
     avo.save_person(email="o@x.com", name="Ops 2", role="Ops", department="PTP", cities=[], status="revoked",
                     pin=None, by="c@x.com")
     assert avo.authenticate("o@x.com", "2468")[0] is None
@@ -163,12 +163,17 @@ def test_preview_when_sheet_not_shared(monkeypatch):
 def test_avo_owner_has_everything(local, monkeypatch):
     from core import config
     monkeypatch.setattr(config, "pin_pepper", lambda: "pep")
-    avo.save_person(email="x@x.com", name="X", role="Owner", department="PTP", cities=[], status="active",
+    avo.save_person(email="x@x.com", name="X", role="Owner", department="Both", cities=[], status="active",
                     pin="1357", by="c@x.com", facilities=["PTP Spar"])
     u, _ = avo.authenticate("x@x.com", "1357")
     assert avo.role_of(u) == "Owner" and avo.is_admin(u)
+    assert avo.departments_of(u) == ["PTP", "PHD"] and avo.people().iloc[0]["Department"] == "Both"
     assert avo.user_cities(u, ["PTP Bangalore", "PTP Mumbai"]) == ["PTP Bangalore", "PTP Mumbai"]
     assert avo.user_facilities(u, "PTP Bangalore", ["A", "B"]) == ["A", "B"]
-    avo.save_person(email="y@x.com", name="Y", role="Ops", department="PTP", cities=[], status="active",
+    avo.save_person(email="y@x.com", name="Y", role="Operations", department="PTP", cities=[], status="active",
                     pin="1357", by="c@x.com")
     assert not avo.is_admin(avo.authenticate("y@x.com", "1357")[0])
+
+
+def test_old_role_values_still_read():
+    assert avo.dept_choice("PTP, PHD") == "Both" and avo.dept_choice("pht") == "PHD" and avo.dept_choice("") == "PTP"

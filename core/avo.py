@@ -75,7 +75,8 @@ _SEED = [("PTP Bangalore", "PTP Cheemachandra", "Avocado Chamber 1"),
          ("PTP Mumbai", "PTP Unit 5", "Avocado Chamber 1"),
          ("PTP Mumbai", "PTP Hiravati", "Avocado Chamber 1")]
 SEED_CHAMBERS = [{"City": c, "Facility": f, "Chamber": ch, "Active": "Y"} for c, f, ch in _SEED]
-ROLES = ["Ops", "Reviewer", "Owner"]   # Owner (11 Dec): every Avo function incl. Chambers + Avo Access
+ROLES = ["Owner", "Operations"]   # 10 Dec night: Owner = everything (both departments, Chambers, Avo Access);
+#                                   Operations = log, Sunday change, ops reply; never Javier's input
 DEPARTMENTS = ["PTP", "PHD"]   # 10 Dec (user): PTP / PHD
 AVO_ROLE = "avo"             # a person who signs in to Avo Monitoring only
 RESPONSES = ["Followed", "Not followed"]
@@ -539,12 +540,12 @@ def user_from_token(token: str):
 
 
 def role_of(user) -> str:
-    """'Creator' / 'Owner' (everything), 'Reviewer' (daily input + all logs) or 'Ops' (log, Sunday, reply)."""
+    """'Creator' / 'Owner' (everything) or 'Operations' (log, Sunday, reply). Old values: Reviewer → Owner, Ops →
+    Operations."""
     if is_creator(user):
         return "Creator"
     r = access_row(getattr(user, "email", "")) or {}
-    k = _k(r.get("Avo Role"))
-    return "Owner" if k == "owner" else "Reviewer" if k == "reviewer" else "Ops"
+    return "Owner" if _k(r.get("Avo Role")) in {"owner", "reviewer"} else "Operations"
 
 
 def is_admin(user) -> bool:
@@ -557,20 +558,39 @@ def is_admin(user) -> bool:
         return False
 
 
+DEPT_CHOICES = ["PTP", "PHD", "Both"]
+
+
 def norm_dept(v) -> str:
     d = str(v or "").strip().upper()
     return "PHD" if d in {"PHD", "PHT"} else "PTP"
 
 
-def department_of(user) -> str:
-    """Set on Avo_Access by the Creator, never picked by the user. Default PTP."""
+def dept_choice(v) -> str:
+    """Access value: PTP, PHD or Both (PTP + PHD)."""
+    d = str(v or "").strip().upper().replace(" ", "")
+    if d in {"BOTH", "ALL", "PTP,PHD", "PHD,PTP", "PTP+PHD", "PTP,PHT"}:
+        return "Both"
+    return norm_dept(d)
+
+
+def departments_of(user) -> list[str]:
+    """Departments a person works for: Creators and 'Both' = PTP and PHD."""
+    if is_creator(user):
+        return list(DEPARTMENTS)
     r = access_row(getattr(user, "email", "")) or {}
-    return norm_dept(r.get("Department"))
+    c = dept_choice(r.get("Department"))
+    return list(DEPARTMENTS) if c == "Both" else [c]
+
+
+def department_of(user) -> str:
+    """Set on Avo Access, never picked by the user (a 'Both' person picks on the page). Default PTP."""
+    return departments_of(user)[0]
 
 
 def user_facilities(user, city: str, all_facilities: list[str]) -> list[str]:
     """Ops are tied to their warehouses (Avo_Access Facilities; empty = every facility of the city)."""
-    if role_of(user) in ("Creator", "Owner", "Reviewer"):
+    if role_of(user) in ("Creator", "Owner"):
         return all_facilities
     r = access_row(getattr(user, "email", "")) or {}
     mine = {_k(f) for f in str(r.get("Facilities", "") or "").split(",") if f.strip()}
@@ -580,7 +600,7 @@ def user_facilities(user, city: str, all_facilities: list[str]) -> list[str]:
 
 
 def user_cities(user, all_cities: list[str]) -> list[str]:
-    if role_of(user) in ("Creator", "Owner", "Reviewer"):
+    if role_of(user) in ("Creator", "Owner"):
         return all_cities
     r = access_row(getattr(user, "email", "")) or {}
     mine = [c.strip() for c in str(r.get("Cities", "") or "").split(",") if c.strip()]
@@ -842,7 +862,7 @@ def save_person(*, email: str, name: str, role: str, department: str, cities: li
     if old is None and not pin:
         raise AvoError("Set a PIN for a new person.")
     row = {"Email": email, "Name": " ".join(str(name or "").split()),
-           "Avo Role": role if role in ROLES else "Ops", "Department": norm_dept(department),
+           "Avo Role": role if role in ROLES else "Operations", "Department": dept_choice(department),
            "Cities": ", ".join(c for c in cities if c), "Status": "revoked" if _k(status) == "revoked" else "active",
            "PIN_Hash": auth.hash_pin(pin) if pin else str((old or {}).get("PIN_Hash", "") or ""),
            "Updated At": stamp(), "Updated By": by, "Facilities": ", ".join(f for f in (facilities or []) if f)}
@@ -853,7 +873,8 @@ def save_person(*, email: str, name: str, role: str, department: str, cities: li
 
 def people() -> pd.DataFrame:
     df = read("Avo_Access").copy()
-    df["Department"] = df["Department"].map(norm_dept)
+    df["Department"] = df["Department"].map(dept_choice)
+    df["Avo Role"] = df["Avo Role"].map(lambda v: "Owner" if _k(v) in {"owner", "reviewer"} else "Operations")
     df["PIN"] = df["PIN_Hash"].map(lambda v: "set" if str(v or "").strip() else "not set")
     return df
 

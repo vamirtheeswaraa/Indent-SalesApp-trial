@@ -1167,3 +1167,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **People tied to warehouses**: Avo Access form has **Warehouses** ("City · Facility"; Avo_Access column
   Facilities). A person with warehouses only logs for those (no City / Facility pickers).
 - Check: `python ui_tests/avo_check.py` (laptop + phone 390×844), 23 checks ok on 10 Dec.
+
+### 10 Dec late night (TRIAL; user): Avo Access = Owner / Operations, typed e-mail, department Both
+
+- Roles `avo.ROLES` = **Owner** (everything: Javier's input, Chambers, Avo Access, both departments when set) and
+  **Operations** (log, Sunday change, ops reply; Javier's input is read-only). Old values read as: Reviewer → Owner,
+  Ops → Operations. Avo Owners manage Avo Access like Creators (`avo.is_admin`), may give Owner too.
+- Department PTP / PHD / **Both** (`avo.dept_choice`, `departments_of`); a Both person picks "Working for" on the page.
+- Avo Access page: typed **Work e-mail** (no list), one row per person with **Edit** (form filled, e-mail locked,
+  empty PIN = keep, Status active / revoked). The test people (Xavier, Sharath) were removed 10 Dec 22:04 (user will add).
