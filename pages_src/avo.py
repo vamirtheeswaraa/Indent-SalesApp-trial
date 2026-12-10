@@ -83,6 +83,8 @@ table.av-q2 img.av-oldimg{outline:2px solid #D9A400}
 [class*="st-key-avbox_xavier"]{border-left:3px solid #378ADD}
 [class*="st-key-avbox_dhanush"]{border-left:3px solid #7F77DD}
 [class*="st-key-avbox_ops"]{border-left:3px solid #1D9E75}
+[class*="st-key-avbox_"] [data-testid="stMarkdownContainer"],[class*="st-key-avcard_"] [data-testid="stMarkdownContainer"]{
+  margin-bottom:0 !important}
 .av-bh{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:#5B6358}.av-bh b{color:#1f1f1f;font-size:13px}
 .av-bt{font-size:14.5px;min-height:20px}.av-bt .d{color:#A3A9A0}
 .av-q{border-left:3px solid #378ADD;background:#E6F1FB;color:#0C447C;padding:6px 10px;font-size:13.5px;margin:4px 0}
