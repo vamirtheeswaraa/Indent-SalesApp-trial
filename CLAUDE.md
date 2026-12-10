@@ -808,7 +808,7 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
   - `access` (with `mail_admin`, `import_indents`), `bulk_download`
   - `login`, `common` (CSS, sidebar, session).
 - `scripts/wake_and_send.py`: the hourly trigger. `scripts/hourly_mail.py` is the manual run for a machine that has secrets.
-- `tests/`: pytest, **196 tests passing**. Run `python -m pytest -q` and `python -m pyflakes core pages_src app.py`.
+- `tests/`: pytest, **341 tests passing** (9 Dec 2026). Run `python -m pytest -q` and `python -m pyflakes core pages_src app.py ui_tests`. GitHub also runs these plus the Playwright UI check (`ui_tests/`) on every push and PR ("App checks").
 - `MT_INDENT_BUILD_SPEC.md` is the original build spec. `README.md` is the setup guide.
 - Requirements: streamlit>=1.67, gspread, google-auth, pandas, tzdata, fpdf2, openpyxl, pdfplumber; packages.txt: tesseract-ocr.
 
@@ -1008,3 +1008,110 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **1 Dec (user-approved preview), side menu**: no visible scrollbar (it still scrolls); the brand sits on its own
   line with clear space before the Create indent button (`.st-key-sb_top` in `common._THEME_CSS`).
 - **1 Dec (user), Home day switch**: Yesterday / Today / Tomorrow; Today is chosen after every sign-in.
+### 5 Dec (user-approved previews, live for everyone): inter-city indents (Mumbai → Ahmedabad / Pune)
+
+- **Customer city** on Create indent, after the store, only in cities of secret `customer_cities`
+  (default {Mumbai: [PTP Mumbai, PTP Ahmedabad, PTP Pune]}); default = the indent's city. Indent_Lines column
+  **customer_city** (last; blank = same city). Sales never pick a stock facility. One indent per city + customer +
+  store + date **+ customer city** (`find_duplicate`), so Zepto Mumbai and Zepto Ahmedabad can share a facility.
+  The Batching sheet shows such a point as "<store> → PTP Ahmedabad" (`transfers.point`).
+- **Take from** (warehouse): stock facilities per city, secret `stock_facilities` (default {Mumbai: [R Cold, Unit 5,
+  Hiravati]}; first = hub). These are the physical warehouses, not the Create-indent facilities
+  (PTP_Nishigandha / PTP_Satyaraj). Batching sheet: columns **Customer city, Take from** after Delivery point
+  (screen, PDF, Excel, CSV, hourly mail, Batching_Sheet tab as its last two columns) and a **Take from · warehouse**
+  editor (Save facilities) → tab **Take_From** (last row per date + city + customer + point + SKU + variety wins).
+- **Pre-Production Actual**: in Mumbai, step 1 starts with **Taken from facility** (required; default = the fruit's
+  most used Take from for this day / next day) and **Lot / container no.** (optional) → Production_Actual columns
+  `taken_from`, `lot_no`.
+- Menu **Transfers** (owners + warehouse): **Inter-city transfer** (`/transfer`): from city → delivery date → to city;
+  lines without Take from block (link to the Batching sheet); "One vehicle per facility" or "Move all to <hub>, one
+  vehicle"; per facility: Send qty (starts at the indent), vehicle, driver, leaves at; Send extra tick when above the
+  indent; **Send · lock** → tab **Transfer_Lines** `TR-MUM-001`; transfer note PDF; owner **Cancel** (status rows,
+  last save wins). **Receive transfer** (`/receive-transfer`): Received / Damaged per item → tab
+  **Transfer_Receipts**; status Match / Short n / Extra n. Code `core/transfers.py`, `pages_src/transfers.py`,
+  tests `tests/test_transfers.py`.
+- Not done yet: the PO / dispatch / returns of an inter-city indent still sit under its own city (Mumbai); no push
+  alert on a short receipt; Ahmedabad users need "PTP Ahmedabad" in their Access cities to see Receive transfer.
+
+### 7 Dec night (user, live): Bangalore remark = spec, like Mumbai
+
+- **A typed remark is that line's spec in Bangalore too** (it already was on the Batching sheet): the estimates use
+  the count typed on the line for kg and punnet lines as well (`preprod.typed_city` is now true for every city;
+  secret `remark_optional_cities`, default none, can leave a city out). Nothing typed → the mapped spec.
+- **Bangalore must type it from the indents of Wed 9 Dec** (delivery date): `preprod.remark_must(city, date)`,
+  secret `remark_required_from` ({city word: 'YYYY-MM-DD'}, default Bangalore 2026-12-09). Earlier Bangalore
+  dates stay optional; other cities are a must as before. The label is the same in every city
+  ("Cux expected quality / variety / spec").
+- `preprod.typed_counts` no longer reads a quantity as a count ("125 Counts . 240 Box" → 125 only).
+- Master 7 Dec: PTP Bangalore Trent "1Kg - Mandarin Orange Imported"; Swiggy "1Box - Bulk PP Royal Gala Apple"
+  (Gala, Box). IN-172 line 2 was corrected in the sheet to that box SKU (lot Box, 240), still version 1.
+
+### 8 Dec (user, live): store name in every city and facility
+
+- **＋ Add store location** and the **Cux Delivery Point** pills now show at the direct facilities too (PTP_Spar,
+  PTP_Fusion_Huskur). There the facility itself is the first pill and stays the default delivery point; the
+  customer's store names follow, and a new one can be typed (saved to the Customer List on Submit, as elsewhere).
+  `delivery._my_stores`, `delivery.render`. Other cities / facilities are unchanged (they already had it).
+
+### 9 Dec (user, live): the remark is not a must in Bangalore
+
+- The 9 Dec start of the required remark in Bangalore is **off**: `preprod.remark_must` is false for the cities of
+  secret `remark_not_required_cities` (default Bangalore). A remark typed there is still that line's spec
+  (Batching sheet and estimates). Other cities: a must, as before.
+
+### 9 Dec (user, live): the same SKU once per variety on one indent
+
+- Submit no longer stops with "'X' is added more than once" when the lines differ in variety (fruit that asks
+  for a variety, i.e. Apple): `indents.validate` checks name + variety there; the same name + same variety is
+  still refused. (The Add item form allowed it since 6 Dec; only Submit blocked.) `changelog.diff` follows such
+  lines per variety.
+- **Known gap**: PO qty is still kept per SKU name, so a PO line for that name lands on the first variety's line
+  and the other shows "Not on PO" (`indents.po_vs_indent`, PO_Freeze `po_qty_json`).
+
+### 10 Dec (user, live): Bangalore types "spec / remark"; Swiggy blueberry punnet
+
+- **Spec first, then '/' and the remark** (Bangalore; secret `remark_spec_first_cities`): "30 count / shiny",
+  "24 C /26C - 160 g". `preprod.spec_part / spec_text / typed_counts(spec_first=True)`: the leading '/' parts that
+  are a count or size are the spec ("count", "counts", "C", "mm" all read); nothing after it is read as a count.
+  Estimates use it (`with_remark(..., spec_first)`), and the **Batching sheet Spec** shows it our way ("30C",
+  "24C, 26C", "16mm") with the whole remark still in Remarks. A remark that does not start with a spec
+  ("Apple 150 Counts") works as before (numbers anywhere; Spec shown as typed). Other cities unchanged.
+- **Punnet** is a lot word now (`lots`: "1Punnet - X" -> lot Pack, lot size "1 Punnet"), so Swiggy Bangalore's
+  "1Punnet - Imported Blueberry" can be picked on Create indent. Swiggy's "Imported Blueberry 1 Box" is ONE
+  punnet (user 10 Dec), but "1Box - Imported Blueberry" is still read as a tray of 12 (27 Nov rule): the team must
+  pick the Punnet name. IN-227 / IN-228 (10 Dec) and IN-206 (9 Dec, with its two POs in PO_Freeze) were renamed
+  to the Punnet SKU in the sheet (lot Pack), no new version.
+
+### 10 Dec (user-approved preview, live): one Upload PO window for every city and customer
+
+- The Mumbai PO window (7 Dec) is now **common to every city** (`config.po_window`, secret `po_window_cities`,
+  default ["*"]) for delivery dates from **10 Dec** (`config.po_window_from(city)`: Mumbai keeps 7 Dec via
+  `po_window_from`; every other city `po_window_from_all`, default 2026-12-10). Older indents keep the old rules
+  (first PO freezes / End of POs), so no earlier figure changes. Every customer: upload a PDF / Excel / CSV **or**
+  type the PO qty, then **Add PO** (indent stays open), **Add and freeze** or **Cancel**. No End of POs button and no
+  Freeze dropdown inside the window any more; Replace / Remove a PO after the freeze (owners) works everywhere.
+- **PO number a must** for Swiggy, Zepto, Zomato, Amazon, Flipkart **in every city** (secret `po_number_required`,
+  default {"*": [...]}; a city's own entry wins over "*"). Others may leave it blank; a typed number is kept.
+- **Add PO** takes a partial entry (at least one qty). **Add and freeze** needs a qty on every indent item across
+  all POs, **0 typed** for an item not coming; when the PO came from a file, items missing from it become 0
+  by themselves (`indent_actions.po_errors`). Earlier POs already covering everything + nothing new typed → it
+  only freezes.
+- **Cancel, Esc, the X and going back / to another page (phone back) all drop what was typed**: nothing saved, the
+  next Upload PO opens empty (`indent_actions.cancel_po`, dialog `on_dismiss`, `left_page` called from app.py with
+  the page; boxes keyed per open via `po_opened`).
+- **Colour view on the first PO too** ("Indent vs this PO": Done green / Pending red / Extra yellow / Not on indent
+  orange), the same table as for later POs (`_earlier_pos(first=True)`).
+- UI check (`ui_tests/ui_check.py`) now opens the PO window on laptop and phone (seed indent IN-001, Zepto).
+
+### 10 Dec (TRIAL branch): live 6–10 Dec merged in
+
+- `main` (live, up to the 10 Dec common PO window) is merged into this branch with a three-way merge from the
+  5 Dec live commit 943cb65: inter-city indents (Customer city, Take from, Transfers code), labels, remark = spec,
+  delete line while editing, same SKU per variety, Bangalore spec-first remarks, Punnet lot, quota counters, the
+  ops-sheet sync for Mumbai (still skipped here: `trial_copy`), and the **common Upload PO window** (shown in place
+  on the trial's Upload PO panel).
+- **Kept as the trial's own**: the Glass pages (Home, All indents filters, Upload PO list + panel, Production sheet
+  views, Batching sheet chips), the trial's Pre Production menu and its Pre-Production Actual page (live's 8–9 Dec
+  Pre-Production Actual / Production Detail Process layout changes are **not** in the trial), no mails / sync / alerts.
+- The UI check runs here too (`python ui_tests/ui_check.py`); its Pre-Production Actual layout checks fail on the
+  trial's own design (expected).

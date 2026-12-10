@@ -26,6 +26,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(indents, "can_edit", lambda *a, **k: True)
     from tests.test_indents_flow import _masters
     monkeypatch.setattr(hourly.masters, "load_masters", _masters)
+    monkeypatch.setattr(hourly, "_SENT", set())
     return b, sent
 
 
@@ -80,6 +81,31 @@ def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env):
     assert set(log["kind"]) == {"hourly"} and set(log["status"]) == {"sent"}
     ok, msg = hourly.send_sample("me@x.com")
     assert ok and sent[-1]["To"] == "me@x.com" and sent[-1]["Subject"].startswith("[SAMPLE] Batching sheet")
+
+
+def test_hourly_two_triggers_at_once_send_once(env, monkeypatch):
+    """8 Dec: cron-job.org and a late GitHub run reached the app in the same second
+    and both sent the slot. Now the second waits for the first and skips."""
+    import threading
+    import time
+    b, sent = env
+    indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
+    recipients.upsert(Recipient("z@x.com", "Team", hourly=True), by="o")
+    real = mailer.deliver
+    monkeypatch.setattr(mailer, "deliver", lambda msg: (time.sleep(0.3), real(msg))[1])   # a slow send
+    at8 = config.now_ist().replace(hour=8, minute=0, second=0)
+    out = []
+    go = threading.Barrier(2)
+    runs = [threading.Thread(target=lambda: (go.wait(), out.append(hourly.run(now=at8)))) for _ in range(2)]
+    for t in runs:
+        t.start()
+    for t in runs:
+        t.join()
+    assert len(sent) == 1
+    assert sorted(r[0]["status"] for r in out) == ["sent", "skipped"]
+    # Mail_Log could not be written: this process still remembers the send
+    monkeypatch.setattr(recipients, "already_sent", lambda *a: False)
+    assert hourly.run(now=at8.replace(minute=30))[0]["status"] == "skipped" and len(sent) == 1
 
 
 def test_hourly_slot_window():

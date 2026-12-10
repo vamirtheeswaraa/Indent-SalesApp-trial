@@ -1,0 +1,55 @@
+name: App checks
+
+# 9 Dec (user): test the app on every push, without anyone opening it by hand.
+# 1) Unit tests (pytest) + pyflakes.
+# 2) UI check with Playwright: starts a local copy of the app with made-up sample data (ui_tests/seed.py;
+#    no Google sheet, no real users, no mails), signs in and checks every menu page on a laptop and a phone
+#    screen (ui_tests/ui_check.py). Screenshots are kept with the run ("ui-screenshots").
+# The live app is never touched. "Run workflow" on the Actions tab runs it by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest pyflakes
+      - name: pyflakes
+        run: python -m pyflakes core pages_src app.py ui_tests
+      - name: pytest
+        run: python -m pytest -q
+
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt playwright && python -m playwright install --with-deps chromium
+      - name: Sample data and a throw-away sign-in
+        run: python ui_tests/seed.py
+      - name: Start the app
+        run: |
+          nohup python -m streamlit run app.py --server.headless true --server.port 8501 > streamlit.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8501/_stcore/health && break; sleep 2; done
+      - name: UI check (laptop + phone)
+        run: python ui_tests/ui_check.py http://localhost:8501
+      - name: App log
+        if: always()
+        run: tail -n 80 streamlit.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: ui_shots/
+          retention-days: 14

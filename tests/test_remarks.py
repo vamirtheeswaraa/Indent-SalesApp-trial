@@ -15,7 +15,7 @@ def test_clean_remark():
 
 
 def test_line_round_trip_and_sheet_column():
-    assert TABS[INDENT_LINES][-1] == "remarks"
+    assert TABS[INDENT_LINES][-2:] == ["remarks", "customer_city"]     # 5 Dec: customer_city after remarks
     line = IndentLine.from_dict({"parent_sku": "Avocado", "customer_sku_name": "1Pc - Avocado", "lot": "Pcs",
                                  "qty": 5, "price": 1, "remarks": " green colour "})
     assert line.remarks == "green colour" and line.to_dict()["remarks"] == "green colour"
@@ -51,3 +51,34 @@ def test_batching_carries_remarks():
                                   "Customer SKU Name": "1Kg - Plum", "PO qty": 3}])
     assert list(v.columns)[-1] == "Remarks" and list(v["Remarks"]).count("green") == 1
     assert batching(df.drop(columns=["remarks"]), None)["Remarks"].eq("").all()
+
+
+def test_bangalore_remark_rule():
+    """7 Dec night (user): Bangalore works like Mumbai — a typed remark is the spec; not a must there (9 Dec)."""
+    from core import preprod
+    assert preprod.typed_city("PTP Bangalore") and preprod.typed_city("PTP Mumbai")
+    assert preprod.remark_must("PTP Mumbai", "2026-12-08")
+    assert not preprod.remark_must("PTP Bangalore", "2026-12-08")
+    assert not preprod.remark_must("PTP Bangalore", "2026-12-09")      # 9 Dec (user): not a must in Bangalore
+    assert not preprod.remark_must("PTP Bangalore", "2026-12-15") and preprod.remark_must("PTP Mumbai", "2026-12-15")
+    assert preprod.typed_counts("Apple Royal Gala 125 Counts . 240 Box") == ["125"]
+    assert preprod.typed_counts("120/125") == ["120", "125"] and preprod.typed_counts("Apple 150 Counts") == ["150"]
+    opts = {"Turkey": {"spec": ["110", "125", "135"]}}
+    assert preprod.with_remark(opts, "125 counts", "kg", preprod.typed_city("PTP Bangalore")) == {"Turkey": {"spec": ["125"]}}
+    assert preprod.with_remark(opts, "", "kg", True) == opts          # nothing typed: the mapped spec stays
+
+
+def test_spec_first_then_remark():
+    """10 Dec (user, Bangalore): '30 count / remark' — the spec is read from the start of the remark."""
+    from core import lots, preprod
+    assert preprod.spec_text("30 count / shiny, 240 box") == "30C" and preprod.spec_text("30/ ripe in 2 days") == "30"
+    assert preprod.spec_text("24 C /26C - 160grm ++") == "24C, 26C" and preprod.spec_text("18 MM") == "18mm"
+    assert preprod.spec_text("125 Counts . 240 Box") == "125C" and preprod.spec_text("Apple 150 Counts") == ""
+    assert preprod.typed_counts("30 count / pack 240 and 120", True) == ["30"]
+    assert preprod.typed_counts("24 C /26C - 160grm ++", True) == ["24", "26"]
+    assert preprod.typed_counts("Pls check & before dispatch ,30 C", True) == ["30"]      # no spec first: as before
+    assert preprod.typed_counts("120/125") == ["120", "125"]
+    assert preprod.spec_first_city("PTP Bangalore") and not preprod.spec_first_city("PTP Mumbai")
+    assert lots.detect_lot("1Punnet - Imported Blueberry") == "Pack"
+    assert lots.lot_size("1Punnet - Imported Blueberry") == "1 Punnet"
+    assert preprod.need_unit("1Punnet - Imported Blueberry", "Pack", "Blueberry") == ("punnets", 1.0)

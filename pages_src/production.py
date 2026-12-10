@@ -11,7 +11,7 @@ import streamlit as st
 from core import config, indents, masters, reports
 from core.auth import User
 from core.pdf_report import sections_pdf, table_pdf
-from core.production_calc import (batching, default_date, delivery_dates, filter_lines, make_ready,
+from core.production_calc import (batching, delivery_dates, filter_lines, make_ready,
                                   make_ready_by_customer, merge_sheet, add_facility, next_day_mask, not_in_base,
                                   production, sheet_rows, unmapped, with_po,
                                   MATCH, NO_PO, NOT_ON_INDENT, NOT_ON_PO, PO_HIGH, PO_LOW, STATUS_COLOURS)
@@ -51,10 +51,8 @@ def _filtered(user: User, prefix: str):
 
     dates = delivery_dates(current)
     counts = current.groupby("delivery_date")["indent_id"].nunique().to_dict()
-    options = dates + [ALL_DATES]
-    today = config.now_ist().date().isoformat()
-    pick = default_date(dates, today)
     today_d = config.now_ist().date()
+    today = today_d.isoformat()
 
     def _day(x: str) -> str:
         if x == ALL_DATES:
@@ -63,12 +61,21 @@ def _filtered(user: User, prefix: str):
             dd = date.fromisoformat(x)
         except ValueError:
             return x
-        word = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get((dd - today_d).days)
-        return (f"{word} · " if word else "") + dd.strftime("%a %d %b") + f" ({counts.get(x, 0)})"
+        return dd.strftime("%a %d %b") + f" ({counts.get(x, 0)})"
+    # 6 Dec (user): yesterday / today / tomorrow as buttons; older dates behind "All dates"
+    near = [date.fromordinal(today_d.toordinal() + k).isoformat() for k in (-1, 0, 1)]
+    recent = [x for x in dates if x in near]
+    pills = recent + [ALL_DATES]
     dk = f"{prefix}_date"
-    if st.session_state.get(dk) not in options:
-        st.session_state[dk] = pick if pick else ALL_DATES
-    d = st.segmented_control("Delivery date", options, key=dk, format_func=_day, required=True) or ALL_DATES
+    if st.session_state.get(dk) not in pills:
+        st.session_state[dk] = today if today in recent else (recent[0] if recent else ALL_DATES)
+    d = st.segmented_control("Delivery date", pills, key=dk, format_func=_day, required=True) or ALL_DATES
+    if d == ALL_DATES:
+        older = [x for x in dates if x not in recent]
+        if older:
+            pk = st.selectbox("Older date", [ALL_DATES] + older, key=f"{prefix}_older", format_func=_day)
+            if pk != ALL_DATES:
+                d = pk
     cities = sorted(current["city"].unique())
     if not user.sees_all_cities and len(user.cities) == 1:
         city = user.cities[0]               # mapped to one city: no city filter
@@ -77,7 +84,7 @@ def _filtered(user: User, prefix: str):
         ck = f"{prefix}_city"
         if st.session_state.get(ck) not in ["All cities"] + cities:
             st.session_state[ck] = "All cities"
-        city = st.pills("City", ["All cities"] + cities, key=ck) or "All cities"
+        city = st.pills("Dispatch City", ["All cities"] + cities, key=ck) or "All cities"
     scope = indents.scope_text(user)
     lines = filter_lines(current, delivery_date=None if d == ALL_DATES else d,
                          city=None if city == "All cities" else city, allowed_ids=None)
@@ -238,11 +245,124 @@ def render(user: User) -> None:
         _publish("Production sheet", PRODUCTION_TAB, show, lines, user, "ps")
 
 
+_EST_CSS = """<style>
+.est-wrap{overflow-x:auto;margin:.25rem 0 1.1rem}
+.est-cap{font-size:13px;color:#6b6a65;margin:.2rem 0 .35rem}
+.est-sheet{border-collapse:collapse;width:100%;font-size:12.5px;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.est-sheet th{background:#EAF3DE;color:#27500A;font-weight:500;text-align:left;padding:5px 6px;border:1px solid #cfd8c4;white-space:nowrap}
+.est-sheet td{padding:5px 6px;border:1px solid #e6e4dd;color:#1f1f1f;background:#fff;font-weight:400}
+.est-sheet td.mk{background:#E6F1FB;color:#0C447C}
+.st-key-est_tabs button{background:#fff!important;color:#5f5e5a!important;border:1px solid #d3d1c7!important;border-radius:8px!important;min-height:0!important;padding:3px 12px!important}
+.st-key-est_tabs button *{color:inherit!important;font-size:12.5px!important}
+.st-key-est_tabs button[data-testid="stBaseButton-pillsActive"]{background:#EAF3DE!important;color:#27500A!important;border-color:#97C459!important}
+</style>"""
+
+
+def _sheet_html(df: pd.DataFrame, mark: str = "") -> str:
+    """7 Dec (user): a table drawn like the Excel sheet (green header); `mark` = the column to tint."""
+    from html import escape
+    mk = ' class="mk"'
+    head = "".join(f"<th>{escape(str(c))}</th>" for c in df.columns)
+    body = "".join(
+        "<tr>" + "".join(f"<td{mk if c == mark else ''}>{escape('' if pd.isna(v) else str(v))}</td>"
+                         for c, v in zip(df.columns, row)) + "</tr>"
+        for row in df.itertuples(index=False, name=None))
+    return f"<div class='est-wrap'><table class='est-sheet'><tr>{head}</tr>{body}</table></div>"
+
+
+def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
+    """7 Dec (user): a compact estimate PDF: every item on ONE line (the font shrinks until the widest
+    table fits the page), everything centred, pale green header. sections = [(head, sub, table)]."""
+    from fpdf import FPDF
+
+    def t(v) -> str:
+        s = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
+        for a, b in (("≈", "~"), ("·", "-"), ("–", "-"), ("—", "-"), ("∩", "&")):
+            s = s.replace(a, b)
+        return s.encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_margins(8, 8, 8)
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    full, bottom = pdf.w - 16, pdf.h - 9
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_text_color(28, 107, 73)
+    pdf.cell(0, 7, t(title), align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(0, 4.5, t(label), align="C", new_x="LMARGIN", new_y="NEXT")
+    for head, sub, df in sections:
+        heads = [t(c) for c in df.columns]
+        rows = [[t(v) for v in r] for r in df.itertuples(index=False, name=None)]
+        size = 8.0
+        while True:
+            pdf.set_font("Helvetica", "B", size)
+            w = [pdf.get_string_width(x) for x in heads]
+            pdf.set_font("Helvetica", "", size)
+            for r in rows:
+                w = [max(a, pdf.get_string_width(v)) for a, v in zip(w, r)]
+            w = [x + 3.5 for x in w]
+            if sum(w) <= full or size <= 4.5:
+                break
+            size -= 0.25
+        if sum(w) > full:
+            w = [x * full / sum(w) for x in w]
+        h = size * 0.56
+        x0 = pdf.l_margin + (full - sum(w)) / 2
+
+        def header_row():
+            pdf.set_x(x0)
+            pdf.set_font("Helvetica", "B", size)
+            pdf.set_fill_color(234, 243, 222)
+            pdf.set_text_color(39, 80, 10)
+            pdf.set_draw_color(190, 200, 180)
+            for wi, hd in zip(w, heads):
+                pdf.cell(wi, h + 0.6, hd, border=1, align="C", fill=True)
+            pdf.ln(h + 0.6)
+            pdf.set_font("Helvetica", "", size)
+            pdf.set_text_color(30, 30, 30)
+
+        if pdf.get_y() + 14 + h * (1 + min(len(rows), 3)) > bottom:
+            pdf.add_page()
+        pdf.ln(3)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.set_text_color(28, 107, 73)
+        pdf.cell(0, 5.5, t(head + (f"  ({sub})" if sub else "")), align="C", new_x="LMARGIN", new_y="NEXT")
+        header_row()
+        for r in rows:
+            if pdf.get_y() + h > bottom:
+                pdf.add_page()
+                header_row()
+            pdf.set_x(x0)
+            for wi, v in zip(w, r):
+                pdf.cell(wi, h, v, border=1, align="C")
+            pdf.ln(h)
+    return bytes(pdf.output())
+
+
+def _estimate_xlsx(sheets: dict) -> bytes:
+    """7 Dec (user): the estimate Excel with every cell centred."""
+    import io
+    from openpyxl import load_workbook
+    from openpyxl.styles import Alignment
+    wb = load_workbook(io.BytesIO(reports.xlsx(sheets)))
+    mid = Alignment(horizontal="center", vertical="center")
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                cell.alignment = mid
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
-    """Owners' trial (23 Nov): the estimate from the New Mapping sheet (Combination 1). Need in pcs / kg
-    (firm) and a rough box range over the counts each country may be used at (customer spec ∩
-    country spec). Exact boxes come on Pre-production actual once a country is picked."""
+    """7 Dec (user): ONE Production estimate: a Summary (all customers clubbed, Parent SKU first) and the
+    customer-level tables, on screen and in one PDF / one Excel (Summary sheet first, then one per customer)."""
     from core import mapping_sheet, preprod
+    from html import escape
+    from pages_src.preprod_actual import _opts
     if st.session_state.get("ps_ctx", (None, ALL_DATES))[1] == ALL_DATES:
         st.info("Pick one delivery date.")
         return
@@ -256,26 +376,50 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
     if dem.empty:
         st.info("No items with a quantity for this date.")
         return
-    blocks = [(h, common.numbered(df)) for h, df in preprod.estimate_rows(dem, lambda r: _opts(m, data, r))]
-    st.caption("Trial, owners only. **Need** is firm (from the indents). **≈ Boxes** is a rough range over "
-               "the countries and counts allowed (customer spec ∩ country spec); the exact boxes come on "
-               "**Pre-production actual** once the country is picked.")
-    st.download_button("Excel", lambda: reports.xlsx({f"{i + 1} {h.split(' · ')[0]}"[:31]: df
-                                                      for i, (h, df) in enumerate(blocks)}),
-                       file_name=f"estimate_new_{label}.xlsx", mime=reports.XLSX, icon=":material/download:",
-                       key="est_xlsx", on_click="ignore")
-    last = None
+
+    def opts(r):
+        return _opts(m, data, r)
+
+    blocks = [(h, common.numbered(df).rename(columns={"#": "No."})) for h, df in preprod.estimate_rows(dem, opts)]
+    parts: dict = {}
+    for city, parent, df in preprod.consolidated(dem, opts, m.needs_variety):
+        d = df.drop(columns=["_lo", "_hi"], errors="ignore").copy()
+        if "Parent SKU" not in d.columns:
+            d.insert(0, "Parent SKU", parent)
+        parts.setdefault(city, []).append(d)
+    summ = [(city, common.numbered(pd.concat(v, ignore_index=True)).rename(columns={"#": "No."})) for city, v in parts.items()]
+    one = len(summ) == 1
+
+    def s_name(city) -> str:
+        return "Summary" if one else f"Summary {str(city).replace('PTP ', '')}"[:31]
+
+    def pdf():
+        secs = [(f"Summary · {city}", "all customers together", df) for city, df in summ]
+        return _estimate_pdf("Production estimate", label, secs + [(h, "", df) for h, df in blocks])
+
+    def excel():
+        sheets = {s_name(city): df for city, df in summ}
+        sheets.update({f"{i + 1} {h.split(' · ')[0]}"[:31]: df for i, (h, df) in enumerate(blocks)})
+        return _estimate_xlsx(sheets)
+
+    st.caption("**Summary** = all customers together. The customer sheets = each customer's own items. "
+               "The PDF and the Excel carry the summary and every customer.")
+    c = st.columns([1, 1, 4])
+    c[0].download_button("PDF", pdf, file_name=f"production_estimate_{label}.pdf", mime="application/pdf",
+                         icon=":material/picture_as_pdf:", width="stretch", key="est_pdf", on_click="ignore")
+    c[1].download_button("Excel", excel, file_name=f"production_estimate_{label}.xlsx", mime=reports.XLSX,
+                         icon=":material/download:", width="stretch", key="est_xlsx", on_click="ignore")
+    st.markdown(_EST_CSS, unsafe_allow_html=True)   # 7 Dec (user): no tabs: the summary on top, every customer below it
+    for city, df in summ:
+        st.markdown(f"<p class='est-cap'>Summary · {escape(str(city))}, all customers together</p>", unsafe_allow_html=True)
+        st.markdown(_sheet_html(df), unsafe_allow_html=True)
     for head, df in blocks:
-        who, _, city = head.rpartition(" · ")
-        if city != last:
-            st.markdown(f"### {city}")
-            last = city
-        st.markdown(f"**{who}**")
-        st.dataframe(df, hide_index=True, width="stretch")
+        st.markdown(f"<p class='est-cap'>{escape(str(head))}</p>", unsafe_allow_html=True)
+        st.markdown(_sheet_html(df), unsafe_allow_html=True)
 
 
 def _estimate_consolidated(lines: pd.DataFrame, m, label: str) -> None:
-    """Owners' trial (24 Nov): every customer clubbed, no names. Per fruit -> variety · country · box:
+    """Owners' trial (24 Nov): every customer clubbed, no names. Per fruit -> variety · box:
     the boxes to take out of primary at each count and in total."""
     from core import mapping_sheet, preprod
     if st.session_state.get("ps_ctx", (None, ALL_DATES))[1] == ALL_DATES:
@@ -295,7 +439,7 @@ def _estimate_consolidated(lines: pd.DataFrame, m, label: str) -> None:
     lo = sum(int(df["_lo"].sum()) for _, _, df in blocks)
     hi = sum(int(df["_hi"].sum()) for _, _, df in blocks)
     rows = sum(len(df) for _, _, df in blocks)
-    missing = sum(int((df["Variety · country"] == preprod.NO_VARIETY).sum()) for _, _, df in blocks)
+    missing = sum(int((df["Variety"] == preprod.NO_VARIETY).sum()) for _, _, df in blocks)
     c = st.columns(3)
     c[0].metric("Boxes / trays from primary", f"≈ {lo}" if lo == hi else f"≈ {lo}–{hi}")
     c[1].metric("Fruits · rows", f"{len({(ct, p) for ct, p, _ in blocks})} · {rows}")
@@ -304,10 +448,16 @@ def _estimate_consolidated(lines: pd.DataFrame, m, label: str) -> None:
                "(Combination 1) and its allowed counts. ≈ Boxes = all at the biggest count … all at the "
                "smallest count. Exact boxes are entered on **Pre-production actual**.")
     show = [(city, parent, common.numbered(df.drop(columns=["_lo", "_hi"]))) for city, parent, df in blocks]
-    st.download_button("Excel", lambda: reports.xlsx({f"{i + 1} {p} {ct.replace('PTP ', '')}"[:31]: df
-                                                      for i, (ct, p, df) in enumerate(show)}),
-                       file_name=f"estimate_consolidated_{label}.xlsx", mime=reports.XLSX,
-                       icon=":material/download:", key="estc_xlsx", on_click="ignore")
+    c = st.columns([1, 1, 4])        # 7 Dec (user): PDF and Excel side by side
+    c[0].download_button("PDF", lambda: sections_pdf("Production estimate (consolidated)", [label],
+                                                     [(f"{p} · {ct}", "", df) for ct, p, df in show],
+                                                     footer="MT Indent - production estimate", page_each=False),
+                         file_name=f"estimate_consolidated_{label}.pdf", mime="application/pdf",
+                         icon=":material/picture_as_pdf:", width="stretch", key="estc_pdf", on_click="ignore")
+    c[1].download_button("Excel", lambda: reports.xlsx({f"{i + 1} {p} {ct.replace('PTP ', '')}"[:31]: df
+                                                        for i, (ct, p, df) in enumerate(show)}),
+                         file_name=f"estimate_consolidated_{label}.xlsx", mime=reports.XLSX,
+                         icon=":material/download:", width="stretch", key="estc_xlsx", on_click="ignore")
     last = None
     for city, parent, df in show:
         if city != last:
@@ -394,16 +544,19 @@ def render_batching(user: User) -> None:
         common.sheet_error(e)
         return
     po_qty, po_ids, extras = _po_quantities(lines)
+    from core import transfers
+    take = transfers.read_take_from()
     parts = []
     for day, part in lines.groupby("delivery_date", sort=True):
         v = with_po(batching(part, m), po_qty, po_ids, [e for e in extras if e["day"] == day])
         v.insert(0, "Delivery date", day)
-        parts.append(add_facility(v, part))
+        parts.append(transfers.add_city_and_source(add_facility(v, part), part, take))   # 5 Dec: Mumbai
     view = pd.concat(parts, ignore_index=True)
     bat = common.numbered(view)
     has_var = bat["Variety"].astype(bool).any()
-    cols = ["Parent SKU", "Customer SKU Name"] + (["Variety"] if has_var else []) + \
-        ["Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status"]
+    has_src = "Take from" in bat.columns
+    cols = (["Customer city", "Take from"] if has_src else []) + ["Parent SKU", "Customer SKU Name"] + \
+        (["Variety"] if has_var else []) + ["Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status"]
     has_rem = bat["Remarks"].astype(bool).any()          # 30 Nov: shown on screen / PDF only when any line has one
     has_ref = bat["PO no"].astype(bool).any() or bat["PO time"].astype(bool).any()   # 2 Dec: PO-only rows, per PO
     cols += (["PO no", "PO time"] if has_ref else []) + (["Remarks"] if has_rem else [])
@@ -478,6 +631,54 @@ def render_batching(user: User) -> None:
                          file_name=f"batching_{label}.csv",
                          mime="text/csv", icon=":material/download:", width="stretch")
     _sync_batching_tab(view.drop(columns=["Delivery date"]), lines)
+
+
+def _take_from_editor(bat: pd.DataFrame, lines: pd.DataFrame, user: User) -> None:
+    """5 Dec (user): the warehouse picks, per line, the facility the stock is taken from. Lines of one indent
+    can come from different facilities. Saved to the Take_From tab (last row wins); the Inter-city transfer
+    and Pre-Production Actual start from it."""
+    from core import transfers
+    from core.sheets import get_backend
+    rows = bat[[bool(config.stock_facilities(c)) for c in bat["City"]]]
+    rows = rows[rows["Status"] != NOT_ON_INDENT] if not rows.empty else rows
+    if rows.empty:
+        return
+    missing = int((rows["Take from"] == "").sum())
+    st.markdown("#### Take from · warehouse")
+    st.caption("Pick the facility each line's stock is taken from. "
+               + (f"**{missing} line(s) not set yet.**" if missing else "Every line is set."))
+    parent = {(transfers.k(c), transfers.k(cu), transfers.k(n)): p for c, cu, n, p in
+              zip(lines["city"], lines["customer"], lines["customer_sku_name"], lines["parent_sku"])}
+    ed = pd.DataFrame({
+        "Take from": [x or transfers.CHOOSE for x in rows["Take from"]],
+        "Delivery date": rows["Delivery date"].astype(str).values, "City": rows["City"].values,
+        "Customer": rows["Customer"].values, "Delivery point": rows["Delivery point"].values,
+        "Customer city": rows["Customer city"].values, "Customer SKU Name": rows["Customer SKU Name"].values,
+        "Variety": (rows["Variety"].values if "Variety" in rows.columns else [""] * len(rows)),
+        "Indent qty": [fmt_num(x) if x not in (None, "") and not pd.isna(x) else "" for x in rows["Indent qty"]]})
+    opts = [transfers.CHOOSE] + list(dict.fromkeys(f for c in ed["City"].unique() for f in config.stock_facilities(c)))
+    nonce = st.session_state.get("tf_nonce", 0)
+    out = st.data_editor(ed, hide_index=True, width="stretch", key=f"tf_ed_{nonce}",
+                         disabled=[c for c in ed.columns if c != "Take from"],
+                         column_config={"Take from": st.column_config.SelectboxColumn(
+                             "Take from ✎", options=opts, required=True, width="medium")})
+    changed = [i for i in range(len(ed)) if out["Take from"].iloc[i] != ed["Take from"].iloc[i]]
+    if st.button(f"Save facilities · {len(changed)} changed" if changed else "Save facilities", type="primary",
+                 icon=":material/save:", key="tf_save", disabled=not changed):
+        recs = [{"delivery_date": ed["Delivery date"].iloc[i], "city": ed["City"].iloc[i],
+                 "customer": ed["Customer"].iloc[i], "store": ed["Delivery point"].iloc[i],
+                 "customer_sku_name": ed["Customer SKU Name"].iloc[i], "variety": ed["Variety"].iloc[i],
+                 "parent_sku": parent.get((transfers.k(ed["City"].iloc[i]), transfers.k(ed["Customer"].iloc[i]),
+                                           transfers.k(ed["Customer SKU Name"].iloc[i])), ""),
+                 "take_from": out["Take from"].iloc[i]} for i in changed]
+        try:
+            n = transfers.save_take_from(get_backend(), recs, user.email)
+        except SheetError as e:
+            common.sheet_error(e, "Facilities not saved.")
+            return
+        st.session_state["tf_nonce"] = nonce + 1
+        common.flash("success", f"Saved the facility of {n} line(s).")
+        st.rerun()
 
 
 def _po_quantities(lines: pd.DataFrame) -> tuple[dict, set, list[dict]]:

@@ -250,6 +250,115 @@ def _friendly(code: int | None, err: Exception) -> str:
     return f"Could not reach Google Sheets ({err})."
 
 
+# Measurement only (see docs/sheets-monitoring.md). Order = order in the hourly result line.
+QUOTA_STATS = {"calls": 0, "retry": 0, "gaveup": 0, "mapping_fallback": 0,
+               "calls_dispatch": 0, "calls_mapping": 0,
+               "down_retry": 0, "down_gaveup": 0, "net_retry": 0, "net_gaveup": 0}
+
+
+# Per tab (9 Dec): Google requests per tab, split into reads and writes, for the hourly result line
+# (`quota_tabs=`). Main-sheet tabs by name, New Mapping tabs as "Map:<tab>", the ops sheets as
+# "Ops:<city>". A request that touches no one tab (opening a sheet, listing its tabs) counts under
+# "(sheet info)". One batched read of several tabs is one request but counts 1 read for each tab.
+TAB_STATS: dict[str, list[int]] = {}     # label -> [reads, writes]
+_TAB_SCOPE = threading.local()
+
+
+class tab_scope:
+    """`with tab_scope("Indent_Lines", "w"):` - Google requests inside count for that tab.
+    Measurement only: never changes what is read or written."""
+
+    def __init__(self, label, kind: str = "r"):
+        self.labels = [label] if isinstance(label, str) else list(label)
+        self.kind = 1 if kind == "w" else 0
+
+    def __enter__(self):
+        self.prev = getattr(_TAB_SCOPE, "cur", None)
+        _TAB_SCOPE.cur = (self.labels, self.kind)
+        return self
+
+    def __exit__(self, *exc):
+        _TAB_SCOPE.cur = self.prev
+        return False
+
+
+def current_tabs() -> list[str]:
+    """The labels of the tab scope in force (for a write inside a read scope)."""
+    cur = getattr(_TAB_SCOPE, "cur", None)
+    return list(cur[0]) if cur else ["(sheet info)"]
+
+
+def _count_tab() -> None:
+    labels, kind = getattr(_TAB_SCOPE, "cur", None) or (["(sheet info)"], 0)
+    for label in labels:
+        TAB_STATS.setdefault(label, [0, 0])[kind] += 1
+
+
+def tab_report(reset: bool = True) -> str:
+    """'quota_tabs=Indent_Lines:42r/9w;...' busiest first (spaces in names become '_')."""
+    items = sorted(TAB_STATS.items(), key=lambda kv: (-(kv[1][0] + kv[1][1]), kv[0]))
+    if reset:
+        TAB_STATS.clear()
+    body = ";".join(f"{k.replace(' ', '_')}:{r}r/{w}w" for k, (r, w) in items)
+    return f"quota_tabs={body or '-'}"
+
+
+def _log(event: str, count: bool = True, **fields) -> None:
+    """One line to the server log. Never writes to a sheet."""
+    if count and event in QUOTA_STATS:
+        QUOTA_STATS[event] += 1
+    extra = " ".join(f"{k}={v}" for k, v in fields.items())
+    print(f"[sheets] {event} {extra}".rstrip(), flush=True)
+
+
+def _kind(code: int | None, network: bool = False) -> str | None:
+    """Which counter family an error belongs to: '' = quota (429), 'down_' = Google temporarily
+    unavailable (500-504), 'net_' = connection dropped / timed out, None = not counted (403, 404 …)."""
+    if network:
+        return "net_"
+    if code == 429:
+        return ""
+    if code in _RETRY_CODES:
+        return "down_"
+    return None
+
+
+def _note(event: str, kind: str | None, code: int | None, op: str, src: str, **fields) -> None:
+    """Count a retry / give-up in its family and write its log line (logged even when not counted)."""
+    key = None if kind is None else f"{kind}{event}"
+    if key in QUOTA_STATS:
+        QUOTA_STATS[key] += 1
+    _log(event, count=False, code=code, **fields, op=op, src=src)
+
+
+def counted(src: str, fn, *args, **kwargs):
+    """One direct Google request that has no retry (src 'dispatch' or 'mapping'): count it, note a
+    failure, and hand back the result or the very same error, unchanged."""
+    QUOTA_STATS[f"calls_{src}"] += 1
+    _count_tab()
+    try:
+        return fn(*args, **kwargs)
+    except Exception as e:
+        import gspread
+        import requests
+        op = getattr(fn, "__name__", "?")
+        if isinstance(e, gspread.exceptions.APIError):
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            _note("gaveup", _kind(code), code, op, src, attempts=1)
+        elif isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+            _note("gaveup", _kind(None, network=True), None, op, src, attempts=1)
+        raise
+
+
+def quota_report(reset: bool = True) -> str:
+    """Compact summary for the hourly result line."""
+    s = dict(QUOTA_STATS)
+    if reset:
+        for k in QUOTA_STATS:
+            QUOTA_STATS[k] = 0
+    return " ".join(f"quota_{k}={v}" for k, v in s.items()) + " " + tab_report(reset)
+
+
 class GoogleBackend(_Base):
     mode = "gsheets"
 
@@ -273,6 +382,8 @@ class GoogleBackend(_Base):
     def _call(self, fn, *args, **kwargs):
         import requests
 
+        QUOTA_STATS["calls"] += 1
+        _count_tab()
         for attempt in range(len(_RETRY_DELAYS) + 1):
             try:
                 return fn(*args, **kwargs)
@@ -280,13 +391,21 @@ class GoogleBackend(_Base):
                 resp = getattr(e, "response", None)
                 code = getattr(resp, "status_code", None)
                 if code in _RETRY_CODES and attempt < len(_RETRY_DELAYS):
+                    _note("retry", _kind(code), code, getattr(fn, "__name__", "?"), "main",
+                          attempt=attempt + 1)
                     time.sleep(_RETRY_DELAYS[attempt])
                     continue
+                _note("gaveup", _kind(code), code, getattr(fn, "__name__", "?"), "main",
+                      attempts=attempt + 1)
                 raise SheetError(_friendly(code, e)) from e
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
                 if attempt < len(_RETRY_DELAYS):
+                    _note("retry", _kind(None, network=True), None, getattr(fn, "__name__", "?"), "main",
+                          attempt=attempt + 1)
                     time.sleep(_RETRY_DELAYS[attempt])
                     continue
+                _note("gaveup", _kind(None, network=True), None, getattr(fn, "__name__", "?"), "main",
+                      attempts=attempt + 1)
                 raise SheetError(_friendly(None, e)) from e
             except self._gspread.exceptions.SpreadsheetNotFound as e:
                 raise SheetError(_friendly(404, e)) from e
@@ -321,48 +440,53 @@ class GoogleBackend(_Base):
         if not wanted:
             return out
         ranges = ["'" + t.replace("'", "''") + "'" for t in wanted]
-        resp = self._call(self.ss.values_batch_get, ranges,
-                          params={"valueRenderOption": "UNFORMATTED_VALUE",
-                                  "dateTimeRenderOption": "FORMATTED_STRING"})
+        with tab_scope(wanted, "r"):
+            resp = self._call(self.ss.values_batch_get, ranges,
+                              params={"valueRenderOption": "UNFORMATTED_VALUE",
+                                      "dateTimeRenderOption": "FORMATTED_STRING"})
         for tab, vr in zip(wanted, resp.get("valueRanges", [])):
             out[tab] = vr.get("values", [])
         return out
 
     def _append_raw(self, tab, rows):
         ws = self._worksheet(tab)
-        resp = self._call(ws.append_rows, rows, value_input_option="RAW",
-                          insert_data_option="INSERT_ROWS", table_range="A1")
-        return _parse_updated_range(((resp or {}).get("updates") or {}).get("updatedRange", ""))
+        with tab_scope(tab, "w"):
+            resp = self._call(ws.append_rows, rows, value_input_option="RAW",
+                              insert_data_option="INSERT_ROWS", table_range="A1")
+            return _parse_updated_range(((resp or {}).get("updates") or {}).get("updatedRange", ""))
 
     def _update_raw(self, tab, row, cells):
         from gspread.utils import rowcol_to_a1
 
         ws = self._worksheet(tab)
-        data = [{"range": rowcol_to_a1(row, c + 1), "values": [[v]]} for c, v in cells.items()]
-        self._call(ws.batch_update, data, value_input_option="RAW")
+        with tab_scope(tab, "w"):
+            data = [{"range": rowcol_to_a1(row, c + 1), "values": [[v]]} for c, v in cells.items()]
+            self._call(ws.batch_update, data, value_input_option="RAW")
 
     def highlight(self, tab, first_row, last_row, cols, rgb=(1.0, 0.95, 0.6)):
         from gspread.utils import rowcol_to_a1
 
         ws = self._worksheet(tab)
-        fmt = {"backgroundColor": {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}}
-        for c in cols:
-            rng = f"{rowcol_to_a1(first_row, c + 1)}:{rowcol_to_a1(last_row, c + 1)}"
-            self._call(ws.format, rng, fmt)
+        with tab_scope(tab, "w"):
+            fmt = {"backgroundColor": {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}}
+            for c in cols:
+                rng = f"{rowcol_to_a1(first_row, c + 1)}:{rowcol_to_a1(last_row, c + 1)}"
+                self._call(ws.format, rng, fmt)
 
     def color_rows(self, tab, n_cols, groups, n_rows=0):
         from gspread.utils import rowcol_to_a1
 
         ws = self._worksheet(tab)
-        last = rowcol_to_a1(max(ws.row_count, n_rows, 1), max(n_cols, 1))
-        fmts = [{"range": f"A1:{last}", "format": {"backgroundColor": {"red": 1, "green": 1, "blue": 1},
-                                                   "textFormat": {"bold": False}}},
-                {"range": f"A1:{rowcol_to_a1(1, max(n_cols, 1))}", "format": {"textFormat": {"bold": True}}}]
-        for rgb, rows in groups.items():
-            for r in rows:
-                fmts.append({"range": f"{rowcol_to_a1(r, 1)}:{rowcol_to_a1(r, n_cols)}",
-                             "format": {"backgroundColor": {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}}})
-        self._call(ws.batch_format, fmts)
+        with tab_scope(tab, "w"):
+            last = rowcol_to_a1(max(ws.row_count, n_rows, 1), max(n_cols, 1))
+            fmts = [{"range": f"A1:{last}", "format": {"backgroundColor": {"red": 1, "green": 1, "blue": 1},
+                                                       "textFormat": {"bold": False}}},
+                    {"range": f"A1:{rowcol_to_a1(1, max(n_cols, 1))}", "format": {"textFormat": {"bold": True}}}]
+            for rgb, rows in groups.items():
+                for r in rows:
+                    fmts.append({"range": f"{rowcol_to_a1(r, 1)}:{rowcol_to_a1(r, n_cols)}",
+                                 "format": {"backgroundColor": {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}}})
+            self._call(ws.batch_format, fmts)
 
     def color_cells(self, tab, n_cols, col, groups, n_rows=0):
         from gspread.utils import rowcol_to_a1
@@ -387,37 +511,41 @@ class GoogleBackend(_Base):
 
     def _delete_raw(self, tab, first, last):
         ws = self._worksheet(tab)
-        self._call(ws.delete_rows, first, last)
+        with tab_scope(tab, "w"):
+            self._call(ws.delete_rows, first, last)
 
     def _replace_raw(self, tab, values):
         ws = self._worksheet(tab)
-        need_rows, need_cols = max(len(values), 1) + 10, max((len(r) for r in values), default=1)
-        if ws.row_count < need_rows:
-            self._call(ws.add_rows, need_rows - ws.row_count)
-        if ws.col_count < need_cols:
-            self._call(ws.add_cols, need_cols - ws.col_count)
-        self._call(ws.clear)
-        if values:
-            self._call(ws.update, range_name="A1", values=values, value_input_option="RAW")
+        with tab_scope(tab, "w"):
+            need_rows, need_cols = max(len(values), 1) + 10, max((len(r) for r in values), default=1)
+            if ws.row_count < need_rows:
+                self._call(ws.add_rows, need_rows - ws.row_count)
+            if ws.col_count < need_cols:
+                self._call(ws.add_cols, need_cols - ws.col_count)
+            self._call(ws.clear)
+            if values:
+                self._call(ws.update, range_name="A1", values=values, value_input_option="RAW")
 
     def _create_tab(self, tab, header):
-        ws = self._call(self.ss.add_worksheet, title=tab, rows=1000, cols=max(len(header), 8))
-        if header:
-            self._call(ws.update, range_name="A1", values=[header], value_input_option="RAW")
-        try:
-            self._call(ws.freeze, rows=1)
-        except SheetError:
-            pass
-        self._ws[tab] = ws
-        self._tabs_cache = None
-        self._headers[tab] = list(header)
+        with tab_scope(tab, "w"):
+            ws = self._call(self.ss.add_worksheet, title=tab, rows=1000, cols=max(len(header), 8))
+            if header:
+                self._call(ws.update, range_name="A1", values=[header], value_input_option="RAW")
+            try:
+                self._call(ws.freeze, rows=1)
+            except SheetError:
+                pass
+            self._ws[tab] = ws
+            self._tabs_cache = None
+            self._headers[tab] = list(header)
 
     def _set_header(self, tab, header):
         ws = self._worksheet(tab)
-        if ws.col_count < len(header):
-            self._call(ws.add_cols, len(header) - ws.col_count)
-        self._call(ws.update, range_name="A1", values=[header], value_input_option="RAW")
-        self._headers[tab] = list(header)
+        with tab_scope(tab, "w"):
+            if ws.col_count < len(header):
+                self._call(ws.add_cols, len(header) - ws.col_count)
+            self._call(ws.update, range_name="A1", values=[header], value_input_option="RAW")
+            self._headers[tab] = list(header)
 
     def sheet_url(self) -> str:
         return f"https://docs.google.com/spreadsheets/d/{self.sheet_id}/edit"
@@ -565,9 +693,11 @@ def make_backend():
     if seed.is_dir():
         import shutil
         from core.schema import (ACCESS, BATCHING_MASTER, BATCHING_PLAN, DISPATCH_LINES, OUTPUT_TABS,
-                                 PO_ITEM_MAP, PREPROD_ACTUAL, PREPROD_FREEZE, RETURN_LINES, RETURN_GRADING, RETURN_USE)
+                                 PO_ITEM_MAP, PREPROD_ACTUAL, PREPROD_FREEZE, RETURN_LINES, RETURN_GRADING, RETURN_USE,
+                                 TAKE_FROM, TRANSFER_LINES, TRANSFER_RECEIPTS)
         keep = set(OUTPUT_TABS) | {ACCESS, PO_ITEM_MAP, BATCHING_MASTER, PREPROD_ACTUAL, PREPROD_FREEZE,
-                                   BATCHING_PLAN, DISPATCH_LINES, RETURN_LINES, RETURN_GRADING, RETURN_USE}
+                                   BATCHING_PLAN, DISPATCH_LINES, RETURN_LINES, RETURN_GRADING, RETURN_USE,
+                                   TAKE_FROM, TRANSFER_LINES, TRANSFER_RECEIPTS}
         LOCAL_DATA_DIR.mkdir(parents=True, exist_ok=True)
         seed_names = {f.name for f in seed.glob("*.csv")}
         for f in seed.glob("*.csv"):

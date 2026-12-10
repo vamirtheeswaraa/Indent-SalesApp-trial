@@ -24,6 +24,7 @@ import datetime as dt
 import pandas as pd
 
 from core import config
+from core.sheets import counted, current_tabs, tab_scope
 
 WIDTH = 14          # A..N once the tab has its Facility column (27 Nov); A..M before that
 FAC = 2             # Facility sits after City (column C)
@@ -49,14 +50,34 @@ def tab_gid() -> int:
         return 0
 
 
-def _worksheet(client):
-    ss = client.open_by_key(sheet_id())
-    if tab_gid():
+def targets() -> list[dict]:
+    """One entry per ops sheet to keep in sync. Default: Bangalore + Mumbai.
+    Override with secret `dispatch_sheets` = [{id, gid, tab, cities, from}, ...]."""
+    cfg = config.get("dispatch_sheets", None)
+    if cfg:
+        return [dict(t) for t in cfg]
+    return [
+        {"id": sheet_id(), "gid": tab_gid(), "tab": tab_name(),
+         "cities": ["PTP Bangalore"], "from": start_date()},
+        {"id": str(config.get("dispatch_sheet_id_mumbai",
+                              "11KalaFGUHUPX-gWH3Rrbz3_6Bawj7ulckcp9BRg81QM")).strip(),
+         "gid": int(config.get("dispatch_sheet_gid_mumbai", 0) or 0),
+         "tab": str(config.get("dispatch_sheet_tab_mumbai", "Auto")).strip(),
+         "cities": ["PTP Mumbai"],
+         "from": str(config.get("dispatch_sync_from_mumbai", "2026-12-06")).strip()[:10]},
+    ]
+
+
+def _worksheet(client, tgt: dict | None = None):
+    tgt = tgt or {}
+    ss = counted("dispatch", client.open_by_key, str(tgt.get("id") or sheet_id()))
+    gid = int(tgt.get("gid") or tab_gid() or 0)
+    if gid:
         try:
-            return ss.get_worksheet_by_id(tab_gid())
+            return counted("dispatch", ss.get_worksheet_by_id, gid)
         except Exception:  # noqa: BLE001 - fall back to the name
             pass
-    return ss.worksheet(tab_name())
+    return counted("dispatch", ss.worksheet, str(tgt.get("tab") or tab_name()))
 
 
 def cities() -> set[str]:
@@ -186,16 +207,17 @@ def _date_text(s: int) -> str:
 
 # ------------------------------------------------------------------ building + writing
 
-def build(lines: pd.DataFrame, m, days: list[str]) -> list[dict]:
-    """Current indent lines (all cities) -> rows for the tab (only `cities()`, only `days`)."""
+def build(lines: pd.DataFrame, m, days: list[str], city_set: set[str] | None = None) -> list[dict]:
+    """Current indent lines (all cities) -> rows for the tab (only `city_set`, only `days`)."""
     from core import indents
     from core.production_calc import batching, with_po
     from pages_src.production import _po_quantities
 
+    cs = city_set if city_set is not None else cities()
     cur = indents.current_rows(lines)
     if cur.empty:
         return []
-    cur = cur[cur["city"].map(_cf).isin(cities()) & cur["delivery_date"].astype(str).str[:10].isin(days)]
+    cur = cur[cur["city"].map(_cf).isin(cs) & cur["delivery_date"].astype(str).str[:10].isin(days)]
     if cur.empty:
         return []
     po_qty, po_ids, extras = _po_quantities(cur)
@@ -239,51 +261,70 @@ def write(ws, p: dict, fac: bool = True) -> int:
     for row, vals, status in p["update"]:
         data.append({"range": f"A{row}:{last}{row}", "values": [cut(vals)]})
         fmts.append((row, row, status))
-    if p["append"]:
-        start = p["append_at"]
-        end = start + len(p["append"]) - 1
-        if ws.row_count < end:
-            ws.add_rows(end - ws.row_count + 50)
-        data.append({"range": f"A{start}:{last}{end}", "values": [cut(v) for v, _ in p["append"]]})
-        fmts += [(start + i, start + i, s) for i, (_, s) in enumerate(p["append"])]
-    if not data:
-        return 0
-    ws.batch_update(data, value_input_option="USER_ENTERED")
-    ws.batch_format([{"range": f"A{a}:{last}{b}",
-                      "format": {"backgroundColor": dict(zip(("red", "green", "blue"), COLOURS.get(s, WHITE)))}}
-                     for a, b, s in fmts])
+    with tab_scope(current_tabs(), "w"):     # measurement only (counts as writes to this ops tab)
+        if p["append"]:
+            start = p["append_at"]
+            end = start + len(p["append"]) - 1
+            if ws.row_count < end:
+                counted("dispatch", ws.add_rows, end - ws.row_count + 50)
+            data.append({"range": f"A{start}:{last}{end}", "values": [cut(v) for v, _ in p["append"]]})
+            fmts += [(start + i, start + i, s) for i, (_, s) in enumerate(p["append"])]
+        if not data:
+            return 0
+        counted("dispatch", ws.batch_update, data, value_input_option="USER_ENTERED")
+        counted("dispatch", ws.batch_format,
+                [{"range": f"A{a}:{last}{b}",
+                  "format": {"backgroundColor": dict(zip(("red", "green", "blue"), COLOURS.get(s, WHITE)))}}
+                 for a, b, s in fmts])
     return len(data)
 
 
+def _sync_one(client, tgt: dict, lines: pd.DataFrame, m, today: dt.date) -> str:
+    frm = str(tgt.get("from") or start_date()).strip()[:10]
+    days = [(today + dt.timedelta(days=k)).isoformat() for k in range(-days_back(), 2)]
+    days = [d for d in days if d >= frm]
+    if not days:
+        return "before the start date"
+    cs = {_cf(c) for c in (tgt.get("cities") or [])}
+    new = build(lines, m, days, cs)
+    ws = _worksheet(client, tgt)
+    head = counted("dispatch", ws.get, "A1:N1")
+    fac = has_facility(head[0] if head else [])
+    existing = counted("dispatch", ws.get, "A2:N" if fac else "A2:M",
+                       value_render_option="UNFORMATTED_VALUE",
+                       date_time_render_option="SERIAL_NUMBER")
+    if not fac:
+        existing = widen(existing)
+        for x in new:  # no Facility column on this tab: nothing to compare or write there
+            x["values"][FAC] = ""
+    p = plan(existing, new, {serial(d) for d in days}, cs)
+    n = write(ws, p, fac)
+    return f"{len(p['update'])} updated, {len(p['append'])} added" if n else "up to date"
+
+
 def sync(backend=None, lines: pd.DataFrame | None = None, m=None, today: dt.date | None = None) -> str:
-    """Bring the tab up to date for the last `days_back()` days, today and tomorrow. Never raises."""
+    """Bring every ops tab in `targets()` up to date (last `days_back()` days + tomorrow). Never raises."""
     if config.trial_copy():
         return "skipped: trial copy"
     try:
         from core import indents, masters
         b = backend or indents.get_backend()
         client = getattr(b, "client", None)
-        if client is None or not sheet_id():
+        if client is None:
             return "skipped: no Google connection"
         today = today or config.now_ist().date()
-        days = [(today + dt.timedelta(days=k)).isoformat() for k in range(-days_back(), 2)]
-        days = [d for d in days if d >= start_date()]
-        if not days:
-            return "skipped: before the start date"
         lines = lines if lines is not None else indents.prepare(b.read(indents.INDENT_LINES))
         m = m if m is not None else masters.load_masters()
-        new = build(lines, m, days)
-        ws = _worksheet(client)
-        head = ws.get("A1:N1")
-        fac = has_facility(head[0] if head else [])
-        existing = ws.get("A2:N" if fac else "A2:M", value_render_option="UNFORMATTED_VALUE",
-                          date_time_render_option="SERIAL_NUMBER")
-        if not fac:
-            existing = widen(existing)
-            for x in new:                     # no Facility column yet: nothing to compare or write there
-                x["values"][FAC] = ""
-        p = plan(existing, new, {serial(d) for d in days}, cities())
-        n = write(ws, p, fac)
-        return f"ok: {len(p['update'])} updated, {len(p['append'])} added" if n else "ok: up to date"
+        out = []
+        for tgt in targets():
+            if not str(tgt.get("id") or "").strip():
+                continue
+            label = (tgt.get("cities") or ["?"])[0]
+            try:
+                with tab_scope(f"Ops:{label}", "r"):    # measurement only; write() counts its own as writes
+                    out.append(f"{label}: {_sync_one(client, tgt, lines, m, today)}")
+            except Exception as e:  # noqa: BLE001 - one tab failing must not stop the others
+                out.append(f"{label} error {type(e).__name__}: {e}")
+        return "ok: " + " | ".join(out) if out else "skipped: no targets"
     except Exception as e:  # noqa: BLE001 - only a copy for the ops team; the next save tries again
         return f"error {type(e).__name__}: {e}"

@@ -140,7 +140,7 @@ def demand(lines: pd.DataFrame, by_variety: bool = False) -> pd.DataFrame:
     `by_variety` (estimates, 24 Nov): the same SKU with two varieties (WH1 Gala, WH2 Queen) -> two rows."""
     from core.production_calc import customer_group
     cols = ["city", "group", "customer", "customer_sku_name", "parent_sku", "variety", "qty", "unit", "per",
-            "need", "indents"]
+            "need", "indents", "remarks"]
     if lines is None or lines.empty:
         return pd.DataFrame(columns=cols)
     df = lines.copy()
@@ -161,7 +161,10 @@ def demand(lines: pd.DataFrame, by_variety: bool = False) -> pd.DataFrame:
         rows.append({"city": _c(city), "group": group, "customer": _c(first["customer"]),
                      "customer_sku_name": first["_name"], "parent_sku": _c(first.get("parent_sku")),
                      "variety": _c(first.get("variety")), "qty": qty, "unit": unit, "per": per,
-                     "need": round(qty * per, 3), "indents": ", ".join(sorted(set(g["indent_id"])))})
+                     "need": round(qty * per, 3), "indents": ", ".join(sorted(set(g["indent_id"]))),
+                     "remarks": (" | ".join(dict.fromkeys(_c(x) for x in g["remarks"]
+                                                          if _c(x) and _c(x).lower() not in ("nan", "none")))
+                                 if "remarks" in g.columns else "")})
     out = pd.DataFrame(rows, columns=cols)
     return out.sort_values(["city", "group", "parent_sku", "customer_sku_name"],
                            key=lambda s: s.astype(str).str.casefold()).reset_index(drop=True)
@@ -415,11 +418,147 @@ def _clear() -> None:
 
 # ------------------------------------------------------------------ estimate (new sheet)
 
-def box_range(need: float, unit: str, opts: dict[str, dict], parent: str = "") -> str:
+_CNT_UNIT = r"(counts?|cnt|ct|c|mm|m)"
+_SEG_FULL = re.compile(rf"^\s*(\d+(?:\.\d+)?)\s*{_CNT_UNIT}?\s*\.?\s*$", re.I)      # '30', '30 count', '16mm'
+_SEG_HEAD = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(counts?|cnt|ct|c|mm)\b", re.I)     # '26C - 160 g ++'
+
+
+def spec_part(remark) -> list[tuple[str, str]]:
+    """10 Dec (user, Bangalore): the spec is typed first, then '/' and the free remark ('30 count / shiny',
+    '24 C /26C - 160 g'). The leading '/' parts that are a count or size -> [(number, unit)]; [] when the
+    remark does not start with one. Words after the spec are never read as counts."""
+    out: list[tuple[str, str]] = []
+    for seg in str(remark or "").split("/"):
+        m = _SEG_FULL.match(seg) or _SEG_HEAD.match(seg)
+        if not m:
+            break
+        out.append((m.group(1), (m.group(2) or "").lower()))
+    return out
+
+
+def spec_text(remark) -> str:
+    """The spec typed at the start of a remark, written our way: '30 count / shiny' -> '30C', '24 C /26C' ->
+    '24C, 26C', '16 MM' -> '16mm'. '' when the remark does not start with a spec."""
+    out = []
+    for n, u in spec_part(remark):
+        label = f"{n}C" if u in ("c", "ct", "cnt", "count", "counts") else f"{n}mm" if u == "mm" \
+            else f"{n}{u.upper()}"
+        if label not in out:
+            out.append(label)
+    return ", ".join(out)
+
+
+def spec_first_city(city) -> bool:
+    """Cities that type 'spec / remark' (secret `remark_spec_first_cities`, default Bangalore)."""
+    try:
+        words = config.get("remark_spec_first_cities", ["Bangalore"]) or []
+    except Exception:  # noqa: BLE001
+        words = ["Bangalore"]
+    words = [words] if isinstance(words, str) else list(words)
+    return any(str(w).strip().casefold() in str(city).casefold() for w in words if str(w).strip())
+
+
+def typed_counts(remark, spec_first: bool = False) -> list[str]:
+    """6 Dec (user): the numbers typed on the indent line ('120/125', '16 C', '33/36') = the counts / sizes
+    the customer wants that day. Weights ('200 g', '1 kg'), percentages and quantities ('240 Box', '10 trays')
+    are not counts. spec_first (10 Dec, Bangalore): when the remark starts with a spec ('30 count / ...'),
+    only that spec is read."""
+    if spec_first:
+        lead = list(dict.fromkeys(n for n, _ in spec_part(remark)))
+        if lead:
+            return lead
+    out: list[str] = []
+    for n, u in re.findall(r"(\d+(?:\.\d+)?)\s*(kg|gms?|grams?|g\b|%|box(?:es)?\b|trays?\b|punnets?\b)?",
+                           str(remark or ""), flags=re.I):
+        if not u and 8 <= float(n) <= 400 and n not in out:
+            out.append(n)
+    return out
+
+
+def typed_city(city) -> bool:
+    """7 Dec (user): cities where the count typed on the indent line is THE count to send, for kg and punnet
+    lines too. 7 Dec night (user): Bangalore as well, so every city now (secret `remark_optional_cities`,
+    default none, can leave a city out). A line with nothing typed keeps its mapped spec."""
+    try:
+        optional = config.get("remark_optional_cities", []) or []
+    except Exception:  # noqa: BLE001
+        optional = []
+    optional = [optional] if isinstance(optional, str) else list(optional)
+    return not any(str(w).strip().casefold() in str(city).casefold() for w in optional if str(w).strip())
+
+
+REMARK_FROM: dict = {}                 # {city word: 'YYYY-MM-DD'}: a must only from that delivery date on
+REMARK_FREE = ["Bangalore"]            # 9 Dec (user): Bangalore need not type it (a typed one is still the spec)
+
+
+def remark_must(city, delivery_date="") -> bool:
+    """Is the remark (Cux expected quality / variety / spec) a must on this indent? Every city (6 Dec) except
+    the cities of secret `remark_not_required_cities` (default Bangalore; 9 Dec, user: the 9 Dec start there is
+    off) and of `remark_optional_cities`. A city in secret `remark_required_from` ({city word: 'YYYY-MM-DD'},
+    default none) is a must from that delivery date on."""
+    if not typed_city(city):
+        return False
+    c = str(city).casefold()
+    try:
+        start = config.get("remark_required_from", REMARK_FROM) or {}
+        free = config.get("remark_not_required_cities", REMARK_FREE) or []
+    except Exception:  # noqa: BLE001
+        start, free = REMARK_FROM, REMARK_FREE
+    for word, day in dict(start).items():
+        if str(word).strip() and str(word).strip().casefold() in c:
+            return str(delivery_date or "")[:10] >= str(day)[:10]
+    free = [free] if isinstance(free, str) else list(free)
+    return not any(str(w).strip().casefold() in c for w in free if str(w).strip())
+
+
+def with_remark(opts: dict, remark, unit: str = "", strict: bool = False, spec_first: bool = False) -> dict:
+    """The country options narrowed to the counts typed on the indent line. A typed count the mapping does
+    not have is still used as typed ('120' -> 120C), so a box estimate can always be given."""
+    want = typed_counts(remark, spec_first)
+    if not want or (unit in ("kg", "punnets") and not strict):
+        return opts
+    out = {}
+    for k, o in (opts or {}).items():
+        keep = [x for x in o.get("spec", []) if re.sub(r"[^\d.]", "", str(x)) in want]
+        if keep:
+            out[k] = {**o, "spec": keep}
+    if out:
+        return out
+    typed = list(want)      # counts are kept as plain numbers here ('24'); spec_label shows 24C
+    if opts:
+        return {k: {**o, "spec": typed} for k, o in opts.items()}
+    return {ANY: {"spec": typed}}
+
+
+MM_PIECES = {"mandarin": {55: 97, 60: 89, 65: 71}}      # 7 Dec (user): pieces in a box by size in mm (China)
+
+
+def pack_kg_of(sku_name) -> float | None:
+    """7 Dec (user): the weight of one pack from the SKU name ('250gm - ...' -> 0.25, '1Kg - ...' -> 1)."""
+    m = re.match(r"\s*(\d+(?:\.\d+)?)\s*(kg|gms?|grams?|g)\b", str(sku_name or ""), flags=re.I)
+    if not m:
+        return None
+    n = float(m.group(1))
+    return n if m.group(2).lower() == "kg" else n / 1000
+
+
+def mm_pieces(parent, spec_item) -> float | None:
+    """Pieces in a box for a size in mm, where the team has given it (Mandarin)."""
+    try:
+        size = int(float(re.sub(r"[^\d.]", "", str(spec_item)) or 0))
+    except ValueError:
+        return None
+    return MM_PIECES.get(_c(parent).casefold(), {}).get(size)
+
+
+def box_range(need: float, unit: str, opts: dict[str, dict], parent: str = "",
+              pack_kg: float | None = None) -> str:
     """Rough boxes over every allowed country / count: '≈ 14–17 Box', '≈ 10 Tray', '-' when not known.
     Blueberry-style punnets: punnets ÷ punnets per tray."""
     if unit == "punnets" or (_c(parent).casefold() in config.punnets_per_tray() and unit != "kg"):
         return f"≈ {math.ceil(need / _per_tray() - 1e-9)} Tray"     # every Blueberry punnet, 12 a tray
+    if unit == "packs" and pack_kg:          # 7 Dec (user): gram packs -> kilos -> boxes of the box weight
+        need, unit = need * pack_kg, "kg"
     vals, word = [], "Box"
     for o in opts.values():
         word = o.get("unit") or word
@@ -428,7 +567,7 @@ def box_range(need: float, unit: str, opts: dict[str, dict], parent: str = "") -
                 vals.append(math.ceil(need / o["box_kg"] - 1e-9))
             continue
         for s in o.get("spec", []):
-            pb = per_box(s, unit, o.get("box_kg"))
+            pb = per_box(s, unit, o.get("box_kg")) or (mm_pieces(parent, s) if unit == "pcs" else None)
             if pb:
                 vals.append(math.ceil(need / pb - 1e-9))
     if not vals:
@@ -444,16 +583,18 @@ def estimate_rows(dem: pd.DataFrame, opts_for) -> list[tuple[str, pd.DataFrame]]
     for (city, group), g in dem.groupby(["city", "group"], sort=False):
         rows = []
         for r in g.to_dict("records"):
-            o = opts_for(r)
+            o = with_remark(opts_for(r), r.get("remarks", ""), r["unit"], typed_city(city), spec_first_city(city))     # 6 Dec: typed counts win
             specs = list(dict.fromkeys(spec_label(s) for v in o.values() for s in v.get("spec", [])))
             kgs = sorted({v["box_kg"] for v in o.values() if v.get("box_kg")})
             rows.append({"Parent SKU": r["parent_sku"], "Customer SKU Name": r["customer_sku_name"],
+                         "Indent qty": fmt_num(r["qty"]),
                          "Need": f"{fmt_num(r['need'])} {r['unit']}",
                          "Countries": ", ".join(dict.fromkeys(v.get("country") or k for k, v in o.items()
                                                               if k != ANY)) or "-",
                          "Counts allowed": ", ".join(specs) or "-",
                          "Box kg": ", ".join(fmt_num(k) for k in kgs) or "-",
-                         "≈ Boxes": box_range(r["need"], r["unit"], o, r["parent_sku"])})
+                         "≈ Boxes": box_range(r["need"], r["unit"], o, r["parent_sku"],
+                                              pack_kg_of(r["customer_sku_name"]))})
         out.append((f"{group} · {city}", pd.DataFrame(rows)))
     return out
 
@@ -470,7 +611,7 @@ def _split_counts(need: float, spec: list[str]) -> dict[str, float]:
 
 
 def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, str, pd.DataFrame]]:
-    """All customers clubbed, no customer names: (city, fruit, table) with one row per variety · country ·
+    """All customers clubbed, no customer names: (city, fruit, table) with one row per variety ·
     box: Need, SKUs · customers, Counts, ≈ Boxes (range: every piece at the biggest count .. at the
     smallest allowed count, like Estimate (new sheet)). A SKU uses its first country option. Lines whose
     variety is still not chosen are kept apart ('Variety not chosen')."""
@@ -478,15 +619,16 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
     for r in dem.to_dict("records"):
         parent, unit, need = _c(r["parent_sku"]), r["unit"], float(r["need"] or 0)
         if needs_variety(parent) and not _c(r.get("variety")):
-            key, opt = (r["city"], parent, NO_VARIETY, "", None, unit), {}
+            key, opt = (r["city"], parent, NO_VARIETY, None, unit), {}
         else:
-            o = opts_for(r)
+            o = with_remark(opts_for(r), r.get("remarks", ""), unit, typed_city(r["city"]), spec_first_city(r["city"]))
             label, opt = next(iter(o.items())) if o else (ANY, {})
             if label == ANY:
                 opt = {}
             grade = _c(opt.get("grade")) or _c(r.get("variety")) or parent
-            key = (r["city"], parent, grade, _c(opt.get("country")) or "Country not mapped",
-                   opt.get("box_kg"), unit)
+            if "shimla" in _c(r["customer_sku_name"]).casefold():     # 7 Dec (user): Shimla apple = India
+                grade = "India"
+            key = (r["city"], parent, grade, opt.get("box_kg"), unit)
         g = groups.setdefault(key, {"need": 0.0, "lo": 0.0, "hi": 0.0, "known": True, "skus": set(),
                                     "cust": set(), "word": opt.get("unit") or "Box", "spec": []})
         g["need"] += need
@@ -500,7 +642,13 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
             g["lo"] += need / _per_tray()
             g["hi"] += need / _per_tray()
             continue
-        per = [pb for pb in (per_box(sp, unit, opt.get("box_kg")) for sp in opt.get("spec", [])) if pb]
+        pk = pack_kg_of(r["customer_sku_name"]) if unit == "packs" else None
+        if pk and opt.get("box_kg"):               # 7 Dec (user): gram packs: kilos / box kg
+            g["lo"] += need * pk / float(opt["box_kg"])
+            g["hi"] += need * pk / float(opt["box_kg"])
+            continue
+        per = [pb for pb in ((per_box(sp, unit, opt.get("box_kg")) or (mm_pieces(parent, sp) if unit == "pcs" else None))
+                             for sp in opt.get("spec", [])) if pb]
         if unit == "kg" and opt.get("box_kg") and not per:
             per = [float(opt["box_kg"])]
         if not per:
@@ -509,7 +657,7 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
         g["lo"] += need / max(per)
         g["hi"] += need / min(per)
     tables: dict[tuple, list] = {}
-    for (city, parent, grade, country, kg, unit), g in groups.items():
+    for (city, parent, grade, kg, unit), g in groups.items():
         word, no_var = g["word"], grade == NO_VARIETY
         lo, hi = math.ceil(g["lo"] - 1e-9), math.ceil(g["hi"] - 1e-9)
         if no_var or not g["known"] or g["hi"] == 0:
@@ -520,7 +668,7 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
         box = "-" if no_var else (f"{fmt_num(_per_tray())} punnets" if word == "Tray" and not kg
                                   else f"{fmt_num(kg)} kg {word.lower()}" if kg else word)
         tables.setdefault((city, parent), []).append({
-            "Variety · country": grade if no_var else f"{grade} · {country}", "Box": box,
+            "Variety": grade, "Box": box,
             "Need": f"{fmt_num(round(g['need'], 2))} {unit}",
             "SKUs · customers": f"{len(g['skus'])} · {len(g['cust'])}",
             "Counts": ", ".join(spec_label(sp) for sp in sorted(
@@ -529,6 +677,6 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
             "≈ Boxes": boxes, "_lo": lo, "_hi": hi, "_last": no_var})
     out = []
     for (city, parent), rows in sorted(tables.items(), key=lambda x: (x[0][0], x[0][1].casefold())):
-        df = pd.DataFrame(rows).sort_values(["_last", "Variety · country"]).drop(columns=["_last"])
+        df = pd.DataFrame(rows).sort_values(["_last", "Variety"]).drop(columns=["_last"])
         out.append((city, parent, df.reset_index(drop=True)))
     return out

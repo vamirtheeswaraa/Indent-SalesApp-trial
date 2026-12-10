@@ -72,15 +72,21 @@ def _col(header: list[str], *words: str, avoid: tuple = ()) -> int | None:
 
 
 def _table_lines(table: list[list]) -> list[POLine]:
-    out, cols = [], None
+    out, cols, asked = [], None, []
     for row in table:
         cells = [_clean(c) for c in row]
         if cols is None:
-            desc = _col(cells, r"item desc", r"description", r"^item$")
-            qty = _col(cells, r"^qty", r"quantity")
+            desc = _col(cells, r"item desc", r"description", r"^item$", r"^title$")
+            qty = _col(cells, r"^qty", r"quantity", avoid=("accepted",))
+            # Amazon (Vendor Central): "Quantity Requested" + "Accepted quantity";
+            # the accepted qty is the PO qty, the requested one when it is not given.
+            acc = _col(cells, r"accepted")
+            if qty is None:
+                qty = acc
             if desc is not None and qty is not None:
-                cols = {"desc": desc, "qty": qty,
-                        "code": _col(cells, r"material code", r"item code", r"sku code"),
+                cols = {"desc": desc, "qty": qty, "acc": acc if acc != qty else None,
+                        "code": _col(cells, r"material code", r"item code", r"sku code", r"external id",
+                                     r"^asin$"),
                         "cost": _col(cells, r"unit (base )?cost", r"unit price"),
                         "value": _col(cells, r"taxable value", r"sub-total")}
             continue
@@ -88,16 +94,26 @@ def _table_lines(table: list[list]) -> list[POLine]:
             continue
         name = cells[cols["desc"]] if cols["desc"] < len(cells) else ""
         qty = _num(cells[cols["qty"]]) if cols["qty"] < len(cells) else None
+        acc = cols.get("acc")
+        got = _num(cells[acc]) if acc is not None and acc < len(cells) else None
+        if got is not None:
+            asked.append((len(out), qty))
+            qty = got
         if not name or qty is None or name.casefold() in ("rate", "amt"):
             continue
         get = lambda k: cells[cols[k]] if cols[k] is not None and cols[k] < len(cells) else ""  # noqa: E731
         out.append(POLine(name=name, qty=qty, code=get("code"), unit_cost=_num(get("cost")),
                           value=_num(get("value"))))
+    if asked and not any(x.qty for x in out):
+        # nothing accepted yet (all 0): the PO is not confirmed, use what was requested
+        for i, q in asked:
+            if i < len(out) and q is not None:
+                out[i].qty = q
     return out
 
 
 def _po_number(text: str) -> str:
-    for pat in (r"PO\s*No\.?\s*:?\s*([A-Z0-9][A-Z0-9\-/]{3,})", r"Order\s*#.*?\n\s*(PO-\d+)",
+    for pat in (r"PO\s*No\.?\s*:?\s*([A-Z0-9][A-Z0-9\-/]{3,})", r"\bPO\s*#\s*:?\s*([A-Z0-9]{6,})\b", r"Order\s*#.*?\n\s*(PO-\d+)",
                 r"\b(PO-\d{4,}(?:-[A-Z0-9]+)?)", r"\b([MB]BFPO\d+|P\d{6,})\b"):
         m = re.search(pat, text, re.S)
         if m:

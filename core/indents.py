@@ -23,7 +23,7 @@ from core.lots import lot_size, normalize_lot, tray_lot
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, IndentSnapshot, fmt_num, to_number
 from core.models import clean_remark
-from core.schema import (CHANGE_LOG, DRAFTS, INDENT_LINES, LOTS, PO_END, PO_FREEZE, PO_KIND,
+from core.schema import (CHANGE_LOG, DRAFTS, INDENT_LINES, LOTS, PO_END, PO_FREEZE, PO_KIND, PO_REMOVED,
                          STATUS_CANCELLED, STATUS_FROZEN, STATUS_LOCKED, STATUS_SUBMITTED, TABS)
 from core.sheets import SheetError, get_backend
 
@@ -67,12 +67,17 @@ def find_duplicate(df: pd.DataFrame, header: IndentHeader, exclude_id: str = "")
             & (cur["customer"].map(_norm) == _norm(header.customer))
             & (cur["city"].map(_norm) == _norm(header.city))
             & (cur["indent_id"] != exclude_id)]
+    if not m.empty and "customer_city" in m.columns:   # 5 Dec: Zepto Mumbai and Zepto Ahmedabad are two indents
+        want = _norm(config.customer_city_of(header.city, header.customer_city))
+        m = m[[_norm(config.customer_city_of(c, x)) == want for c, x in zip(m["city"], m["customer_city"])]]
+    if not m.empty and "status" in m.columns:    # 6 Dec (user): once its PO is frozen, a new indent may be placed
+        m = m[m["status"].astype(str).str.strip() != "Frozen"]
     return None if m.empty else str(m["indent_id"].iloc[0])
 
 
 def duplicate_message(indent_id: str, header: IndentHeader) -> str:
     return (f"An indent for {header.store} on {header.delivery_date} is already placed "
-            f"({indent_id}). Only one indent per store per delivery date: edit that one instead.")
+            f"({indent_id}). Its PO is not uploaded yet, so edit that one instead; a new indent can be placed once its PO is frozen.")
 
 
 # ----------------------------------------------------------- time rules
@@ -116,7 +121,9 @@ def delivery_bounds(keep: str | None = None) -> tuple[date, date]:
     """Allowed delivery dates: today (T) and tomorrow (T+1). When correcting an
     indent, its saved date (`keep`) stays allowed even if it has passed."""
     today = config.now_ist().date()
-    lo, hi = today, today + timedelta(days=config.delivery_days_ahead())
+    # 6 Dec (user): yesterday .. D+2 (secret `delivery_days_back`, default 1; ahead at least 2)
+    back = int(config.get("delivery_days_back", 1) or 0)
+    lo, hi = today - timedelta(days=back), today + timedelta(days=max(2, config.delivery_days_ahead()))
     if keep:
         try:
             lo = min(lo, date.fromisoformat(keep))
@@ -131,8 +138,11 @@ def date_allowed(delivery_date: str, keep: str | None = None, customer: str = ""
     if keep and delivery_date == keep:
         return True
     lo, hi = delivery_bounds()
-    return lo.isoformat() <= str(delivery_date) <= hi.isoformat() and can_edit(delivery_date,
-                                                                              customer=customer)
+    d = str(delivery_date)[:10]
+    if not lo.isoformat() <= d <= hi.isoformat():
+        return False
+    # a past day inside the window (yesterday) may still get a new indent; today / later: before the cutoff
+    return d < config.now_ist().date().isoformat() or can_edit(delivery_date, customer=customer)
 
 
 def date_rule_text() -> str:
@@ -180,8 +190,15 @@ def read_change_log() -> pd.DataFrame:
     return _cached_tab(CHANGE_LOG)
 
 
+def live_pos(po: pd.DataFrame | None) -> pd.DataFrame | None:
+    """PO_Freeze without the POs removed after a freeze (7 Dec): they stay in the sheet, never counted."""
+    if po is None or po.empty or "kind" not in po.columns:
+        return po
+    return po[po["kind"].astype(str).str.strip().str.lower() != PO_REMOVED]
+
+
 def read_po_freeze() -> pd.DataFrame:
-    return _cached_tab(PO_FREEZE)
+    return live_pos(_cached_tab(PO_FREEZE))
 
 
 def clear_cache() -> None:
@@ -202,6 +219,9 @@ def prepare(df: pd.DataFrame) -> pd.DataFrame:
     if "facility" not in df.columns:
         df["facility"] = ""
     df["facility"] = df["facility"].fillna("").astype(str)
+    if "customer_city" not in df.columns:      # 5 Dec: blank = the indent's own city
+        df["customer_city"] = ""
+    df["customer_city"] = df["customer_city"].fillna("").astype(str)
     return df
 
 
@@ -245,9 +265,11 @@ def summary(df: pd.DataFrame) -> pd.DataFrame:
     """One row per indent (current version) for the My indents table."""
     cols = ["indent_id", "version", "status", "delivery_date", "city", "customer", "store",
             "expected_time", "lines", "total_amount", "last_edited_at", "last_edited_by",
-            "created_by", "created_at", "can_edit", "facility"]
+            "created_by", "created_at", "can_edit", "facility", "customer_city"]
     if df.empty:
         return pd.DataFrame(columns=cols)
+    if "customer_city" not in df.columns:
+        df = df.assign(customer_city="")
     first = (df.sort_values(["indent_id", "version", "_row"])
                .groupby("indent_id").first()[["submitted_by", "submitted_at"]]
                .rename(columns={"submitted_by": "created_by", "submitted_at": "created_at"}))
@@ -257,6 +279,7 @@ def summary(df: pd.DataFrame) -> pd.DataFrame:
                    delivery_date=("delivery_date", "first"), city=("city", "first"),
                    customer=("customer", "first"), store=("store", "first"),
                    expected_time=("expected_time", "first"), facility=("facility", "first"),
+                   customer_city=("customer_city", "first"),
                    lines=("customer_sku_name", "count"), total_amount=("amount", "sum"),
                    last_edited_at=("submitted_at", "first"),
                    last_edited_by=("submitted_by", "first")))
@@ -336,7 +359,8 @@ def snapshot(df: pd.DataFrame, indent_id: str, version: int | None = None) -> In
     r = sub.iloc[0]
     header = IndentHeader(delivery_date=r["delivery_date"], city=r["city"], customer=r["customer"],
                           store=r["store"], expected_time=r["expected_time"],
-                          facility=str(r.get("facility", "") or ""))
+                          facility=str(r.get("facility", "") or ""),
+                          customer_city=str(r.get("customer_city", "") or ""))
     lines = [IndentLine(parent_sku=x["parent_sku"], customer_sku_name=x["customer_sku_name"],
                         variety=x["variety"], lot=x["lot"], qty=to_number(x["qty"]),
                         price=to_number(x["price"]), remarks=clean_remark(x.get("remarks", "")))
@@ -377,9 +401,11 @@ def validate(header: IndentHeader, lines: list[IndentLine], m: Masters,
     for line in lines:
         name = line.customer_sku_name
         k = name.strip().casefold()
-        if k in seen:
-            errors.append(f"'{name}' is added more than once.")
-        seen.add(k)
+        # 9 Dec (user): the same SKU may be on the indent once per variety (Apple boxes in several varieties)
+        dk = (k, str(line.variety or "").strip().casefold() if m.needs_variety(line.parent_sku) else "")
+        if dk in seen:
+            errors.append(f"'{name}'" + (f" ({line.variety})" if dk[1] else "") + " is added more than once.")
+        seen.add(dk)
         valid_names = {n.casefold() for n in m.sku_names(header.city, header.customer, line.parent_sku)}
         if k not in valid_names:
             errors.append(f"'{name}' is not mapped under {line.parent_sku} for "
@@ -607,9 +633,28 @@ def po_lines_text(lines: list[IndentLine]) -> str:
     return "; ".join(f"{x.customer_sku_name} = {fmt_num(x.qty)} {x.lot}" for x in lines)
 
 
-def is_multi_po(customer: str) -> bool:
-    """Customers (Swiggy) that may send several POs for one indent."""
-    return str(customer or "").strip().casefold() in config.multi_po_customers()
+def po_window(indent_id: str) -> bool:
+    """This indent uses the common PO window (`config.po_window`: its city, from that city's
+    `po_window_from` on; Mumbai 7 Dec, every city 10 Dec): every customer may add several POs;
+    Add and freeze closes it."""
+    if not str(indent_id or "").strip():
+        return False
+    try:
+        df = _cached_lines()
+        rows = df[df["indent_id"].astype(str) == str(indent_id)]
+        if rows.empty:
+            return False
+        last = rows.iloc[-1]
+        city = str(last.get("city", ""))
+        return config.po_window(city) and str(last.get("delivery_date", ""))[:10] >= config.po_window_from(city)
+    except Exception:  # noqa: BLE001 - unknown indent / no sheet: the old rules
+        return False
+
+
+def is_multi_po(customer: str, indent_id: str = "") -> bool:
+    """Customers (Swiggy) that may send several POs for one indent; with `indent_id`, also every
+    customer of an indent on the new PO window (Mumbai, 7 Dec)."""
+    return str(customer or "").strip().casefold() in config.multi_po_customers() or po_window(indent_id)
 
 
 def _status_row(backend, df, cur, new_status: str, user: str, action: str, detail: str) -> tuple[int, str]:
@@ -662,7 +707,7 @@ def edit_po(indent_id: str, confirmed_at: str, po_qty: dict, po_number: str, use
     PO number. The file and who uploaded it when stay as they were; every change goes to Change_Log as
     po_corrected (who, when, old -> new, reason). Returns the number of changes saved."""
     backend = get_backend()
-    po = backend.read(PO_FREEZE)
+    po = live_pos(backend.read(PO_FREEZE))
     hit = po[(po["indent_id"].astype(str) == str(indent_id))
              & (po["confirmed_at"].astype(str).str.strip() == str(confirmed_at).strip())
              & (po["kind"].astype(str).str.strip().str.lower() != PO_END)] if not po.empty else po
@@ -696,10 +741,80 @@ def edit_po(indent_id: str, confirmed_at: str, po_qty: dict, po_number: str, use
     return len(log)
 
 
-def can_add_po(customer: str, status: str, info: dict) -> bool:
+def _po_hit(backend, indent_id: str, confirmed_at: str):
+    """(all PO_Freeze rows of the indent that still count, the PO row saved at `confirmed_at`)."""
+    po = live_pos(backend.read(PO_FREEZE))
+    mine = po[po["indent_id"].astype(str) == str(indent_id)] if po is not None and not po.empty else pd.DataFrame()
+    kind = mine["kind"].astype(str).str.strip().str.lower() if not mine.empty else pd.Series(dtype=str)
+    hit = mine[(mine["confirmed_at"].astype(str).str.strip() == str(confirmed_at).strip()) & (kind != PO_END)] \
+        if not mine.empty else mine
+    if hit.empty:
+        raise SheetError("That PO was not found any more. Reload the page and try again.")
+    return mine, hit.iloc[-1]
+
+
+def _log_po_removed(backend, indent_id: str, row, user: str, reason: str, what: str) -> None:
+    no = str(row.get("po_number", "") or "").strip()
+    note = f"PO {no or row.get('confirmed_at', '')} {what}" + (f" · {reason.strip()}" if str(reason).strip() else "")
+    ver = row.get("version", "")
+    old = _qty_json(row.get("po_qty_json"))
+    rows = [{"changed_at": config.now_iso(), "indent_id": indent_id, "from_version": ver, "to_version": ver,
+             "changed_by": user, "change_type": "po_removed", "customer_sku_name": k, "field": note,
+             "old_value": fmt_num(v), "new_value": ""} for k, v in old.items()] or [
+        {"changed_at": config.now_iso(), "indent_id": indent_id, "from_version": ver, "to_version": ver,
+         "changed_by": user, "change_type": "po_removed", "customer_sku_name": "", "field": note,
+         "old_value": f"PO no {no}", "new_value": ""}]
+    try:
+        backend.append_dicts(CHANGE_LOG, rows)
+    except SheetError:
+        pass
+
+
+def remove_po(indent_id: str, confirmed_at: str, user: str, reason: str = "") -> bool:
+    """7 Dec (user, Mumbai): a wrong PO is taken out after the freeze. Its row stays in PO_Freeze as
+    `removed` (never counted) and the change log says who / when / why. When no PO is left, the End of POs
+    mark goes too and the indent waits for its PO again (status Submitted). Returns True when it re-opened."""
+    backend = get_backend()
+    mine, row = _po_hit(backend, indent_id, confirmed_at)
+    backend.update_cells(PO_FREEZE, int(row["_row"]), {"kind": PO_REMOVED})
+    _log_po_removed(backend, indent_id, row, user, reason, "removed")
+    kind = mine["kind"].astype(str).str.strip().str.lower()
+    left = mine[(kind != PO_END) & (mine["_row"] != row["_row"])]
+    reopened = False
+    if left.empty:
+        for r in mine[kind == PO_END].to_dict("records"):
+            backend.update_cells(PO_FREEZE, int(r["_row"]), {"kind": PO_REMOVED})
+        df = prepare(backend.read(INDENT_LINES))
+        cur = snapshot(df, indent_id)
+        if cur is not None and cur.status == STATUS_FROZEN:
+            _status_row(backend, df, cur, STATUS_SUBMITTED, user, "PO removed",
+                        "no PO left; waiting for the PO again" + (f" · {reason.strip()}" if reason.strip() else ""))
+            reopened = True
+    clear_cache()
+    return reopened
+
+
+def replace_po(indent_id: str, confirmed_at: str, po_file_name: str, user: str, po_file_link: str = "",
+               po_qty: dict | None = None, po_number: str = "", reason: str = "") -> int:
+    """7 Dec (user, Mumbai): a wrong PO of a frozen indent is replaced by the right one: the old row is
+    kept as `removed`, the new PO is added, the indent stays as it is (Frozen). Returns the indent version."""
+    backend = get_backend()
+    _, row = _po_hit(backend, indent_id, confirmed_at)
+    cur = snapshot(prepare(backend.read(INDENT_LINES)), indent_id)
+    if cur is None:
+        raise SheetError(f"Indent {indent_id} was not found in the sheet.")
+    backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, config.now_iso(), po_file_name,
+                                             po_file_link, po_number, po_qty)])
+    backend.update_cells(PO_FREEZE, int(row["_row"]), {"kind": PO_REMOVED})
+    _log_po_removed(backend, indent_id, row, user, reason, f"replaced by PO {po_number or po_file_name}")
+    clear_cache()
+    return cur.version
+
+
+def can_add_po(customer: str, status: str, info: dict, indent_id: str = "") -> bool:
     """A multi-PO customer's indent that is already Frozen by a PO (not closed with End of POs) still takes more
     POs (30 Nov: Zepto / Zomato became multi-PO; their earlier indents were frozen by the first PO)."""
-    return (is_multi_po(customer) and status == STATUS_FROZEN and int(info.get("pos") or 0) > 0
+    return (is_multi_po(customer, indent_id) and status == STATUS_FROZEN and int(info.get("pos") or 0) > 0
             and not info.get("ended"))
 
 
@@ -716,13 +831,14 @@ def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
     df = prepare(backend.read(INDENT_LINES))
     cur = snapshot(df, indent_id)
     stamp = config.now_iso()
-    if replace and cur is not None and cur.status == STATUS_FROZEN and not is_multi_po(cur.header.customer):
+    if replace and cur is not None and cur.status == STATUS_FROZEN and not is_multi_po(cur.header.customer, indent_id):
         # owner: a wrong PO is replaced by a new upload; only the latest PO counts
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
         clear_cache()
         return cur.version, True
-    if cur is not None and can_add_po(cur.header.customer, cur.status, po_info(read_po_freeze(), indent_id)):
+    if cur is not None and can_add_po(cur.header.customer, cur.status, po_info(read_po_freeze(), indent_id),
+                                      indent_id):
         # one more PO for an indent the first PO already froze: added, the indent stays Frozen
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
@@ -730,7 +846,7 @@ def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
         return cur.version, True
     _check_editable(cur, indent_id, base_version, allow_locked=True)
     extra = " (PO has items not on the indent)" if po_has_extra else ""
-    if is_multi_po(cur.header.customer):
+    if is_multi_po(cur.header.customer, indent_id):
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
         clear_cache()
@@ -748,8 +864,14 @@ def end_pos(indent_id: str, base_version: int, user: str) -> int:
     backend = get_backend()
     df = prepare(backend.read(INDENT_LINES))
     cur = snapshot(df, indent_id)
+    info = po_info(read_po_freeze(), indent_id)
+    if cur is not None and can_add_po(cur.header.customer, cur.status, info, indent_id):
+        # already Frozen by an earlier PO and still open for more: only close it
+        backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_END, user, config.now_iso())])
+        clear_cache()
+        return cur.version
     _check_editable(cur, indent_id, base_version, allow_locked=True)
-    n = po_info(read_po_freeze(), indent_id)["pos"]
+    n = info["pos"]
     new_v, stamp = _status_row(backend, df, cur, STATUS_FROZEN, user, "End of POs",
                                f"{n} PO(s) received; indent frozen")
     backend.append_dicts(PO_FREEZE, [_po_row(cur, new_v, PO_END, user, stamp)])
@@ -813,7 +935,8 @@ def po_info(po: pd.DataFrame | None, indent_id: str) -> dict:
     kind = rows["kind"].astype(str).str.strip().str.lower() if "kind" in rows.columns else pd.Series(
         [""] * len(rows), index=rows.index)
     pos = rows[kind != PO_END]
-    if len(pos) > 1 and not is_multi_po(str(pos["po_customer"].iloc[-1]) if "po_customer" in pos.columns else ""):
+    if len(pos) > 1 and not is_multi_po(str(pos["po_customer"].iloc[-1]) if "po_customer" in pos.columns else "",
+                                        indent_id):
         pos = pos.iloc[[-1]]                     # one-PO customers: a re-upload replaces the PO
     out["pos"] = len(pos)
     out["ended"] = bool((kind == PO_END).any())
@@ -836,7 +959,8 @@ def po_parts(po: pd.DataFrame | None, indent_id: str) -> list[dict]:
     kind = rows["kind"].astype(str).str.strip().str.lower() if "kind" in rows.columns else pd.Series(
         [""] * len(rows), index=rows.index)
     pos = rows[kind != PO_END]
-    if len(pos) > 1 and not is_multi_po(str(pos["po_customer"].iloc[-1]) if "po_customer" in pos.columns else ""):
+    if len(pos) > 1 and not is_multi_po(str(pos["po_customer"].iloc[-1]) if "po_customer" in pos.columns else "",
+                                        indent_id):
         pos = pos.iloc[[-1]]
     return [{"number": str(r.get("po_number", "") or "").strip(), "at": str(r.get("confirmed_at", "") or "").strip(),
              "qty": _qty_json(r.get("po_qty_json", ""))} for r in pos.to_dict("records")]
@@ -936,7 +1060,7 @@ def po_vs_indent(lines: list[IndentLine], info: dict, item_map: dict | None = No
 
 
 __all__ = ["find_duplicate", "DuplicateError", "edit_deadline", "can_edit", "deadline_text", "delivery_bounds", "date_allowed", "created_at", "CutoffError", "read_lines", "current_rows", "summary", "versions", "snapshot", "validate",
-           "submit_new", "submit_update", "freeze", "lock", "end_pos", "po_info", "po_vs_indent", "is_multi_po", "can_add_po",
+           "submit_new", "submit_update", "freeze", "lock", "end_pos", "po_info", "po_vs_indent", "is_multi_po", "po_window", "can_add_po", "remove_po", "replace_po", "live_pos",
            "next_indent_id", "build_rows",
            "ConflictError", "FrozenError", "NothingChangedError", "fmt_num"]
 
@@ -1085,6 +1209,6 @@ def _with_views(fn):
     return run
 
 
-for _name in ("submit_new", "submit_update", "freeze", "end_pos", "lock", "cancel", "move_date", "edit_po"):
+for _name in ("submit_new", "submit_update", "freeze", "end_pos", "lock", "cancel", "move_date", "edit_po", "remove_po", "replace_po"):
     globals()[_name] = _with_views(globals()[_name])
 del _name

@@ -13,6 +13,7 @@ _UNIT_TO_LOT = [
     (("kgs", "kg"), "Kg"),
     (("grams", "gram", "gms", "gm"), "Pack"),      # gram packs are shown as Pack
     (("packs", "pack"), "Pack"),
+    (("punnets", "punnet"), "Pack"),               # 10 Dec: '1Punnet - Imported Blueberry' = one pack
     (("pieces", "piece", "pcs", "pc"), "Pcs"),
     (("boxes", "box"), "Box"),
     (("trays", "tray"), "Tray"),
@@ -61,10 +62,10 @@ _UNIT_LABEL = {"kg": "Kg", "kgs": "Kg",
                "gm": "gm", "gms": "gm", "gram": "gm", "grams": "gm",
                "pc": "Pcs", "pcs": "Pcs", "piece": "Pcs", "pieces": "Pcs",
                "box": "Box", "boxes": "Box", "tray": "Tray", "trays": "Tray",
-               "pack": "Pack", "packs": "Pack"}
+               "pack": "Pack", "packs": "Pack", "punnet": "Punnet", "punnets": "Punnet"}
 _NUM = r"\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?"
 _SIZE = re.compile(
-    rf"(?<![A-Za-z\d.])({_NUM})\s*-?\s*(kgs?|gms?|grams?|pieces?|pcs?|boxes|box|trays?|packs?)(?![A-Za-z0-9])"
+    rf"(?<![A-Za-z\d.])({_NUM})\s*-?\s*(kgs?|gms?|grams?|pieces?|pcs?|boxes|box|trays?|packs?|punnets?)(?![A-Za-z0-9])"
     r"(?:\s*[-–]?\s*(box(?:es)?|trays?)(?![A-Za-z0-9]))?",
     re.IGNORECASE)
 

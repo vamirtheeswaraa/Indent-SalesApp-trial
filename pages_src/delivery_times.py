@@ -32,7 +32,7 @@ def render(user: User) -> None:
     if not cities:
         st.info("No stores in the Customer List yet.")
         return
-    city = st.pills("City", cities, default=cities[0], key="dt_city") or cities[0]
+    city = st.pills("Dispatch City", cities, default=cities[0], key="dt_city") or cities[0]
     rows = []
     for cust in m.customers(city):
         for store in m.stores_for(city, cust):

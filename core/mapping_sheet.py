@@ -126,7 +126,7 @@ def _app_pfx(name: str) -> str:
 
 def _read(tab: str) -> pd.DataFrame:
     """A tab of the New Mapping sheet as text (header = first row); empty when not reachable."""
-    from core.sheets import get_backend
+    from core.sheets import counted, get_backend, tab_scope
     b = get_backend()
     client = getattr(b, "client", None)
     try:
@@ -134,9 +134,13 @@ def _read(tab: str) -> pd.DataFrame:
             from pathlib import Path
             p = Path(__file__).resolve().parent.parent / "data" / "mapping" / f"{tab}.csv"
             return pd.read_csv(p, dtype=str, keep_default_na=False) if p.exists() else pd.DataFrame()
-        ws = client.open_by_key(sheet_id()).worksheet(tab)
-        vals = ws.get_all_values()
-    except Exception:  # noqa: BLE001  (not shared / renamed / quota): pages fall back to the old masters
+        with tab_scope(f"Map:{tab}", "r"):
+            ss = counted("mapping", client.open_by_key, sheet_id())
+            ws = counted("mapping", ss.worksheet, tab)
+            vals = counted("mapping", ws.get_all_values)
+    except Exception as e:  # noqa: BLE001  (not shared / renamed / quota): pages fall back to the old masters
+        from core.sheets import _log
+        _log("mapping_fallback", tab=tab, err=type(e).__name__)
         return pd.DataFrame()
     if not vals:
         return pd.DataFrame()

@@ -184,14 +184,15 @@ def _users(m: masters.Masters, me: User) -> None:
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Add a user**")
-        email = st.text_input("Work email", key="nu_email")
-        name = st.text_input("Name", key="nu_name")
-        role = st.selectbox("Role", _roles_for(me, m.access), format_func=ROLE_HELP.get, key="nu_role")
+        rev = st.session_state.get("nu_rev", 0)     # 6 Dec: new boxes after each added user, so the form comes back empty
+        email = st.text_input("Work email", key=f"nu_email_{rev}")
+        name = st.text_input("Name", key=f"nu_name_{rev}")
+        role = st.selectbox("Role", _roles_for(me, m.access), format_func=ROLE_HELP.get, key=f"nu_role_{rev}")
         options = _city_options(m, me)
-        every, cities = (False, []) if role == ROLE_OWNER_FULL else _pick_cities("nu", options, [], False)
-        admin = (st.radio("Access page", ["No", "Yes"], horizontal=True, key="nu_admin") == "Yes"
+        every, cities = (False, []) if role == ROLE_OWNER_FULL else _pick_cities(f"nu{rev}", options, [], False)
+        admin = (st.radio("Access page", ["No", "Yes"], horizontal=True, key=f"nu_admin_{rev}") == "Yes"
                  if role == "owner" and me.is_full_owner else False)
-        pin = st.text_input("Initial PIN (4–6 digits)", type="password", max_chars=6, key="nu_pin")
+        pin = st.text_input("Initial PIN (4–6 digits)", type="password", max_chars=6, key=f"nu_pin_{rev}")
         if st.button("Add user", type="primary", key="nu_add"):
             email_n = auth.norm_email(email)
             if not auth.valid_email(email_n):
@@ -206,8 +207,7 @@ def _users(m: masters.Masters, me: User) -> None:
                 st.error("Choose a city.")
             else:
                 save = _cities_to_save(role, every, cities, options)
-                for k in ("nu_email", "nu_name", "nu_pin"):
-                    st.session_state.pop(k, None)
+                st.session_state["nu_rev"] = rev + 1
                 _save(lambda: auth.upsert_access(email_n, by=me.email, name=name, role=role,
                                                  status=ACCESS_ACTIVE, pin=pin, cities=save, stores=[],
                                                  admin_page=admin),

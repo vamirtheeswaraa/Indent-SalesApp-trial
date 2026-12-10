@@ -324,7 +324,13 @@ def batching_view(rows: pd.DataFrame, m: Masters | None, day: str) -> pd.DataFra
     po_qty, po_ids, extras = po_quantities(rows)
     view = pc.with_po(pc.batching(rows, m), po_qty, po_ids, [e for e in extras if e["day"] == day])
     view = view.drop(columns=[c for c in PO_REF if c in view.columns])   # 2 Dec: PO no / time only in the app
-    return pc.add_facility(view, rows)          # 27 Nov: Facility after City, as on the page
+    view = pc.add_facility(view, rows)          # 27 Nov: Facility after City, as on the page
+    from core import transfers                  # 5 Dec: Customer city + Take from (Mumbai), as on the page
+    try:
+        take = transfers.read_take_from()
+    except Exception:  # noqa: BLE001 - the mail never fails on this
+        take = {}
+    return transfers.add_city_and_source(view, rows, take, day=day)
 
 
 _ORDER = {"PO lower": 0, "Not on PO": 1, "Not on indent": 2, "PO higher": 3, "No PO yet": 4, "Match": 5}
@@ -390,6 +396,8 @@ def batching_blocks(view: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
         df["PO"] = [_q(x) for x in part["PO qty"]]
         df["Diff"] = [_q(x, sign=True) for x in part["Difference"]]
         df["Status"] = part["Status"].values
+        if "Take from" in part.columns:          # 5 Dec: where the warehouse takes the stock from
+            df["Take from"] = [x or "not set" for x in part["Take from"].fillna("").astype(str)]
         if has_rem:                              # 30 Nov: what the indent asks for, per item
             df["Remarks"] = part["Remarks"].fillna("").astype(str).values
         head = " · ".join(([city] if many else []) + ([fac] if fac else []) + [cust]

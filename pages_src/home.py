@@ -25,9 +25,7 @@ def _fmt_day(iso: str) -> str:
         d = date.fromisoformat(iso)
     except ValueError:
         return iso
-    diff = (d - config.now_ist().date()).days
-    word = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get(diff, "")
-    return f"{word} · {d:%d %b}" if word else f"{d:%a %d %b}"
+    return f"{d:%a %d %b}"      # 6 Dec (user): the date, no Today / Tomorrow
 
 
 def _tile(label: str, value, sub: str = "", tone: str = "") -> str:

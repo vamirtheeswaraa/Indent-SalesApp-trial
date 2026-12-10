@@ -27,8 +27,7 @@ def _fmt_day(iso: str) -> str:
     except ValueError:
         return str(iso)
     diff = (d - config.now_ist().date()).days
-    word = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get(diff, "")
-    return f"{word} · {d:%a %d %b}" if word else f"{d:%a %d %b %Y}"
+    return f"{d:%a %d %b}" if abs(diff) < 300 else f"{d:%a %d %b %Y}"     # 6 Dec: the date, no Today / Tomorrow
 
 
 def _po_info() -> dict[str, dict]:
@@ -86,7 +85,7 @@ def _po_view(r, lines: pd.DataFrame, user=None, edit: bool = False) -> None:
     if not pos:
         st.caption("No PO saved for this indent yet.")
         return
-    multi = indents.is_multi_po(str(r.customer))
+    multi = indents.is_multi_po(str(r.customer), str(r.indent_id))
     used = pos if multi else pos[-1:]                 # one-PO customers: only the latest PO counts (Replace PO)
     for i, p in enumerate(pos, 1):
         num = str(p.get("po_number", "") or "").strip()
@@ -188,6 +187,28 @@ def _po_edit(r, pos: list | None, lines: pd.DataFrame, user, on: bool = False) -
             st.rerun()
         else:
             st.info("Nothing changed.")
+    if not (indents.po_window(r.indent_id) and getattr(user, "is_owner", False)):
+        return
+    # 7 Dec (user, Mumbai): after the freeze an owner can replace or remove a wrong PO (reason needed)
+    at = str(p.get("confirmed_at", ""))
+    b = st.columns(2)
+    if b[0].button("Replace with a new PO", icon=":material/swap_horiz:", key=f"poe_rep_{r.indent_id}_{k}",
+                   width="stretch", help="Upload or type the right PO; this one is taken out"):
+        indent_actions.ask_replace(r.indent_id, at)
+    with b[1].popover("Remove this PO", icon=":material/delete:", width="stretch"):
+        st.write(f"Take **{labels[k]}** out? It no longer counts. If it is the only PO, the indent waits "
+                 "for its PO again.")
+        if not why.strip():
+            st.caption("Type the reason for the correction first.")
+        if st.button("Yes, remove", type="primary", key=f"poe_rm_{r.indent_id}_{k}", disabled=not why.strip()):
+            try:
+                reopened = indents.remove_po(r.indent_id, at, user.email, why)
+            except SheetError as e:
+                st.error(str(e))
+                return
+            common.flash("success", f"{r.indent_id}: {labels[k]} removed."
+                         + (" No PO is left: the indent is waiting for its PO again." if reopened else ""))
+            st.rerun()
 
 
 @st.dialog("POs on this indent", width="large")
@@ -196,7 +217,15 @@ def _po_dialog_view(r, lines: pd.DataFrame, user=None) -> None:
     _po_view(r, lines, user)
 
 
-def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
+def _to_city(r) -> str:
+    """6 Dec (user): ' → PTP Ahmedabad' when the indent goes to a customer in another city."""
+    cc = " ".join(str(getattr(r, "customer_city", "") or "").split())
+    if not cc or cc.lower() == "nan" or cc.casefold() == " ".join(str(r.city).split()).casefold():
+        return ""
+    return f" <b>→ {escape(cc)}</b>"
+
+
+def _card(r, lines: pd.DataFrame, po: dict, today: str, user=None) -> None:
     waiting = r.status in WAITING_FOR_PO
     late = waiting and str(r.delivery_date) < today
     who = escape(str(r.created_by).split("@")[0])
@@ -205,7 +234,7 @@ def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
             f"<div class='mt-card-head'><b>{escape(r.customer)}</b> · {escape(r.store)} "
             f"{common.badge(r.status)}</div>"
             f"<div class='mt-muted'>{'🔴 ' if late else ''}Delivery <b>{escape(_fmt_day(r.delivery_date))}</b>"
-            f" · {escape(str(r.city))}</div>"
+            f" · {escape(str(r.city))}{_to_city(r)}</div>"
             f"<div class='mt-muted'><span class='mt-id'>{escape(r.indent_id)}</span> · by {who} · "
             f"<b>₹ {r.total_amount:,.0f}</b></div>", unsafe_allow_html=True)
         if not waiting:
@@ -221,8 +250,13 @@ def _card(r, lines: pd.DataFrame, po: dict, today: str) -> None:
         if waiting and r.indent_id in po:
             n = po[r.indent_id]["_pos"]
             st.markdown(f"<div class='mt-muted'>📄 {n} PO{'s' if n != 1 else ''} received so far · "
-                        "press End of POs when the last one is in</div>", unsafe_allow_html=True)
-        c = st.columns(2)
+                        + ("use Add and freeze on the last one" if indents.po_window(r.indent_id) else
+                           "press End of POs when the last one is in") + "</div>", unsafe_allow_html=True)
+        n_po = int(po.get(r.indent_id, {}).get("_pos", 0) or 0)
+        more = (r.status == "Frozen" and indents.is_multi_po(r.customer, r.indent_id) and r.indent_id in po
+                and not po[r.indent_id].get("_ended"))          # 30 Nov: one more PO on a frozen multi-PO indent
+        view = n_po > 0                                          # 2 Dec: View PO on every card that has a PO
+        c = st.columns(2 + int(view) + int(view and (waiting or more)))   # 2 Dec: Edit PO on the card too
         with c[0].popover(f"{r.lines} item{'s' if r.lines != 1 else ''}", icon=":material/list:", width="stretch"):
             st.markdown(f"**{r.indent_id}** · {r.customer} · {r.store} · delivery {r.delivery_date}")
             _items_table(lines, r.indent_id)

@@ -91,7 +91,7 @@ def vs_rows(lines: pd.DataFrame, po: pd.DataFrame | None, maps: dict | None = No
                 out.append({**base, "Customer SKU Name": x.customer_sku_name, "Indent qty": fmt_num(x.qty),
                             "PO qty": "", "Diff": "", "Result": res})
             continue
-        more = indents.is_multi_po(snap.header.customer) and not info["ended"] and snap.status != "Frozen"
+        more = indents.is_multi_po(snap.header.customer, snap.indent_id) and not info["ended"] and snap.status != "Frozen"
         for r in indents.po_vs_indent(snap.lines, info, (maps or {}).get(str(h["customer"]).strip().casefold(), {})):
             if r["indent_qty"] is None:
                 result = "Not on indent"
@@ -164,7 +164,7 @@ def refresh(backend=None) -> None:
     want = [t for t in (INDENT_LINES, PO_FREEZE, CHANGE_LOG, PO_ITEM_MAP) if t in tabs]
     data = b.read_many(want)
     lines = indents.prepare(data.get(INDENT_LINES, pd.DataFrame()))
-    po = data.get(PO_FREEZE)
+    po = indents.live_pos(data.get(PO_FREEZE))
     vs = vs_rows(lines, po, item_map(data.get(PO_ITEM_MAP)))
     ch = change_rows(lines, data.get(CHANGE_LOG))
     b.replace_tab(VS_TAB, _values(vs, VS_COLS))

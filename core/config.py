@@ -183,6 +183,50 @@ def multi_po_customers() -> set[str]:
     return {str(x).strip().casefold() for x in v if str(x).strip()}
 
 
+def po_window(city: str) -> bool:
+    """Cities whose Upload PO window is the common one for EVERY customer: upload a file or type the
+    quantities, then **Add PO** (the indent stays open for more POs) or **Add and freeze**; no Freeze /
+    End of POs choice in the window. 7 Dec: Mumbai first; **10 Dec (user): every city**. Secret
+    `po_window_cities` (words of the city; "*" = every city), default ["*"]."""
+    v = get("po_window_cities", ["*"])
+    v = [v] if isinstance(v, str) else list(v or [])
+    c = " ".join(str(city or "").split()).casefold()
+    return bool(c) and any(str(w).strip() == "*" or " ".join(str(w).split()).casefold() in c
+                           for w in v if str(w).strip())
+
+
+def po_window_from(city: str = "") -> str:
+    """Delivery date (YYYY-MM-DD) from which `po_window` applies in a city; older indents keep the old
+    rules, so no earlier figure changes. Mumbai: secret `po_window_from`, default 2026-12-07. Every other
+    city (10 Dec): secret `po_window_from_all`, default 2026-12-10."""
+    first = str(get("po_window_from", "2026-12-07") or "")[:10]
+    if "mumbai" in str(city or "").casefold():
+        return first
+    return str(get("po_window_from_all", "2026-12-10") or "")[:10]
+
+
+PO_NUMBER_CUSTOMERS = ["Swiggy", "Zepto", "Zomato", "Amazon", "Flipkart"]
+
+
+def po_number_needed(city: str, customer: str) -> bool:
+    """PO window: customers whose PO number must be typed (the others may leave it blank; a number they
+    type is still saved). Secret `po_number_required` {word of the city or "*": [customers]}; a city's own
+    entry wins over "*". Default (user 10 Dec): every city: Swiggy, Zepto, Zomato, Amazon, Flipkart."""
+    v = get("po_number_required", {"*": PO_NUMBER_CUSTOMERS}) or {}
+    c = " ".join(str(city or "").split()).casefold()
+    try:
+        items = list(dict(v).items())
+    except (TypeError, ValueError):
+        return False
+    items.sort(key=lambda kv: str(kv[0]).strip() == "*")          # a named city before "*"
+    for word, names in items:
+        w = " ".join(str(word).split()).casefold()
+        if c and (w == "*" or w in c):
+            names = [names] if isinstance(names, str) else list(names or [])
+            return _first_word_in(customer, {str(n).strip().casefold() for n in names if str(n).strip()})
+    return False
+
+
 def typed_store_cities() -> set[str]:
     """Cities where Create indent shows only the customers and the store is typed by
     the user (25 Nov: Mumbai start). A typed store is saved to the Customer List on
@@ -197,7 +241,7 @@ def typed_store_customers(city: str) -> list[str]:
     Zepto, Swiggy, Zomato). Empty = every customer of the city. Secret
     `typed_store_customers` {city: [customers]}."""
     v = get("typed_store_customers", {"PTP Mumbai": ["Zepto", "Swiggy", "Zomato", "Flipkart", "Amazon",
-                                                     "Bigbasket", "Reliance"]}) or {}   # 5 Dec: + 4 (user)
+                                                     "Bigbasket", "Reliance", "Trent", "KPN"]}) or {}   # 6 Dec: + Trent, 7 Dec: + KPN (user)
     key = " ".join(str(city or "").split()).casefold()
     for c, names in dict(v).items():
         if " ".join(str(c).split()).casefold() == key:
@@ -369,7 +413,7 @@ def facilities(city: str) -> list[str]:
     """27 Nov (user): facilities of a city, picked on Create indent after the city. Secret
     `facilities` {word of the city: [names]}; the first one is the default (old indents)."""
     v = get("facilities", {"Bangalore": ["PTP_Cheemchandra", "PTP_Spar", "PTP_Fusion_Huskur"],
-                         "Mumbai": ["PTP_Nishigandha", "PTP_Satyaraj"]})   # Mumbai: user 5 Dec
+                         "Mumbai": ["PTP_Nishigandha", "PTP_Satyaraj", "PTP_Hiravathi"]})   # Mumbai: user 5 Dec
     try:
         items = dict(v).items()
     except (TypeError, ValueError):
@@ -385,8 +429,7 @@ def facilities(city: str) -> list[str]:
 def direct_facilities() -> set[str]:
     """Facilities with no store step: facility -> customer -> items (the facility is the delivery
     point). Secret `direct_facilities`, default Spar and Fusion Huskur."""
-    v = get("direct_facilities", ["PTP_Spar", "PTP_Fusion_Huskur",
-                                  "PTP_Nishigandha", "PTP_Satyaraj"])   # 5 Dec: Mumbai, no store step yet (user)
+    v = get("direct_facilities", ["PTP_Spar", "PTP_Fusion_Huskur"])   # 5 Dec: Mumbai, no store step yet (user)
     v = [v] if isinstance(v, str) else list(v or [])
     return {_ckey(x) for x in v if str(x).strip()}
 
@@ -402,3 +445,41 @@ def facility_of(city: str, value="") -> str:
         return s
     f = facilities(city)
     return f[0] if f else ""
+
+
+def _by_city_word(key: str, default: dict, city: str) -> list[str]:
+    """A secret {word of the city: [names]} -> the names for this city ([] when none)."""
+    v = get(key, default)
+    try:
+        items = dict(v).items()
+    except (TypeError, ValueError):
+        return []
+    c = _ckey(city)
+    for word, names in items:
+        if c and _ckey(word) in c:
+            names = [names] if isinstance(names, str) else list(names or [])
+            return [" ".join(str(n).split()) for n in names if str(n).strip()]
+    return []
+
+
+def stock_facilities(city: str) -> list[str]:
+    """5 Dec (user): the warehouses stock is taken from, picked by the warehouse per batching line
+    ('Take from') and on Pre-Production Actual ('Taken from'). Sales never pick these. Secret
+    `stock_facilities` {word of the city: [names]}; the first is the transfer hub."""
+    return _by_city_word("stock_facilities", {"Mumbai": ["R Cold", "Unit 5", "Hiravati"]}, city)
+
+
+def customer_cities(city: str) -> list[str]:
+    """5 Dec (user): on Create indent, the city the customer's delivery point is in (Zepto Ahmedabad is
+    supplied from Mumbai). The indent's own city first. Secret `customer_cities` {word of the city: [cities]}."""
+    got = _by_city_word("customer_cities", {"Mumbai": ["PTP Mumbai", "PTP Ahmedabad", "PTP Pune"]}, city)
+    if not got:
+        return []
+    own = " ".join(str(city or "").split())
+    return [own] + [c for c in got if _ckey(c) != _ckey(own)]
+
+
+def customer_city_of(city: str, value="") -> str:
+    """The customer city of an indent row: its own value, else the indent's city."""
+    s = "" if value is None or (isinstance(value, float) and value != value) else " ".join(str(value).split())
+    return s or " ".join(str(city or "").split())

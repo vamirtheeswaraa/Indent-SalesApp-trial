@@ -1,4 +1,4 @@
-"""24 Nov: consolidated estimate — every customer clubbed, boxes per variety · country · count."""
+"""24 Nov: consolidated estimate — every customer clubbed, boxes per variety · count."""
 import pandas as pd
 
 from core import preprod
@@ -30,10 +30,10 @@ def test_clubbed_range_and_variety_missing_apart():
     out = {(c, p): df for c, p, df in preprod.consolidated(_dem(), _opts, lambda p: p == "Apple")}
     apple = out[("PTP Bangalore", "Apple")]
     gala = apple.iloc[0]
-    assert gala["Variety · country"] == "Gala · NewZealand"
+    assert gala["Variety"] == "Gala"
     assert gala["≈ Boxes"] == "≈ 10–12 Box"            # 1000 pcs: at 100C 10 boxes, at 90C 12
     assert gala["SKUs · customers"] == "2 · 2" and gala["Counts"] == "90C, 100C"
-    assert apple.iloc[-1]["Variety · country"] == preprod.NO_VARIETY
+    assert apple.iloc[-1]["Variety"] == preprod.NO_VARIETY
     assert out[("PTP Bangalore", "Blueberry")].iloc[0]["≈ Boxes"] == "≈ 3 Tray"
 
 

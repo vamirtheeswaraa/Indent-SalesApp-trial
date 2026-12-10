@@ -122,3 +122,42 @@ def test_spec_sizes_are_in_count_order():
     brand = pd.DataFrame([{"Parent SKU": "Apple", "Origin": "NZ", "Variety": "Gala HG", "Size": "110C", "Brand": "Enza"}])
     sw = pa.size_weights(pa.option_rows("Apple", tab, None, brand), origin="NZ", variety="Gala HG")
     assert list(sw) == ["80C", "100C", "110C"]
+
+
+def test_add_later_saves_in_the_background_and_shows_at_once(tmp_path, monkeypatch):
+    """7 Dec: Add queues the line; it shows straight away (waiting) and reaches the sheet without a click."""
+    from core.schema import PREPROD_ENTRIES
+    from core.sheets import LocalBackend
+    b = LocalBackend(tmp_path)
+    b.ensure_tabs()
+    monkeypatch.setattr(pa, "_after_save", lambda *a, **k: None)     # brand / name lists, report tab: not here
+    e = {"production_date": "2026-12-07", "city": "PTP Mumbai", "parent_sku": "Apple", "origin": "Poland",
+         "variety": "Gala", "brand": "", "size": "100C", "box_kg": 18, "pcs_per_box": 100, "table_no": "3",
+         "boxes_moved": 12, "stock_type": pa.STOCK_TYPES[0], "executive": "Ramesh"}
+    eid = pa.add_later(b, e, "w@x.com")
+    w = pa.waiting("PTP Mumbai", "2026-12-07", set())
+    assert [x["entry"]["entry_id"] for x in w] == [eid] and w[0]["state"] in ("saving", "saved")
+    assert pa.waiting("PTP Bangalore", "2026-12-07", set()) == []
+    assert pa.flush([eid], 10)
+    df = b.read(PREPROD_ENTRIES)
+    assert list(df["entry_id"].astype(str)) == [eid] and str(df["saved_by"].iloc[0]) == "w@x.com"
+    assert pa.waiting("PTP Mumbai", "2026-12-07", {eid}) == []        # the sheet shows it: forgotten
+
+
+def test_add_later_keeps_a_failed_line_for_retry(monkeypatch):
+    class Bad:
+        ok = False
+
+        def append_dicts(self, tab, rows):
+            if not self.ok:
+                raise RuntimeError("sheet is busy")
+            self.rows = rows
+    b = Bad()
+    monkeypatch.setattr(pa, "_after_save", lambda *a, **k: None)
+    eid = pa.add_later(b, {"production_date": "2026-12-07", "city": "X"}, "w@x.com")
+    assert pa.flush([eid], 10) is False
+    w = pa.waiting("X", "2026-12-07", set())
+    assert w[0]["state"] == "failed" and "busy" in w[0]["error"]
+    b.ok = True
+    pa.retry(eid)
+    assert pa.flush([eid], 10) and b.rows[0]["entry_id"] == eid

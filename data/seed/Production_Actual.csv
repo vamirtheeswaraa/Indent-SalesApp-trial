@@ -1,0 +1,4 @@
+entry_id,saved_at,saved_by,production_date,city,parent_sku,origin,variety,brand,size,box_kg,pcs_per_box,table_no,boxes_moved,stock_type,executive,taken_from,lot_no
+ci000001,2026-12-10T13:25:48+05:30,ci-tester@example.com,2026-12-10,PTP Bangalore,Apple,NZ,Fuji,,110C,17.5,110,1,15,Unused Vendor Lot,CI Tester,,
+ci000002,2026-12-10T13:25:48+05:30,ci-tester@example.com,2026-12-10,PTP Bangalore,Avocado,Tanzania,Hass,,22C,4,22,4,20,Unused Vendor Lot,CI Tester,,
+ci000003,2026-12-10T13:25:48+05:30,ci-tester@example.com,2026-12-10,PTP Bangalore,Grapes,China,Red Globe,,22mm+,6.5,,2,8,Unused Vendor Lot,Second Person,,

@@ -10,7 +10,11 @@ value saved here before (so a new brand typed once shows next time)."""
 from __future__ import annotations
 
 import re
+import queue
+import threading
+import time
 import uuid
+from datetime import timedelta
 
 import pandas as pd
 
@@ -285,6 +289,32 @@ def executives(tab: pd.DataFrame | None, city: str) -> list[str]:
     return sorted(out, key=str.casefold)
 
 
+def valid_name(name) -> bool:
+    """A person's name needs at least one letter ("2.3" or "45" is refused)."""
+    return bool(re.search(r"[^\W\d_]", _t(name)))
+
+
+def remove_executive(backend, city: str, name: str) -> int:
+    """Delete this city's rows of that name from Grading_Executives (1 Dec). Returns rows removed."""
+    from core import indents
+    values = backend.read_values(GRADING_EXECUTIVES)
+    if not values:
+        return 0
+    head = [_t(h).casefold() for h in values[0]]
+    if "city" not in head or "name" not in head:
+        return 0
+    ci, ni = head.index("city"), head.index("name")
+    c, n = _t(city).casefold(), _t(name).casefold()
+    rows = [i + 1 for i, r in enumerate(values) if i > 0
+            and _t(r[ci] if ci < len(r) else "").casefold() == c
+            and _t(r[ni] if ni < len(r) else "").casefold() == n]
+    for r in sorted(rows, reverse=True):
+        backend.delete_rows(GRADING_EXECUTIVES, r, r)
+    if rows:
+        indents.clear_cache()
+    return len(rows)
+
+
 def add_executive(backend, city: str, name: str, user: str) -> bool:
     """Onboard one name for a city right away (the ＋ Add name option). False when it is already there."""
     row = new_executive_rows([{"city": city, "executive": name}], read_executives(backend), user, config.now_iso())
@@ -339,30 +369,135 @@ def entry_errors(e: dict) -> list[str]:
     return errs
 
 
+# ---- 7 Dec (user): Add saves the line at once, in the background, so the page never waits -------------
+_jobs: "queue.Queue[str]" = queue.Queue()
+_state: dict[str, dict] = {}          # entry_id -> {entry, user, backend, state: saving / saved / failed, error, at}
+_state_lock = threading.Lock()
+_worker: list = [None]
+
+
+def _run_jobs() -> None:
+    """One worker for the whole app: lines added close together go to the sheet in one write."""
+    while True:
+        batch = [_jobs.get()]
+        while True:
+            try:
+                batch.append(_jobs.get_nowait())
+            except queue.Empty:
+                break
+        groups: dict[str, list[dict]] = {}
+        with _state_lock:
+            for eid in batch:
+                s = _state.get(eid)
+                if s and s["state"] == "saving":
+                    groups.setdefault(s["user"], []).append(s)
+        for user, items in groups.items():
+            try:
+                stamp = config.now_iso()
+                items[0]["backend"].append_dicts(PREPROD_ENTRIES, [
+                    {"saved_at": stamp, "saved_by": user, **x["entry"]} for x in items])
+                new = ("saved", "")
+            except Exception as e:  # noqa: BLE001 - kept on the page as "not saved", with Retry
+                new = ("failed", str(e) or type(e).__name__)
+            with _state_lock:
+                for x in items:
+                    x["state"], x["error"] = new
+            if new[0] == "saved":
+                _after_save(items[0]["backend"], [x["entry"] for x in items], user, stamp, strict=False)
+
+
+def add_later(backend, entry: dict, user: str) -> str:
+    """Queue one line for saving and return its entry_id at once (the page shows it straight away)."""
+    eid = uuid.uuid4().hex[:10]
+    with _state_lock:
+        _state[eid] = {"entry": {**entry, "entry_id": eid}, "user": user, "backend": backend, "state": "saving",
+                       "error": "", "at": config.now_iso()}
+        if _worker[0] is None or not _worker[0].is_alive():
+            _worker[0] = threading.Thread(target=_run_jobs, daemon=True, name="preprod-save")
+            _worker[0].start()
+    _jobs.put(eid)
+    return eid
+
+
+def waiting(city: str, day_iso: str, in_sheet: set) -> list[dict]:
+    """Lines added on this server that the sheet read does not show yet (saving, just saved or failed),
+    oldest first: {entry, user, state, error, at}. Lines the sheet already shows are forgotten."""
+    cut = (config.now_ist() - timedelta(hours=18)).isoformat()
+    out = []
+    with _state_lock:
+        for eid in list(_state):
+            s = _state[eid]
+            if (s["state"] == "saved" and eid in in_sheet) or s["at"] < cut:
+                del _state[eid]
+            elif eid not in in_sheet and str(s["entry"].get("city", "")) == city \
+                    and str(s["entry"].get("production_date", ""))[:10] == day_iso:
+                out.append(s)
+    return sorted(out, key=lambda s: s["at"])
+
+
+def retry(eid: str) -> None:
+    with _state_lock:
+        s = _state.get(eid)
+        if not s or s["state"] != "failed":
+            return
+        s["state"], s["error"] = "saving", ""
+        if _worker[0] is None or not _worker[0].is_alive():
+            _worker[0] = threading.Thread(target=_run_jobs, daemon=True, name="preprod-save")
+            _worker[0].start()
+    _jobs.put(eid)
+
+
+def forget(eid: str) -> None:
+    with _state_lock:
+        if _state.get(eid, {}).get("state") == "failed":
+            del _state[eid]
+
+
+def flush(ids, seconds: float = 15) -> bool:
+    """Wait until these lines have reached the sheet (before a saved line is corrected). False = still not."""
+    end = time.time() + seconds
+    while time.time() < end:
+        with _state_lock:
+            if not any(_state.get(i, {}).get("state") == "saving" for i in ids):
+                return not any(_state.get(i, {}).get("state") == "failed" for i in ids)
+        time.sleep(0.3)
+    return False
+
+
+def _after_save(backend, entries: list[dict], user: str, stamp: str, strict: bool = True) -> None:
+    try:
+        add = new_brand_rows(entries, read_brands(backend), user, stamp)
+        if add:
+            backend.append_dicts(BRAND_MASTER, add)
+    except Exception:  # noqa: BLE001  (brand list is a help, never blocks the save)
+        pass
+    try:
+        add = new_executive_rows(entries, read_executives(backend), user, stamp)
+        if add:
+            backend.append_dicts(GRADING_EXECUTIVES, add)
+    except Exception:  # noqa: BLE001  (the name list is a help, never blocks the save)
+        pass
+    from core import processed2
+    try:
+        processed2.publish(backend)      # the Production_Tracking_2 tab follows every save
+    except Exception:  # noqa: BLE001
+        if strict:
+            raise
+    from core import indents
+    try:
+        indents.clear_cache()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def save(backend, entries: list[dict], user: str) -> int:
     stamp = config.now_iso()
     rows = [{"entry_id": uuid.uuid4().hex[:10], "saved_at": stamp, "saved_by": user, **e} for e in entries]
     if rows:
         backend.append_dicts(PREPROD_ENTRIES, rows)
-        try:
-            add = new_brand_rows(entries, read_brands(backend), user, stamp)
-            if add:
-                backend.append_dicts(BRAND_MASTER, add)
-        except Exception:  # noqa: BLE001  (brand list is a help, never blocks the save)
-            pass
-        try:
-            add = new_executive_rows(entries, read_executives(backend), user, stamp)
-            if add:
-                backend.append_dicts(GRADING_EXECUTIVES, add)
-        except Exception:  # noqa: BLE001  (the name list is a help, never blocks the save)
-            pass
+        _after_save(backend, entries, user, stamp)
         from core import tracking_sheet
         tracking_sheet.publish(backend)
-        from core import indents
-        try:
-            indents.clear_cache()
-        except Exception:  # noqa: BLE001
-            pass
     return len(rows)
 
 

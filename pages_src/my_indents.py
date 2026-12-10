@@ -271,7 +271,9 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
         top = st.columns([3, 2], vertical_alignment="center")
         top[0].markdown(f"**{escape(indent_id)} · {escape(h.customer)} · {escape(h.store)}** &nbsp; "
                         f"{common.badge(cur.status)}", unsafe_allow_html=True)
-        top[1].markdown(f"<div class='mt-muted' style='text-align:right'>{escape(h.city)} · {h.delivery_date} · "
+        cc = getattr(h, "customer_city", "") or ""
+        route = f" → {escape(cc)}" if cc and cc.strip().casefold() != (h.city or "").strip().casefold() else ""
+        top[1].markdown(f"<div class='mt-muted' style='text-align:right'>{escape(h.city)}{route} · {h.delivery_date} · "
                         f"{escape(h.expected_time)} · v{cur.version} · {len(live)} item(s) · "
                         f"{fmt_num(qty)} qty</div>", unsafe_allow_html=True)
         head = st.columns(_CW)
@@ -299,7 +301,7 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
         b = st.columns([1, 1, 1, 3], vertical_alignment="center")
         if editable and b[0].button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}", width="stretch"):
             _ask_line("add", cur, "")
-        more_po = has_po and indents.is_multi_po(cur.header.customer)      # the dialog checks End of POs
+        more_po = has_po and indents.is_multi_po(cur.header.customer, cur.indent_id)      # the dialog checks End of POs
         if (not has_po or more_po) and cur.status != "Cancelled" and b[1].button(
                 "Add PO" if more_po else "Upload PO", icon=":material/upload_file:", key=f"cd_p_{indent_id}",
                 width="stretch"):
@@ -438,9 +440,9 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                        help="Open the indent on the Indent page to change delivery details or add items"
                        if can else why):
             _request_open(cur)
-        can_replace = has_po and user.is_owner and not indents.is_multi_po(h.customer)
+        can_replace = has_po and user.is_owner and not indents.is_multi_po(h.customer, indent_id)
         can_add = has_po and indents.can_add_po(h.customer, cur.status,
-                                               indents.po_info(indents.read_po_freeze(), indent_id))
+                                               indents.po_info(indents.read_po_freeze(), indent_id), indent_id)
         if c[1].button("Replace PO" if can_replace else "Add PO" if can_add else "Upload PO",
                        icon=":material/upload_file:", disabled=has_po and not (can_replace or can_add),
                        help="Owner: upload the PO again; the new one replaces the old" if can_replace
@@ -451,7 +453,8 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                                       help="Processing started: stop all edits. The PO can still be "
                                            "uploaded later."):
             indent_actions.ask("lock", indent_id)
-        if not has_po and indents.is_multi_po(h.customer) and c[3].button(
+        if not has_po and indents.is_multi_po(h.customer, indent_id) and not indents.po_window(indent_id) \
+                and c[3].button(
                 "End of POs", icon=":material/done_all:", key=f"endpo_{indent_id}",
                 help="No more POs for this indent: freeze it and show the differences"):
             indent_actions.ask("end", indent_id)
@@ -554,8 +557,10 @@ def _po(cur, user: User) -> None:
         "PO number": mine["po_number"], "File": mine["po_file_name"],
         "Qty": mine["po_total_qty"], "By": mine["confirmed_by"],
         "At": mine["confirmed_at"].map(fmt_ts)}), hide_index=True, width="stretch")
-    if indents.is_multi_po(cur.header.customer) and not info["ended"]:
-        st.caption("More POs can still be added. Press **End of POs** after the last one.")
+    if indents.is_multi_po(cur.header.customer, cur.indent_id) and not info["ended"]:
+        st.caption("More POs can still be added. Use **Add and freeze** on the last one."
+                   if indents.po_window(cur.indent_id) else
+                   "More POs can still be added. Press **End of POs** after the last one.")
     rows = indents.po_vs_indent(cur.lines, info, customer=cur.header.customer)
     bad = [r for r in rows if not r["ok"]]
     if bad:

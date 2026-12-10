@@ -156,7 +156,7 @@ def render(user: User) -> None:
         on_day = on_day[on_day["indent_id"].isin(set(indents.summary(on_day).query("status != 'Cancelled'")["indent_id"]))]
     cities = sorted(set(on_day["city"].astype(str))) if not on_day.empty else []
     if len(cities) > 1:
-        c = st.pills("City", [ALL_C] + cities, default=ALL_C, key="tk_city")
+        c = st.pills("Dispatch City", [ALL_C] + cities, default=ALL_C, key="tk_city")
         if c and c != ALL_C:
             on_day = on_day[on_day["city"] == c]
     if on_day.empty:

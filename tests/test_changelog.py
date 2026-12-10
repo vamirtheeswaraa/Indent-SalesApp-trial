@@ -45,3 +45,14 @@ def test_to_rows():
                    changed_by="a@b.com", changed_at="2026-11-14T18:20:05+05:30")
     assert rows[0]["indent_id"] == "IND-1" and rows[0]["to_version"] == 2
     assert rows[0]["change_type"] == "line_removed"
+
+
+def test_same_sku_in_two_varieties_is_followed_per_variety():
+    """9 Dec (user): Apple boxes of one SKU in several varieties on one indent."""
+    a = IndentLine(parent_sku="Apple", customer_sku_name="1Box - Apple", variety="Gala", lot="Box", qty=10, price=1)
+    b = IndentLine(parent_sku="Apple", customer_sku_name="1Box - Apple", variety="Fuji", lot="Box", qty=5, price=1)
+    b2 = IndentLine(**{**b.to_dict(), "qty": 8})
+    assert diff(H, [a, b], H, [a, b]) == []
+    ch = diff(H, [a, b], H, [a, b2])
+    assert [(c["field"], c["old_value"], c["new_value"]) for c in ch] == [("qty", "5", "8")]
+    assert [c["change_type"] for c in diff(H, [a], H, [a, b])] == ["line_added"]

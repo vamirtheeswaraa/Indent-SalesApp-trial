@@ -1,0 +1,248 @@
+"""7 Dec (user, Mumbai only): one Zepto indent file with a qty column per store (MH-1, MH-2 …) makes one
+indent per store in one go. Each item gets one remark (the day's spec), shared by every store.
+
+Zepto Mumbai file: Article Name | UOM | … | MH-1 | MH-2 | Total Indent | EAN | … | Supply Type | Supply Date.
+Lines are matched to our Zepto SKU names: saved link (PO_Item_Map, by EAN or name) → our style
+('Kiwi Green - 3 PIECE' → '3PC - Kiwi Green') → close name; anything else is picked by hand."""
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+from dataclasses import dataclass, field
+
+import pandas as pd
+import streamlit as st
+
+from core import config, indents, master_add, po_reader
+from core.masters import Masters
+from core.models import IndentHeader, IndentLine, clean_remark
+from core.sheets import SheetError
+from pages_src import common, state
+
+KEY = "zm_file"            # session: {"hash", "name", "file": StoreFile}
+STORE_COL = re.compile(r"^mh\d+$")
+
+
+@dataclass
+class StoreFile:
+    names: list[str] = field(default_factory=list)          # 'Kiwi Green - 3 PIECE'
+    codes: list[str] = field(default_factory=list)          # EAN
+    qty: dict[str, list[float]] = field(default_factory=dict)   # 'MH-1' -> qty per item
+
+
+def _norm(h) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(h or "").casefold())
+
+
+def _num(v) -> float:
+    try:
+        f = float(v)
+        return 0.0 if f != f else f
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def read(data: bytes) -> StoreFile | None:
+    """None when the file is not a store-wise Zepto file (no 'MH-n' columns)."""
+    try:
+        sheets = pd.read_excel(io.BytesIO(data), sheet_name=None, header=None, dtype=object)
+    except Exception:  # noqa: BLE001 - not an Excel file we can read
+        return None
+    for raw in sheets.values():
+        values = raw.values.tolist()
+        for h in range(min(10, len(values))):
+            head = [_norm(x) for x in values[h]]
+            name_i = next((i for i, x in enumerate(head) if x in ("articlename", "productname", "itemname")), None)
+            cols = [(i, str(values[h][i]).strip()) for i, x in enumerate(head) if STORE_COL.match(x)]
+            if name_i is None or not cols:
+                continue
+            uom = head.index("uom") if "uom" in head else None
+            ean = head.index("ean") if "ean" in head else None
+            out = StoreFile(qty={c: [] for _, c in cols})
+            for row in values[h + 1:]:
+                get = lambda i: row[i] if i is not None and i < len(row) else None  # noqa: E731
+                name = " ".join(str(get(name_i) or "").split())
+                if not name or name.casefold() == "nan":
+                    continue
+                q = [_num(get(i)) for i, _ in cols]
+                if not any(q):
+                    continue
+                u = " ".join(str(get(uom) or "").split()) if uom is not None else ""
+                code = get(ean)
+                code = str(int(code)) if isinstance(code, float) and code == code else str(code or "").strip()
+                out.names.append(f"{name} - {u}" if u and u.casefold() != "nan" else name)
+                out.codes.append("" if code.casefold() == "nan" else code)
+                for (_, c), v in zip(cols, q):
+                    out.qty[c].append(v)
+            return out
+    return None
+
+
+def store_of(column: str, stores: list[str]) -> str:
+    """'MH-1' -> 'Zepto MH1' (the Mumbai Zepto store with MH1 in its name)."""
+    want = _norm(column)
+    hits = [s for s in stores if want in _norm(s)]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def match(names: list[str], codes: list[str], ours: list[str], links: dict[str, str]) -> list[str]:
+    """Our SKU name per file line ('' = pick by hand)."""
+    exact = {" ".join(n.casefold().split()): n for n in ours}
+    links = {" ".join(str(k).casefold().split()): v for k, v in links.items()}
+    out = []
+    for name, code in zip(names, codes):
+        got = ""
+        for k in (code, name, name.rsplit(" - ", 1)[0]):
+            t = links.get(" ".join(str(k or "").casefold().split()))
+            if t and " ".join(t.casefold().split()) in exact:
+                got = exact[" ".join(t.casefold().split())]
+                break
+        if not got:
+            got = exact.get(" ".join(master_add.new_sku_name(name).casefold().split()), "")
+        if not got:
+            got = po_reader.suggest(name, ours) or ""
+        out.append(got)
+    return out
+
+
+def applies(hdr: IndentHeader) -> bool:
+    city = " ".join(str(hdr.city or "").split()).casefold()
+    words = config.get("multi_store_file_cities", ["Mumbai"])
+    words = [words] if isinstance(words, str) else list(words or [])
+    return bool(city) and any(str(w).casefold() in city for w in words) \
+        and str(hdr.customer or "").strip().casefold().startswith("zepto")
+
+
+def active() -> bool:
+    return bool(st.session_state.get(KEY))
+
+
+def render(m: Masters, user) -> None:
+    """The box on Create indent (Mumbai · Zepto, new indents only)."""
+    hdr = state.header()
+    if not applies(hdr) or state.get()["mode"] != "new":
+        st.session_state.pop(KEY, None)
+        return
+    with st.container(border=True, key="zm_box"):
+        st.markdown("**Zepto file with several stores (MH-1, MH-2 …)** · one indent per store in one go")
+        up = st.file_uploader("Zepto indent file (Excel)", type=["xlsx", "xls"],
+                              key=f"zm_up_{st.session_state.get('zm_rev', 0)}", label_visibility="collapsed")
+        if up is None:
+            st.session_state.pop(KEY, None)
+            return
+        data = up.getvalue()
+        h = hashlib.md5(data).hexdigest()
+        got = st.session_state.get(KEY)
+        if not got or got["hash"] != h:
+            f = read(data)
+            if f is None:
+                st.warning("This file has no store columns (MH-1, MH-2 …). Pick one store above and use "
+                           "Attach the order instead.")
+                st.session_state.pop(KEY, None)
+                return
+            st.session_state[KEY] = got = {"hash": h, "name": up.name, "file": f}
+        _table(m, user, hdr, got["file"])
+
+
+@st.fragment
+def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
+    stores = m.stores_for(hdr.city, hdr.customer)
+    cols = list(f.qty)
+    where = {c: store_of(c, stores) for c in cols}
+    used = [c for c in cols if sum(f.qty[c]) > 0]
+    ours = []
+    for p in m.parents(hdr.city, hdr.customer):
+        ours += m.sku_names(hdr.city, hdr.customer, p)
+    ours = list(dict.fromkeys(ours))
+    from pages_src.indent_actions import _item_map
+    guess = match(f.names, f.codes, ours, _item_map(hdr.customer))
+    st.info(f"Zepto file with {len(used)} store(s): " + ", ".join(
+        f"{c} → {where[c] or 'no store found'} ({sum(1 for q in f.qty[c] if q > 0)} items, {sum(f.qty[c]):g})"
+        for c in used) + ". One indent is made for each.", icon=":material/library_add:")
+    missing_store = [c for c in used if not where[c]]
+    if missing_store:
+        st.error(f"No Zepto delivery point in {hdr.city} for {', '.join(missing_store)}. "
+                 "Add it with ＋ Add store location above first.")
+    var_all = sorted({v for p in m.parents(hdr.city, hdr.customer) for v in m.varieties_for(p)}, key=str.casefold)
+    base = pd.DataFrame({
+        "#": [str(i + 1) for i in range(len(f.names))],
+        "In the file": f.names,
+        "Our SKU name ✎": [g or None for g in guess],
+        **{c: [int(q) if float(q).is_integer() else q for q in f.qty[c]] for c in used},
+        "Variety ✎": [(m.default_variety(hdr.city, hdr.customer, g) or None) if g else None for g in guess],
+        "Cux expected quality / variety / spec ✎": [""] * len(f.names),
+    })
+    ek = f"zm_ed_{st.session_state.get('zm_rev', 0)}"
+    out = st.data_editor(
+        base, hide_index=True, width="stretch", num_rows="fixed", key=ek,
+        disabled=["#", "In the file"] + used,
+        column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(options=ours, required=True),
+                       "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
+                       "Cux expected quality / variety / spec ✎": st.column_config.TextColumn(max_chars=200,
+                                                                                               required=True)})
+    st.caption("Type the remark once per item: it goes to every store's indent. Pick our SKU where it is blank.")
+    errs, per_store = [], {where[c]: [] for c in used if where[c]}
+    for i in range(len(out)):
+        sku = str(out["Our SKU name ✎"].iloc[i] or "").strip()
+        rem = clean_remark(out["Cux expected quality / variety / spec ✎"].iloc[i])
+        var = str(out["Variety ✎"].iloc[i] or "").strip()
+        if not sku:
+            errs.append(f"#{i + 1}: pick our SKU")
+            continue
+        parent = m.parent_of(hdr.city, hdr.customer, sku)
+        if not rem:
+            errs.append(f"#{i + 1}: type the remark")
+        if m.needs_variety(parent) and not var:
+            errs.append(f"#{i + 1}: choose the variety")
+        for c in used:
+            q = float(f.qty[c][i] or 0)
+            if q > 0 and where[c]:
+                per_store[where[c]].append(IndentLine(parent_sku=parent, customer_sku_name=sku,
+                                                      variety=var if m.needs_variety(parent) else "",
+                                                      lot=m.lot_for(hdr.city, hdr.customer, sku),
+                                                      qty=q, price=1.0, remarks=rem))
+    for store, lines in per_store.items():       # the same SKU twice in one store: add it up
+        merged: dict[tuple, IndentLine] = {}
+        for x in lines:
+            k = (x.customer_sku_name.casefold(), x.variety.casefold())
+            if k in merged:
+                merged[k] = IndentLine(**{**merged[k].to_dict(), "qty": float(merged[k].qty) + float(x.qty)})
+            else:
+                merged[k] = x
+        per_store[store] = list(merged.values())
+    if not hdr.expected_time:
+        errs.append("choose the expected delivery time above")
+    if errs:
+        st.error("To submit: " + " · ".join(errs[:8]) + (" …" if len(errs) > 8 else ""))
+    b = st.columns([1.4, 1, 3])
+    go = b[0].button(f"Submit {len(per_store)} indent{'s' if len(per_store) != 1 else ''}", type="primary",
+                     icon=":material/send:", width="stretch", disabled=bool(errs or missing_store or not per_store),
+                     key="zm_submit")
+    if b[1].button("Clear file", width="stretch", key="zm_clear"):
+        st.session_state.pop(KEY, None)
+        st.session_state["zm_rev"] = st.session_state.get("zm_rev", 0) + 1
+        st.rerun()
+    if not go:
+        return
+    made, failed = [], []
+    with st.spinner("Saving the indents…"):
+        for store, lines in per_store.items():
+            h = IndentHeader(**{**hdr.to_dict(), "store": store})
+            bad = indents.validate(h, lines, m, check_date=True)
+            if bad:
+                failed.append(f"{store}: " + " ".join(bad))
+                continue
+            try:
+                made.append(f"**{indents.submit_new(h, lines, user.email)}** {store} ({len(lines)} items)")
+            except SheetError as e:
+                failed.append(f"{store}: {e}")
+    if made:
+        common.flash("success", "Submitted: " + " · ".join(made))
+    if failed:
+        common.flash("error", "Not submitted: " + " · ".join(failed))
+    if made and not failed:
+        st.session_state.pop(KEY, None)
+        st.session_state["zm_rev"] = st.session_state.get("zm_rev", 0) + 1
+        state.clear_after_submit()
+    st.rerun()

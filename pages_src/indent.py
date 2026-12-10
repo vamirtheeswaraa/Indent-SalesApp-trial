@@ -6,6 +6,7 @@ import streamlit as st
 from core import masters
 from core.auth import User
 from core.sheets import SheetError
+from pages_src import zepto_multi
 from pages_src import common, delivery, indent_actions, items, state
 
 
@@ -42,7 +43,8 @@ def render(user: User) -> None:
     _autosave_tick()
 
     ready = delivery.render(m)
-    if ready:
+    zepto_multi.render(m, user)              # 7 Dec (Mumbai · Zepto): one file, one indent per store
+    if ready and not zepto_multi.active():
         items.render(m, user)
     elif ind["mode"] == "edit":
         c = st.columns([1, 3])

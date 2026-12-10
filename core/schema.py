@@ -47,8 +47,18 @@ GRADING_EXECUTIVES = "Grading_Executives"   # 27 Nov: grading executives per cit
 BRAND_MASTER = "Brand_Master"         # 26 Nov: brands per SKU (Parent SKU + Origin + Variety + Size)
 PROCESSED_TABLE = "Processed_Table"    # 26 Nov: Production Detail Process, table by table (snapshots, newest wins)
 PROCESSED = "Processed"                # 25 Nov: older per-lot layout (its logic is shared; no page on live)
+TAKE_FROM = "Take_From"                # 5 Dec: warehouse picks the stock facility per batching line (last row wins)
+TRANSFER_LINES = "Transfer_Lines"      # 5 Dec: inter-city transfers, one row per item (last status per transfer wins)
+TRANSFER_RECEIPTS = "Transfer_Receipts"   # 5 Dec: what the receiving city counted (last row per transfer + SKU wins)
 
 TABS: dict[str, list[str]] = {
+    TAKE_FROM: ["saved_at", "saved_by", "delivery_date", "city", "customer", "store", "customer_sku_name",
+                "variety", "parent_sku", "take_from"],
+    TRANSFER_LINES: ["transfer_no", "saved_at", "saved_by", "status", "delivery_date", "from_city", "from_facility",
+                     "to_city", "mode", "indent_id", "customer", "store", "customer_sku_name", "lot", "indent_qty",
+                     "send_qty", "vehicle", "driver", "leaves_at"],
+    TRANSFER_RECEIPTS: ["transfer_no", "saved_at", "saved_by", "to_city", "customer_sku_name", "sent", "received",
+                        "damaged"],
     PROCESSED: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "table_no", "lot_id",
                 "size", "variety", "box_kg", "pcs_per_box", "boxes_moved", "cux_lot", "pack_kg", "mt_packs",
                 "mt_loose_kg", "left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg", "dump_pcs",
@@ -61,7 +71,7 @@ TABS: dict[str, list[str]] = {
     BRAND_MASTER: ["Parent SKU", "Origin", "Variety", "Size", "Brand", "Added by", "Added at"],
     PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",
                       "variety", "brand", "size", "box_kg", "pcs_per_box", "table_no", "boxes_moved",
-                      "stock_type", "executive"],
+                      "stock_type", "executive", "taken_from", "lot_no"],
     GRADING_EXECUTIVES: ["City", "Name", "Added by", "Added at"],
     # Input tabs (maintained by the team). Only used when the sheet has no
     # "All Cux City" tab (see core/importer.py). "Variety" pre-selects the
@@ -77,7 +87,7 @@ TABS: dict[str, list[str]] = {
     INDENT_LINES: ["indent_id", "version", "status", "submitted_at", "submitted_by",
                    "delivery_date", "city", "customer", "store", "expected_time",
                    "parent_sku", "customer_sku_name", "variety", "lot", "lot_size", "qty",
-                   "price", "amount", "change_note", "facility", "remarks"],
+                   "price", "amount", "change_note", "facility", "remarks", "customer_city"],
     CHANGE_LOG: ["changed_at", "indent_id", "from_version", "to_version", "changed_by",
                  "change_type", "customer_sku_name", "field", "old_value", "new_value"],
     PO_FREEZE: ["indent_id", "version", "po_file_name", "po_customer", "po_store",
@@ -148,6 +158,7 @@ STATUS_CANCELLED = "Cancelled"   # "deleted" indent: kept in the sheet, ignored 
 STATUS_LOCKED = "Locked"         # frozen by hand (processing started): no edits, still waiting for its PO
 WAITING_FOR_PO = (STATUS_SUBMITTED, STATUS_LOCKED)
 PO_KIND = "po"                   # PO_Freeze.kind: one uploaded PO
+PO_REMOVED = "removed"          # PO_Freeze.kind: a PO taken out after the freeze (7 Dec); kept, never counted
 PO_END = "end"                   # PO_Freeze.kind: "End of POs" pressed (multi-PO customers)
 
 ROLE_OWNER = "owner"               # Owner: his cities (empty = all); Access page only if Admin_Page = yes

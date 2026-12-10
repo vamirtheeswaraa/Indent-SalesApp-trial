@@ -47,13 +47,14 @@ CSS = """<style>
 [class*="st-key-p2tb_"] {background:#F8FAFC; border:2px solid #E2E8F0; border-radius:12px; padding:10px;}
 .p2-chip {display:inline-block; border-radius:6px; padding:2px 10px; color:#fff; font-size:0.86rem;
   font-weight:800; margin-bottom:4px;}
-.p2-no {background:#334155; color:#fff; border-radius:8px; height:38px; display:flex; align-items:center;
-  justify-content:center; font-weight:800; margin-top:26px;}
-.p2-l {font-size:0.8rem; font-weight:700; color:#475569; text-align:center; margin-bottom:4px; height:1.3em;}
+.p2-no {background:#334155; color:#fff; border-radius:8px; height:40px; display:flex; align-items:center;
+  justify-content:center; font-weight:800; margin-top:28px;}
+.p2-l {font-size:0.8rem; font-weight:700; color:#475569; text-align:center; margin-bottom:4px; height:24px; line-height:24px;
+white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .p2-k {height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center;
   font-weight:800; background:#EFF6FF; color:#1E3A8A;}
 .p2-sub {font-size:0.86rem; font-weight:800; margin:6px 0 0 0;}
-[class*="st-key-p2i_"] [data-testid="stWidgetLabel"] {justify-content:center; width:100%%;}
+[class*="st-key-p2i_"] [data-testid="stWidgetLabel"] {justify-content:center; width:100%;}
 [class*="st-key-p2i_"] [data-testid="stWidgetLabel"] p {font-size:0.8rem; font-weight:700; color:#475569;
   text-align:center;}
 [class*="st-key-p2i_"] input {text-align:center; font-weight:800;}
@@ -68,12 +69,12 @@ CSS = """<style>
 .p2-sum {border-radius:12px; padding:8px 12px; margin:8px 0; font-size:0.9rem; font-weight:800;}
 .p2-sum > div {display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;}
 .p2-bar {height:8px; border-radius:999px; background:#E2E8F0; overflow:hidden; margin:5px 0;}
-.p2-bar div {height:100%%;}
+.p2-bar div {height:100%;}
 .p2-view {border:1px solid #BFDBFE; border-radius:10px; overflow:hidden; margin:6px 0 4px 0; font-size:0.8rem;}
 .p2-vh {background:#F4F8FE; color:#0C447C; font-weight:800; padding:5px 10px; display:flex;
   justify-content:space-between; flex-wrap:wrap; gap:6px;}
 .p2-vh span:last-child {border-radius:999px; padding:1px 10px;}
-.p2-view table {width:100%%; border-collapse:collapse;}
+.p2-view table {width:100%; border-collapse:collapse;}
 .p2-view th {background:#fff; color:#475569; font-size:0.72rem; padding:4px 6px; text-align:center;
   border-bottom:1px solid #E2E8F0;}
 .p2-view td {padding:4px 6px; text-align:center; font-weight:700; color:#000; border-bottom:1px solid #F1F5F9;}
@@ -87,8 +88,77 @@ CSS = """<style>
 .p2-note {border-radius:10px; padding:8px 10px; font-size:0.9rem; font-weight:700; margin-bottom:8px;}
 [class*="st-key-p2sub_"] button:not(:disabled) {background:#16A34A; border-color:#15803D; color:#fff;
   font-weight:800;}
-@media (max-width: 640px) { [class*="st-key-p2i_"] input {font-size:16px;} .p2-no {margin-top:0;} }
-</style>""" % ()
+.st-key-p2_top [data-testid="stSelectbox"] [role="group"] {background:#1f2329 !important; border-color:#1f2329 !important;
+border-radius:999px !important;}
+.st-key-p2_top [data-testid="stSelectbox"] input {color:#fff !important; -webkit-text-fill-color:#fff !important;
+font-weight:700 !important;}
+.st-key-p2_top [data-testid="stSelectbox"] svg {fill:#fff !important; color:#fff !important;}
+.st-key-p2_exs div:has(> button) {flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none;
+padding-bottom:4px;}
+.st-key-p2_exs div:has(> button)::-webkit-scrollbar {display:none;}
+.st-key-p2_exs button {flex:0 0 auto !important; white-space:nowrap;}
+.p2-dcards {display:none;}
+.p2-dc {border:1px solid #E2E8F0; border-radius:10px; padding:8px 10px; margin-top:7px; background:#fff;}
+.p2-dct {display:flex; justify-content:space-between; gap:6px; align-items:flex-start; font-size:0.9rem;}
+.p2-dcs {display:grid; grid-template-columns:repeat(4,1fr); margin-top:5px; font-size:0.78rem; text-align:center;
+color:#64748B;}
+.p2-dcs b {color:#000;}
+@media (max-width: 640px) {
+[class*="st-key-p2i_"] input {font-size:16px;} .p2-no {margin-top:0;}
+.st-key-p2_top [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:8px;}
+.st-key-p2_top [data-testid="stHorizontalBlock"] > div {width:50% !important; min-width:0 !important;
+flex:1 1 50% !important;}
+.st-key-p2_top [data-testid="stHorizontalBlock"] > div:nth-child(3) {display:none !important;}
+.st-key-p2_dtbl {display:none !important;}
+.p2-dcards {display:block;}
+[class*="st-key-p2t_"] {padding:8px 10px;}
+[class*="st-key-p2t_"] [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important; flex-direction:row !important;
+gap:4px 8px;}
+[class*="st-key-p2t_"] [data-testid="stHorizontalBlock"] > div:nth-child(1) {width:100% !important;
+flex:1 1 100% !important;}
+[class*="st-key-p2t_"] [data-testid="stHorizontalBlock"] > div:nth-child(2),
+[class*="st-key-p2t_"] [data-testid="stHorizontalBlock"] > div:nth-child(3) {width:auto !important;
+min-width:0 !important; flex:1 1 0 !important;}
+.p2-tn {font-size:1rem;} .p2-tx {font-size:0.8rem;}
+[class*="st-key-p2mt_"], [class*="st-key-p2tb_"] {padding:8px;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"], [class*="st-key-p2tb_"] [data-testid="stHorizontalBlock"]
+{flex-wrap:wrap !important; flex-direction:row !important; gap:4px 6px;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div {min-width:0 !important;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(1) {display:none !important;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(2) {width:38% !important;
+flex:0 0 38% !important;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(3),
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(4) {width:28% !important;
+flex:1 1 0 !important;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(5) {width:70% !important;
+flex:1 1 70% !important;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(6) {width:40px !important;
+flex:0 0 40px !important;}
+[class*="st-key-p2tb_"] [data-testid="stHorizontalBlock"] > div {width:31% !important; flex:1 1 0 !important;
+min-width:0 !important;}
+[class*="st-key-p2i_"] [data-testid="stWidgetLabel"] p, .p2-l {font-size:0.7rem !important;}
+.p2-lock {font-size:0.7rem; height:38px;}
+[class*="st-key-p2i_"], [class*="st-key-p2mt_"], [class*="st-key-p2tb_"] {gap:6px !important;}
+[class*="st-key-p2i_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important;
+flex-direction:row !important; gap:8px !important;}
+[class*="st-key-p2i_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > div {min-width:0 !important;
+width:auto !important; flex:1 1 0 !important;}
+[class*="st-key-p2i_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > div:last-child {flex:2 1 0 !important;}
+.p2-sum {padding:6px 10px !important; font-size:0.72rem !important; margin:2px 0 !important; line-height:1.25 !important;}
+.p2-sum > div {gap:2px 8px !important;} .p2-sum .p2-bar {margin:3px 0 !important;}
+[class*="st-key-p2tb_"] .p2-sub {margin:4px 0 0 0 !important; font-size:0.78rem !important; line-height:1.2;}
+[class*="st-key-p2i_"] [data-testid="stMarkdownContainer"]:has(.p2-sub),
+[class*="st-key-p2i_"] [data-testid="stMarkdownContainer"]:has(.p2-sum) {margin-bottom:0 !important;}
+.p2-k {height:34px !important; font-size:0.9rem;}
+[class*="st-key-p2mt_"] [data-testid="stHorizontalBlock"] > div:nth-child(5) .p2-l {display:none;}
+[class*="st-key-p2i_"] [data-testid="stNumberInputContainer"],
+[class*="st-key-p2i_"] [data-testid="stTextInputRootElement"] {height:38px;}
+[class*="st-key-p2i_"] [data-testid="stTextInput"] [data-testid="stWidgetLabel"] {display:none !important;}
+[class*="st-key-p2i_"] [data-testid="stWidgetLabel"] {min-height:0 !important; height:16px !important; margin-bottom:2px !important;}
+[class*="st-key-p2i_"] .p2-l {height:16px !important; line-height:16px !important; margin-bottom:2px !important;}
+.p2-hd {font-size:0.95rem;} .p2-hd span {font-size:0.72rem;}
+}
+</style>"""
 
 
 def _iid(day: str, city: str, key: str) -> str:
@@ -189,9 +259,25 @@ def _to_top() -> None:
                     "window.parent.scrollTo(0, 0);</script>", height=0)
 
 
+def _day_pick(box):
+    """Date as a black dropdown (9 Dec, as Pre-Production Actual); the day carries to the other pages (o2_day)."""
+    from datetime import timedelta
+    today = pd.to_datetime(config.now_iso()).date()
+    opts = [today + timedelta(days=d) for d in range(1, -15, -1)]
+    cur = st.session_state.get("p2_daysel") or st.session_state.get("o2_day") or today
+    if cur not in opts:
+        opts = sorted(set(opts) | {cur}, reverse=True)
+    if st.session_state.get("p2_daysel") not in opts:
+        st.session_state.pop("p2_daysel", None)
+    day = box.selectbox("Date", opts, key="p2_daysel", index=opts.index(cur),
+                        format_func=lambda d: d.strftime("%a %d %b %Y"))
+    st.session_state["o2_day"] = day
+    return day
+
+
 def render(user: User) -> None:
     """27 Nov (user): 'Production Detail Process', by grading executive. Save just saves, Submit just submits;
-    one table at the end to check; only 'Confirm and submit the day' asks and shows the summary."""
+    one table at the end to check; 9 Dec (user): no day confirm, Submit per item is the last step."""
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
     _to_top()
@@ -205,12 +291,14 @@ def render(user: User) -> None:
         common.sheet_error(e, "Could not load.")
         return
     cities = [c for c in m.cities() if user.sees_all_cities or user.in_my_cities(c)]
-    top = st.columns([1, 3])
-    day = common.day_input(top[0], "p2_day").isoformat()
+    with st.container(key="p2_top"):    # 9 Dec (user): black Date + City dropdowns, as Pre-Production Actual
+        top = st.columns([1, 1, 2])
+    day = _day_pick(top[0]).isoformat()
     city = cities[0] if cities else ""
     if len(cities) > 1:
-        with top[1]:
-            city = st.pills("City", cities, default=cities[0], key="p2_city") or cities[0]
+        if st.session_state.get("p2_citysel") not in cities:
+            st.session_state["p2_citysel"] = cities[0]
+        city = top[1].selectbox("Dispatch City", cities, key="p2_citysel") or cities[0]
     raw = lots.copy() if lots is not None and not lots.empty else pd.DataFrame()
     if not raw.empty and "production_date" in raw.columns:
         raw = raw[(raw["production_date"].astype(str).str[:10] == day) & (raw["city"].astype(str) == city)]
@@ -219,7 +307,7 @@ def render(user: User) -> None:
         st.info("No lots given to executives for this date yet. Add them on **Pre-Production Actual** first.")
         return
     box = _store(day, city, its, p2.latest(saved_df, day, city))
-    _body(its, box, lines, day, city, user, p2.day_state(saved_df, day, city))
+    _body(its, box, lines, day, city, user, None)    # 9 Dec: no day lock any more
 
 
 @st.fragment
@@ -238,8 +326,9 @@ def _body(its: dict, box: dict, lines, day: str, city: str, user: User, closed: 
         st.session_state["p2_ex"] = go
     if st.session_state.get("p2_ex") not in opts:
         st.session_state["p2_ex"] = ALL
-    pick = st.pills("Executive", opts, key="p2_ex",
-                    format_func=lambda n: f"{n} · {len(its) if n == ALL else count[n]}") or ALL
+    with st.container(key="p2_exs"):    # 9 Dec: one row, scrolls sideways on a phone
+        pick = st.pills("Executive", opts, key="p2_ex",
+                        format_func=lambda n: f"{n} · {len(its) if n == ALL else count[n]}") or ALL
     shown = names if pick == ALL else [pick]
     cur = st.session_state.get("p2_open")
     for name in shown:
@@ -501,63 +590,35 @@ def _entered(its: dict, box: dict, day: str) -> None:
     st.markdown(f"#### {day[8:]}/{pd.to_datetime(day).strftime('%b')}/{day[2:4]} - Production Detail Entered · "
                 f"{len(df)}")
     tint = {"Submitted": "#EAF3DE", "Saved": "#FAEEDA"}
-    st.dataframe(df.style.map(lambda v: f"background-color:{tint[v]}" if v in tint else "", subset=["Status"]),
-                 hide_index=True, width="stretch")
+    with st.container(key="p2_dtbl"):    # laptop: the table
+        st.dataframe(df.style.map(lambda v: f"background-color:{tint[v]}" if v in tint else "", subset=["Status"]),
+                     hide_index=True, width="stretch")
+    st.markdown(_entered_cards(df), unsafe_allow_html=True)    # phone: one card per lot (9 Dec)
+
+
+def _entered_cards(df: pd.DataFrame) -> str:
+    """Phone view of the day table: one small card per lot (the CSS shows it only on a phone)."""
+    from html import escape
+    chip = {"Submitted": "background:#EAF3DE;color:#27500A", "Saved": "background:#FAEEDA;color:#633806"}
+    out = []
+    for r in df.to_dict("records"):
+        title = escape(f"{r['No']} · {r['Executive']} · T{r['Table']} · "
+                       + " ".join(str(r[c]) for c in ("Fruit", "Variety", "Spec size") if r[c]))
+        sty = chip.get(r["Status"], "background:#F1F5F9;color:#475569")
+        stt = escape(str(r["Status"]))
+        stats = "".join(f"<span>{lab}<br><b>{escape(str(r[c]) or '–')}</b></span>" for lab, c in
+                        (("MT kg", "MT kg"), ("GT kg", "GT kg"), ("Dump kg", "Dump kg"), ("Efficiency", "Efficiency")))
+        out.append(f"<div class='p2-dc'><div class='p2-dct'><b>{title}</b><span class='p2-st' style='{sty}'>"
+                   f"{stt}</span></div><div class='p2-dcs'>{stats}</div></div>")
+    return "<div class='p2-dcards'>" + "".join(out) + "</div>"
 
 
 def _day_end(its: dict, box: dict, day: str, city: str, user: User, closed: dict | None) -> None:
+    """9 Dec (user): no 'Confirm the day' any more. Submit on each item is the only step: it is saved to the
+    sheet and shown on Production Summary at once."""
     df = _entered_df(its, box)
     sub, not_started = int((df["Status"] == "Submitted").sum()), int((df["Status"] == "Not started").sum())
-    if closed:
-        if user.is_owner and st.button("Reopen the day", key="p2_reopen"):
-            try:
-                p2.save(get_backend(), p2.close_rows(day, city, user.email, "open"))
-            except SheetError as err:
-                st.error(f"Not saved. {err}")
-                return
-            st.rerun()
-        return
-    c = st.columns([2, 1.6])
-    c[0].caption(f"{sub} of {len(df)} submitted · {not_started} not started.")
-    with c[1].container(key="p2day"):
-        if st.button("🔒 Confirm and submit the day", key="p2_day_btn", width="stretch"):
-            _day_confirm(its, box, day, city, user)
-
-
-@st.dialog("Confirm and submit the day?", width="large")
-def _day_confirm(its: dict, box: dict, day: str, city: str, user: User) -> None:
-    """The only pop-up on this page: the day's summary, then one confirm."""
-    df = _entered_df(its, box)
-    n_sub, n_saved = int((df["Status"] == "Submitted").sum()), int((df["Status"] == "Saved").sum())
-    n_none = int((df["Status"] == "Not started").sum())
-    c = st.columns(3)
-    c[0].metric("Submitted", f"{n_sub} of {len(df)}")
-    c[1].metric("Saved, not submitted", n_saved)
-    c[2].metric("Not started", n_none)
-    st.dataframe(df, hide_index=True, width="stretch")
-    held = [f"Table {its[k]['table_no']} · {its[k].get('parent_sku', '')} ({_name(its[k])})" for k in its
-            if box[k]["status"] != "submitted"
-            and p2.state_of(p2.total(its[k], box[k]["lines"], box[k]["tbl"])) not in ("empty", "over")
-            and p2.submit_block(p2.total(its[k], box[k]["lines"], box[k]["tbl"]), box[k]["comment"])]
-    if held:
-        st.error("The day can't be confirmed yet. These are below 95%, or below 100% without a comment: "
-                 + "; ".join(held) + ".")
-    elif n_saved:
-        st.info(f"{n_saved} saved item(s) will be submitted with the day.")
-    if n_none:
-        st.warning(f"{n_none} item(s) are not started. They stay empty when the day is confirmed.")
-    b = st.columns(2)
-    if b[0].button("Yes, confirm the day", type="primary", width="stretch", key="p2_day_ok", disabled=bool(held)):
-        _save_all(list(its), its, box, day, city, user, submit=True)
-        try:
-            p2.save(get_backend(), p2.close_rows(day, city, user.email))
-        except SheetError as err:
-            st.error(f"Not saved. {err}")
-            return
-        common.flash("success", "The day is confirmed.")
-        st.rerun()
-    if b[1].button("Back", width="stretch", key="p2_day_back"):
-        st.rerun()
+    st.caption(f"{sub} of {len(df)} submitted · {not_started} not started.")
 
 
 BAND = {"green": "#EAF3DE", "amber": "#FAEEDA", "yellow": "#FFF6C2", "red": "#FCEBEB"}
@@ -587,7 +648,7 @@ def render_tracking(user: User) -> None:
     city = cities[0] if cities else ""
     if len(cities) > 1:
         with top[3]:
-            city = st.pills("City", cities, default=cities[0], key="t2_city") or cities[0]
+            city = st.pills("Dispatch City", cities, default=cities[0], key="t2_city") or cities[0]
     t_track, t_cat = st.tabs(["Production tracker", "Category efficiency"])
     with t_track:
         _tracker(lots, saved, days, city, label)

@@ -54,8 +54,9 @@ class IndentHeader:
     store: str = ""
     expected_time: str = ""   # HH:MM
     facility: str = ""        # 27 Nov: PTP_Cheemchandra / PTP_Spar / PTP_Fusion_Huskur (blank = the city's first)
+    customer_city: str = ""   # 5 Dec: city of the delivery point when it is not the indent's city (blank = same)
 
-    FIELDS = ("delivery_date", "city", "customer", "store", "expected_time", "facility")
+    FIELDS = ("delivery_date", "city", "customer", "store", "expected_time", "facility", "customer_city")
 
 
     def missing(self) -> list[str]:

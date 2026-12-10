@@ -65,7 +65,9 @@ from pages_src import prod_actual  # noqa: E402   (25 Nov: Pre-Production Actual
 from pages_src import day_dispatch  # noqa: E402   (27 Nov: Dispatch + Returns at the end of the day, trial)
 from pages_src import processed2  # noqa: E402   (26 Nov: option 2, accounted table by table, trial)
 from pages_src import delivery_times  # noqa: E402   (Bulk indents page removed 21 Nov)
+from pages_src import indent_actions  # noqa: E402   (10 Dec: PO window cancel on leaving the page)
 from pages_src import push_ui  # noqa: E402   (26 Nov: browser push alerts)
+from pages_src import transfers  # noqa: E402   (5 Dec: Inter-city transfer + Receive transfer)
 
 _remember_modules()
 
@@ -102,7 +104,8 @@ _views_once()
 GATE_PATHS = ("home", "indent", "bulk-indents", "delivery-times", "upload-po", "tracker", "indents", "production",
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
-              "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary")
+              "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary",
+              "transfer", "receive-transfer")
 user = common.current_user()
 common.flush_cookie()
 
@@ -148,6 +151,12 @@ if user.opens_access:
 if user.is_owner:
     pages["times"] = st.Page(lambda: delivery_times.render(user), title="Delivery times", icon="🕒",
                              url_path="delivery-times")
+if sees_production:
+    # 5 Dec (user): inter-city indents (Zepto Ahmedabad supplied from Mumbai)
+    pages["transfer"] = st.Page(lambda: transfers.render_send(user), title="Inter-city transfer", icon="🚚",
+                                url_path="transfer")
+    pages["receive"] = st.Page(lambda: transfers.render_receive(user), title="Receive transfer", icon="📬",
+                               url_path="receive-transfer")
 common.PAGES.clear()
 common.PAGES.update(pages)
 
@@ -166,7 +175,7 @@ URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "uplo
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
         "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
-        "dispatch2": "dispatch-2", "returns2": "returns-2"}
+        "dispatch2": "dispatch-2", "returns2": "returns-2", "transfer": "transfer", "receive": "receive-transfer"}
 in_menu = [pg for group in sections.values() for pg in group]
 shown = {URLS[k] for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
@@ -179,6 +188,7 @@ sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), titl
                                            default=True)]
 common.hide_nav_links(_away + [""])       # "" = the start page's link (its address is the bare "/")
 nav = st.navigation(sections, expanded=True)
+indent_actions.left_page(nav.url_path)   # 10 Dec: leaving the page (phone back) cancels an open PO window
 common.sidebar(user)
 push_ui.prompt(user)   # 26 Nov: ask warehouse / owners to allow PO alerts (browser push)
 nav.run()

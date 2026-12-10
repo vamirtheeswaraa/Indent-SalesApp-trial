@@ -147,7 +147,7 @@ def render(m: Masters | None, user) -> None:
                "Only exact names count as existing.")
     c = st.columns(2)
     cities = m.cities()
-    city = c[0].selectbox("City", cities, key="as_city")
+    city = c[0].selectbox("Dispatch City", cities, key="as_city")
     customers = m.customers(city) if city else []
     customer = c[1].selectbox("Customer", customers, key="as_cust")
     text = st.text_area("SKU names, one per line", key="as_text", height=140,

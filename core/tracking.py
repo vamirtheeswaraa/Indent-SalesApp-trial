@@ -85,7 +85,7 @@ def po_rows(lines: pd.DataFrame, po: pd.DataFrame, ids) -> pd.DataFrame:
             state_ = "No PO yet"
         elif info["qty"] is None:
             state_ = "PO without item qty"
-        elif indents.is_multi_po(h.customer) and not info["ended"] and cur.status != "Frozen":
+        elif indents.is_multi_po(h.customer, cur.indent_id) and not info["ended"] and cur.status != "Frozen":
             state_ = f"{info['pos']} PO(s), more coming"
         else:
             state_ = ""
@@ -193,7 +193,7 @@ def grid(lines: pd.DataFrame, po: pd.DataFrame | None, day: str,
             return best
 
         events = _po_events(lines, po, iid, str(last["customer"]))
-        multi = indents.is_multi_po(str(last["customer"]))
+        multi = indents.is_multi_po(str(last["customer"]), str(iid))
 
         def po_at(t, k, _ev=events, _multi=multi):
             """(applies, qty or None, event time) of the PO for item k at point t."""

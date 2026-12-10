@@ -38,8 +38,17 @@ def diff(old_header: IndentHeader, old_lines: list[IndentLine],
             changes.append({"change_type": "header_changed", "customer_sku_name": "",
                             "field": f, "old_value": a, "new_value": b})
 
-    old_map = {_key(line.customer_sku_name): line for line in old_lines}
-    new_map = {_key(line.customer_sku_name): line for line in new_lines}
+    # 9 Dec: a SKU that is on the indent in several varieties is followed per variety (name alone otherwise,
+    # so a changed variety of a single line still shows as a variety change)
+    names = [_key(x.customer_sku_name) for x in old_lines], [_key(x.customer_sku_name) for x in new_lines]
+    multi = {n for side in names for n in side if side.count(n) > 1}
+
+    def lk(line: IndentLine) -> str:
+        n = _key(line.customer_sku_name)
+        return f"{n}|{_key(line.variety)}" if n in multi else n
+
+    old_map = {lk(line): line for line in old_lines}
+    new_map = {lk(line): line for line in new_lines}
 
     for k, line in old_map.items():
         if k not in new_map:

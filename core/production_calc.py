@@ -327,6 +327,21 @@ def batching(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
         if df.empty:
             return pd.DataFrame(columns=BATCH_COLUMNS)
     df["Customer"], df["Delivery point"] = df["customer"], df["store"]
+    if "customer_city" in df.columns:      # 5 Dec: an inter-city indent is its own delivery point ("… → PTP Ahmedabad")
+        from core.transfers import point
+        df["Delivery point"] = [point(c, s, x) for c, s, x in zip(df["city"], df["store"], df["customer_city"])]
+    if "remarks" not in df.columns:
+        df["remarks"] = ""
+    # 6 Dec (user): what is typed on the indent line (Cux expected quality / variety / spec) is that day's
+    # Spec, exactly as typed; the mapped spec is used only when nothing was typed
+    typed = df["remarks"].map(lambda v: "" if str(v or "").strip().lower() in ("", "nan", "none")
+                              else " ".join(str(v).split()))
+    df["Spec"] = [t if t else sp for t, sp in zip(typed, df["Spec"])]
+    # 10 Dec (user, Bangalore): 'spec / remark' -> the Spec is the spec typed first, our way ('30 count / shiny'
+    # -> 30C); the whole remark stays in Remarks. A remark that does not start with a spec is shown as typed.
+    from core import preprod
+    df["Spec"] = [(preprod.spec_text(t) or sp) if t and preprod.spec_first_city(c) else sp
+                  for t, sp, c in zip(typed, df["Spec"], df["City"])]
     keys = ["City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name", "Variety", "Lot",
             "Lot Size", "Spec"]
     if "remarks" not in df.columns:
@@ -506,7 +521,8 @@ def next_day_mask(lines: pd.DataFrame) -> pd.Series:
 
 SHEET_COLUMNS = ["Delivery date", "City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name", "Variety",
                  "Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status", "Updated at",
-                 "Facility", "Remarks"]   # Facility (27 Nov), Remarks (30 Nov) last: older columns keep their place
+                 "Facility", "Remarks", "Customer city", "Take from"]   # Facility (27 Nov), Remarks (30 Nov),
+# Customer city / Take from (5 Dec) last: older columns keep their place
 NO_PO, MATCH, PO_LOW, PO_HIGH, NOT_ON_PO, NOT_ON_INDENT = ("No PO yet", "Match", "PO lower", "PO higher",
                                                            "Not on PO", "Not on indent")
 STATUS_COLOURS = {PO_LOW: "F8C9C9", NOT_ON_PO: "F8C9C9", PO_HIGH: "FFE89A", NOT_ON_INDENT: "FFD3A1"}
@@ -585,7 +601,7 @@ def sheet_rows(view: pd.DataFrame, delivery_date: str, stamp: str) -> list[list]
     return [[delivery_date, r["City"], r["Customer"], r["Delivery point"], r["Parent SKU"], r["Customer SKU Name"],
              r.get("Variety", ""), r["Lot"], r["Lot Size"], r["Spec"], cell(r.get("Indent qty")),
              cell(r.get("PO qty")), cell(r.get("Difference")), r["Status"], stamp, cell(r.get("Facility", "")),
-             cell(r.get("Remarks", ""))]
+             cell(r.get("Remarks", "")), cell(r.get("Customer city", "")), cell(r.get("Take from", ""))]
             for r in view.to_dict("records")]
 
 
@@ -593,7 +609,7 @@ def merge_sheet(existing: list[list], new_rows: list[list], delivery_date: str, 
     """Batching_Sheet keeps every day: this date's rows for these cities are replaced, the rest kept.
     An old-format tab (title rows, no header) is started fresh."""
     keep = []
-    old = len(SHEET_COLUMNS) - 2          # a tab written before the Facility / Remarks columns keeps its rows
+    old = 15                              # a tab written before Facility / Remarks / Customer city / Take from keeps its rows
     if existing and [str(x).strip() for x in existing[0][:old]] == SHEET_COLUMNS[:old]:
         cset = {c.casefold() for c in cities}
         for r in existing[1:]:

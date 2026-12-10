@@ -9,9 +9,17 @@ in the body and as Excel.
 Started by cron-job.org (exact time) or the GitHub schedule (backup) through
 scripts/wake_and_send.py, or from the Access page with "Send sample".
 Mail_Log keeps one line per e-mail, so a slot is never sent twice to a person.
+
+8 Dec: two triggers (cron-job.org + a late GitHub run) sometimes reached the app
+in the same second; both read Mail_Log before either wrote it, and the slot went
+out twice (2 Dec 13:00, 5 Dec 12:00, 6 Dec 09:00 and 12:00). The app runs as one
+process, so `run` now holds a lock: the second run waits, then finds the first
+one's Mail_Log line and skips. `_SENT` also remembers what this process sent, in
+case writing the Mail_Log line failed.
 """
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timedelta
 
 from core import config, indents, mailer, masters, recipients, reports
@@ -49,6 +57,9 @@ def send_hours() -> list[int]:
     except (TypeError, ValueError):
         return default
 
+
+_SEND_LOCK = threading.Lock()
+_SENT: set[tuple[str, str]] = set()   # (slot key, e-mail) sent by this process
 
 CATCH_UP_HOURS = 3   # a scheduled run up to 3 h late still sends a missed slot (once, via Mail_Log)
 EARLY_MINUTES = 5    # a run up to 5 min before the hour counts for that hour, so the mail lands at :00
@@ -88,18 +99,22 @@ def run(now: datetime | None = None, force: bool = False, only: str | None = Non
         people = [r for r in people if r.email.lower() == only.lower()]
     if not people:
         return [{"to": "-", "status": "skipped", "detail": "no active recipients with the hourly e-mail"}]
-    lines = indents.read_lines(fresh=True)
-    m = masters.load_masters()
-    days = [(slot.date() + timedelta(days=k)).isoformat() for k in delivery_offsets()]
-    results = []
-    for r in people:
-        if not force and recipients.already_sent("hourly", key, r.email):
-            results.append({"to": r.email, "status": "skipped", "detail": f"already sent for {key}"})
-            continue
-        ok, why, n = _send_one([r.email], r, lines, m, days, slot, label)
-        recipients.log("hourly", key, r.email, ok, why)
-        results.append({"to": r.email, "status": "sent" if ok else "failed", "detail": why, "indents": n})
-    return results
+    with _SEND_LOCK:   # one run at a time: a second trigger waits, then skips (see top)
+        lines = indents.read_lines(fresh=True)
+        m = masters.load_masters()
+        days = [(slot.date() + timedelta(days=k)).isoformat() for k in delivery_offsets()]
+        results = []
+        for r in people:
+            done = (key, r.email.lower())
+            if not force and (done in _SENT or recipients.already_sent("hourly", key, r.email)):
+                results.append({"to": r.email, "status": "skipped", "detail": f"already sent for {key}"})
+                continue
+            ok, why, n = _send_one([r.email], r, lines, m, days, slot, label)
+            if ok:
+                _SENT.add(done)
+            recipients.log("hourly", key, r.email, ok, why)
+            results.append({"to": r.email, "status": "sent" if ok else "failed", "detail": why, "indents": n})
+        return results
 
 
 def _send_one(to: list[str], scope: recipients.Recipient | None, lines, m, days, slot, label,
