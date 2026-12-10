@@ -68,6 +68,8 @@ from pages_src import delivery_times  # noqa: E402   (Bulk indents page removed 
 from pages_src import indent_actions  # noqa: E402   (10 Dec: PO window cancel on leaving the page)
 from pages_src import push_ui  # noqa: E402   (26 Nov: browser push alerts)
 from pages_src import transfers  # noqa: E402   (5 Dec: Inter-city transfer + Receive transfer)
+from pages_src import avo as avo_page  # noqa: E402   (10 Dec: Avo Monitoring, own sheet, Creators only)
+from core import avo as _avo  # noqa: E402
 
 _remember_modules()
 
@@ -105,7 +107,7 @@ GATE_PATHS = ("home", "indent", "bulk-indents", "delivery-times", "upload-po", "
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
               "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary",
-              "transfer", "receive-transfer")
+              "transfer", "receive-transfer", "avo-monitoring")
 user = common.current_user()
 common.flush_cookie()
 
@@ -157,6 +159,14 @@ if sees_production:
                                 url_path="transfer")
     pages["receive"] = st.Page(lambda: transfers.render_receive(user), title="Receive transfer", icon="📬",
                                url_path="receive-transfer")
+# 10 Dec (user): Avo Monitoring is its own segment with its own access list; Creators only for now
+try:
+    _sees_avo = _avo.can_open(user)
+except Exception:  # noqa: BLE001  (Avo sheet not reachable: the rest of the app is untouched)
+    _sees_avo = _avo.is_creator(user)
+if _sees_avo:
+    pages["avo"] = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑",
+                           url_path="avo-monitoring")
 common.PAGES.clear()
 common.PAGES.update(pages)
 
@@ -168,14 +178,17 @@ if sees_production:   # owner and warehouse; sales do not get production or the 
     sections["Production"] = [pages["production"], pages["batching"], pages["tracker"]]
     sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
                                   pages["dispatch2"], pages["returns2"]]
+if "avo" in pages:
+    sections["Avo Monitoring"] = [pages["avo"]]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
-landing = pages["home"] if makes_indents else pages["production"]
+landing = pages["home"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["home"]))
 URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
         "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
-        "dispatch2": "dispatch-2", "returns2": "returns-2", "transfer": "transfer", "receive": "receive-transfer"}
+        "dispatch2": "dispatch-2", "returns2": "returns-2", "transfer": "transfer", "receive": "receive-transfer",
+        "avo": "avo-monitoring"}
 in_menu = [pg for group in sections.values() for pg in group]
 shown = {URLS[k] for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]

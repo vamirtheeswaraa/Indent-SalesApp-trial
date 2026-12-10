@@ -1115,3 +1115,23 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Pre-Production Actual / Production Detail Process layout changes are **not** in the trial), no mails / sync / alerts.
 - The UI check runs here too (`python ui_tests/ui_check.py`); its Pre-Production Actual layout checks fail on the
   trial's own design (expected).
+
+### 10 Dec (TRIAL branch; user): Avo Monitoring, own sheet, Creators only
+
+- Menu section **"Avo Monitoring"** → one page `/avo-monitoring` (`pages_src/avo.py`, logic `core/avo.py`, tests
+  `tests/test_avo.py`). Shown only to **Creators** for now (secret `avo_creators_only`, default true; false = also
+  the active people on the Avo_Access tab). Its **own access list** (Avo_Access: Email, Name, Avo Role Ops /
+  Reviewer, Department PTP / PHT, Cities, Status), edited on the page's Setup part, separate from the app's Access.
+- **Own Google Sheet** "Avo Monitoring Master" (secret `avo_sheet_id`, default `1UrUFxv4qrQfmTs3U7l9NQeWhFlVdG-PV1sBQde0PVwk`;
+  the service account needs **Editor**). The app writes ONLY tabs starting with `Avo_` (`avo._guard`), created on
+  first use; **Sheet1 is never read or edited**; nothing goes to the main sheet. Tabs: Avo_Chambers (seeded with the
+  Hyderabad placeholders), Avo_Access, Avo_Readings (team layout: Date, Time, Chamber, Set Temp + photo, Air Temperature
+  + photo, Pulp Temp 1 top tray / 2 middle tray / 3 + outside photos, then City, Facility, Logged At/By, Department,
+  Reading ID), Avo_Photos (photo as base64 JPEG ≤ 45,000 characters = one cell; ~30 KB, 900 px; only ids are read
+  until a photo is opened), Avo_Inputs, Avo_Responses, Avo_Sunday. Local mode: CSV in data/avo/.
+- Reading times = the team's sheet: 8:30 AM, 12:30 PM, 4:30 PM, 8:30 PM, 12:30 AM (before 4:30 AM = the day before);
+  default = the nearest slot; Logged At is the save time. Every temperature needs its photo; a re-log of the same
+  slot replaces it. Parts (segmented control, only the chosen one runs): Log inputs · All logs (tiles readings
+  filled / Xavier's input / ops response; one input a day per city with its time; Followed / Not followed + note;
+  Readings grid per facility → chamber, or Photos: a reading's 5 photos inline with taken / uploaded time and an
+  "older than 30 min" mark) · Sunday change (per chamber: tick + photo) · Setup (Creator: chambers, Avo access).

@@ -6,3 +6,4 @@ __pycache__/
 data/*.csv
 data/*.tmp
 data/po_files/
+data/avo/
