@@ -56,7 +56,7 @@ HINTS = {
 HEADERS = {
     "Avo_Chambers": ["City", "Facility", "Chamber", "Active"],
     "Avo_Access": ["Email", "Name", "Avo Role", "Department", "Cities", "Status", "PIN_Hash", "Updated At",
-                   "Updated By"],
+                   "Updated By", "Facilities"],
     "Avo_Readings": (["Date", "Time", "Chamber"]
                      + [c for _, _, v, p in FIELDS for c in (v, p)]
                      + ["City", "Facility", "Logged At", "Logged By", "Department", "Reading ID"]),
@@ -366,6 +366,35 @@ def nearest_slot(at: datetime | None = None) -> str:
     return min(SLOTS, key=lambda s: abs(SLOT_HOURS[s] - h))
 
 
+WINDOW_BEFORE, WINDOW_AFTER = 15, 30   # minutes around a slot; shown only (green / amber), nothing is blocked
+
+
+def slot_time(day: date, slot: str) -> datetime:
+    h = SLOT_HOURS[slot]
+    return datetime(day.year, day.month, day.day) + timedelta(hours=h)
+
+
+def on_time(day: date, slot: str, logged_at: str) -> bool:
+    """Logged between 15 min before and 30 min after the slot (the 12:30 AM slot is the next morning)."""
+    try:
+        t = datetime.strptime(str(logged_at)[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return False
+    st_ = slot_time(day, slot)
+    return st_ - timedelta(minutes=WINDOW_BEFORE) <= t <= st_ + timedelta(minutes=WINDOW_AFTER)
+
+
+def slot_state(day: date, slot: str, at: datetime | None = None) -> str:
+    """For a slot with no reading: 'missed' after its window, 'open' inside it, 'later' before it."""
+    now_ = (at or now()).replace(tzinfo=None)
+    st_ = slot_time(day, slot)
+    if now_ > st_ + timedelta(minutes=WINDOW_AFTER):
+        return "missed"
+    if now_ >= st_ - timedelta(minutes=WINDOW_BEFORE):
+        return "open"
+    return "later"
+
+
 def last_sunday(at: datetime | None = None) -> date:
     d = (at or now()).date()
     return d - timedelta(days=(d.weekday() + 1) % 7)
@@ -528,6 +557,17 @@ def department_of(user) -> str:
     return norm_dept(r.get("Department"))
 
 
+def user_facilities(user, city: str, all_facilities: list[str]) -> list[str]:
+    """Ops are tied to their warehouses (Avo_Access Facilities; empty = every facility of the city)."""
+    if role_of(user) in ("Creator", "Reviewer"):
+        return all_facilities
+    r = access_row(getattr(user, "email", "")) or {}
+    mine = {_k(f) for f in str(r.get("Facilities", "") or "").split(",") if f.strip()}
+    if not mine:
+        return all_facilities
+    return [f for f in all_facilities if _k(f) in mine]
+
+
 def user_cities(user, all_cities: list[str]) -> list[str]:
     if role_of(user) in ("Creator", "Reviewer"):
         return all_cities
@@ -589,6 +629,30 @@ def photo_rows(reading_id: str, files: dict[str, bytes], at: datetime | None = N
                      "Taken At": stamp(taken) if taken else "", "Uploaded At": stamp(at),
                      "Size KB": kb, "Data": b64})
     return rows, ids
+
+
+def merge_four(photos: list[bytes]) -> bytes:
+    """Four fruit photos → one 2 × 2 JPEG, numbered 1-4 (Sunday change)."""
+    from PIL import Image, ImageDraw, ImageOps
+    cell = 600
+    out = Image.new("RGB", (cell * 2 + 6, cell * 2 + 6), "white")
+    draw = ImageDraw.Draw(out)
+    for i, data in enumerate(photos[:4]):
+        try:
+            im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+        except Exception as e:  # noqa: BLE001
+            raise AvoError(f"Could not read the photo of fruit {i + 1}. Take it again.") from e
+        im = ImageOps.fit(im, (cell, cell))
+        x, y = (i % 2) * (cell + 6), (i // 2) * (cell + 6)
+        out.paste(im, (x, y))
+        draw.rectangle([x + 10, y + 10, x + 70, y + 70], fill="white")
+        try:
+            draw.text((x + 30, y + 22), str(i + 1), fill="black", font_size=40)
+        except TypeError:          # older Pillow: default small font
+            draw.text((x + 36, y + 34), str(i + 1), fill="black")
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
 
 
 def is_old(taken_at: str, uploaded_at: str, minutes: int = OLD_PHOTO_MIN) -> bool:
@@ -753,7 +817,7 @@ def save_sunday(*, day: date, city: str, facility: str, chamber: str, photo: byt
 
 
 def save_person(*, email: str, name: str, role: str, department: str, cities: list[str], status: str,
-                pin: str | None, by: str) -> str:
+                pin: str | None, by: str, facilities: list[str] | None = None) -> str:
     """Add or edit one person on Avo_Access (the tab is rewritten, one row per e-mail). Returns 'added' / 'updated'."""
     from core import auth
     email = auth.norm_email(email)
@@ -770,7 +834,7 @@ def save_person(*, email: str, name: str, role: str, department: str, cities: li
            "Avo Role": role if role in ROLES else "Ops", "Department": norm_dept(department),
            "Cities": ", ".join(c for c in cities if c), "Status": "revoked" if _k(status) == "revoked" else "active",
            "PIN_Hash": auth.hash_pin(pin) if pin else str((old or {}).get("PIN_Hash", "") or ""),
-           "Updated At": stamp(), "Updated By": by}
+           "Updated At": stamp(), "Updated By": by, "Facilities": ", ".join(f for f in (facilities or []) if f)}
     rows = [r for r in rows if _k(r["Email"]) != _k(email)] + [row]
     replace("Avo_Access", rows)
     return "updated" if old else "added"

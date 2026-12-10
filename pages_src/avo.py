@@ -1,7 +1,8 @@
-"""Avo Monitoring page (10 Dec 2026, TRIAL, Creators only for now). All data in its own sheet: core/avo.py.
+"""Avo Monitoring page (10 Dec 2026, TRIAL). All data in its own sheet: core/avo.py.
 
-Parts: Log inputs · All logs · Sunday change · Chambers (Creator). People: Avo Access page (render_access).
-Dropdowns only for City → Facility → Chamber (the team taps the wrong pill)."""
+Parts (one short menu): Log · Logs · Sunday (+ Chambers for Creators). People: Avo Access page (render_access).
+Phone first: every part fits about one screen; dropdowns only for place / chamber / time (no pills to mis-tap).
+Photos: each reading's camera button opens a small window: Take photo (camera) or Choose from gallery."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -14,273 +15,408 @@ from pages_src import common
 
 CSS = """
 <style>
+.av-h{font-size:22px;font-weight:600;margin:0}
+.av-sub{color:#5B6358;font-size:13px;margin:-2px 0 4px}
 .av-ok{color:#1F4A27;font-weight:600}
 .av-wt{color:#7A4A00;font-weight:600}
-.av-muted{color:#5B6358;font-size:13px}
-.av-tile{border:1px solid #DDE2DA;border-radius:10px;padding:12px 14px;background:#fff}
-.av-tile .l{font-size:12px;color:#5B6358}
-.av-tile .v{font-size:20px;font-weight:700;margin-top:2px}
-.av-tile .d{font-size:12px;color:#5B6358}
-[class*="st-key-avin_"] input{border:1.5px solid #D9A400 !important;background:#FFFBEB !important}
+.av-muted{color:#5B6358;font-size:12.5px}
+.av-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.av-tile{background:#F3F5F1;border-radius:8px;padding:6px 9px}
+.av-tile .l{font-size:11.5px;color:#5B6358}.av-tile .v{font-size:17px;font-weight:600}
+.av-win{border-radius:10px;padding:7px 10px;font-size:13.5px}
+.av-g{background:#E7F3E9;color:#1F4A27}.av-a{background:#FFF4E5;color:#7A4A00}
+.av-r{background:#FDECEC;color:#A32D2D}.av-n{background:#F1F2EF;color:#5B6358}
+table.av-t{width:100%;border-collapse:separate;border-spacing:3px;font-size:12.5px;table-layout:fixed}
+table.av-t th{font-weight:500;color:#5B6358;font-size:11.5px}
+table.av-t td{text-align:center;padding:5px 2px;border-radius:6px}
+table.av-t td.l,table.av-t th.l{text-align:left;width:31%}
+.av-ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.av-ph figure{margin:0;border:1px solid #DDE2DA;border-radius:10px;padding:5px}
+.av-ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:7px}
+.av-ph figcaption{font-size:12.5px;margin-top:3px}
+[class*="st-key-avrow"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.5rem !important;
+  align-items:center}
+[class*="st-key-avrow"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(1){flex:2.2 1 0 !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(2){flex:1.1 1 0 !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(3){flex:1 1 0 !important}
+[class*="st-key-avtwo"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.5rem !important}
+[class*="st-key-avtwo"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important;flex:1 1 0 !important}
+[class*="st-key-avrow"] input{border:1.5px solid #D9A400 !important;background:#FFFBEB !important;
+  text-align:center;font-weight:600}
+[class*="st-key-avrow"] button{min-height:44px;width:100%}
+[class*="st-key-avrow"] p{margin:0}
+[class*="st-key-avfruit"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.4rem !important}
+[class*="st-key-avfruit"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important;flex:1 1 0 !important}
+[class*="st-key-avfruit"] button{min-height:56px;width:100%;padding:2px}
+[class*="st-key-avpage"] [data-testid="stVerticalBlock"]{gap:.55rem}
 </style>
 """
+
+PHOTOS = "av_photos"     # session: photo key → bytes (until saved)
 
 
 def _err(e: Exception) -> None:
     st.error(str(e))
 
 
-def _pick(label: str, options: list[str], key: str) -> str | None:
+def _pick(label: str, options: list[str], key: str, index: int = 0) -> str | None:
     if not options:
         st.selectbox(label, ["—"], key=key + "_none", disabled=True)
         return None
-    return st.selectbox(label, options, key=key)
-
-
-def _place(user: User, key: str, with_chamber: bool = True):
-    ch = avo.chambers()
-    cities = avo.user_cities(user, avo.cities(ch))
-    cols = st.columns(3 if with_chamber else 2)
-    with cols[0]:
-        city = _pick("City", cities, f"{key}_city")
-    with cols[1]:
-        fac = _pick("Facility", avo.facilities(city, ch) if city else [], f"{key}_fac_{city}")
-    chamber = None
-    if with_chamber:
-        with cols[2]:
-            chamber = _pick("Chamber", avo.chamber_names(city, fac, ch) if fac else [], f"{key}_ch_{city}_{fac}")
-    return ch, city, fac, chamber
+    return st.selectbox(label, options, index=min(index, len(options) - 1), key=key)
 
 
 def _tile(label: str, value: str, sub: str = "") -> str:
     return (f"<div class='av-tile'><div class='l'>{common.esc(label)}</div><div class='v'>{common.esc(value)}"
-            f"</div><div class='d'>{common.esc(sub)}</div></div>")
+            f"</div>" + (f"<div class='av-muted'>{common.esc(sub)}</div>" if sub else "") + "</div>")
 
 
-# ------------------------------------------------------------------ Log inputs
+def _places(user: User, ch) -> list[tuple[str, str]]:
+    out = []
+    for c in avo.user_cities(user, avo.cities(ch)):
+        for f in avo.user_facilities(user, c, avo.facilities(c, ch)):
+            out.append((c, f))
+    return out
 
-def _log_inputs(user: User, dept: str) -> None:
-    ch, city, fac, chamber = _place(user, "avl")
-    if not chamber:
-        st.info("No chamber set up for this facility yet (Chambers).")
-        return
-    day_default = avo.monitoring_day()
-    c1, c2, c3 = st.columns([1, 1, 2])
-    with c1:
-        day = st.selectbox("Date", [day_default, day_default - timedelta(days=1)],
-                           format_func=lambda d: d.strftime("%a %d %b"), key="avl_day")
-    with c2:
-        slot = st.selectbox("Reading time", avo.SLOTS, index=avo.SLOTS.index(avo.nearest_slot()), key="avl_slot")
-    done = avo.readings(day, city, dept)
-    hit = done[(done["Facility"] == fac) & (done["Chamber"] == chamber) & (done["Time"] == slot)]
-    with c3:
+
+def _place(user: User, ch, key: str) -> tuple[str | None, str | None]:
+    """The person's warehouse: fixed when they have one, else City + Facility dropdowns."""
+    places = _places(user, ch)
+    if not places:
+        st.info("No warehouse is set up for you yet. Ask a Creator (Chambers / Avo Access).")
+        return None, None
+    if len(places) == 1:
+        return places[0]
+    cities = list(dict.fromkeys(c for c, _ in places))
+    with st.container(key=f"avtwo_{key}"):
+        a, b = st.columns(2)
+        with a:
+            city = _pick("City", cities, f"{key}_city")
+        with b:
+            fac = _pick("Facility", [f for c, f in places if c == city], f"{key}_fac_{city}")
+    return city, fac
+
+
+def _photo_store() -> dict:
+    return st.session_state.setdefault(PHOTOS, {})
+
+
+@st.dialog("Photo")
+def _photo_dialog(pkey: str, label: str, hint: str) -> None:
+    st.markdown(f"**{label}**")
+    if hint:
+        st.caption(hint)
+    how = st.segmented_control("How", ["Take photo", "Choose from gallery"], default="Take photo",
+                               key=f"avdlg_how_{pkey}", label_visibility="collapsed") or "Take photo"
+    if how == "Take photo":
+        pic = st.camera_input("Take photo", key=f"avdlg_cam_{pkey}", label_visibility="collapsed")
+    else:
+        pic = st.file_uploader("Choose from gallery", type=["jpg", "jpeg", "png", "webp"],
+                               key=f"avdlg_up_{pkey}", label_visibility="collapsed")
+    old = _photo_store().get(pkey)
+    if old and pic is None:
+        st.image(old, caption="Current photo", width=220)
+    a, b = st.columns(2)
+    if a.button("Use photo", type="primary", disabled=pic is None, key=f"avdlg_ok_{pkey}", width="stretch"):
+        _photo_store()[pkey] = pic.getvalue()
+        st.rerun()
+    if b.button("Cancel", key=f"avdlg_no_{pkey}", width="stretch"):
+        st.rerun()
+
+
+def _photo_button(pkey: str, label: str, hint: str, btn_label: str = "") -> bool:
+    """Camera button (no photo yet) or green tick (photo taken; tap = see / retake). True when a photo is held."""
+    has = pkey in _photo_store()
+    if st.button(btn_label, key=f"avbtn_{pkey}", help=f"Photo · {label}",
+                 icon=":material/check_circle:" if has else ":material/photo_camera:",
+                 type="secondary"):
+        _photo_dialog(pkey, label, hint)
+    return has
+
+
+# ------------------------------------------------------------------ Log
+
+def _slot_strip(day: date, city: str, fac: str, slot: str, ch, dept: str) -> None:
+    df = avo.readings(day, city, dept)
+    rows = []
+    for c in avo.chamber_names(city, fac, ch):
+        hit = df[(df["Facility"] == fac) & (df["Chamber"] == c) & (df["Time"] == slot)]
         if not hit.empty:
-            r = hit.iloc[-1]
-            st.markdown(f"<div class='av-wt' style='margin-top:30px'>Already logged at "
-                        f"{avo.nice_time(r['Logged At'])} by {common.esc(r['Logged By'])}. Saving again replaces "
-                        f"it.</div>", unsafe_allow_html=True)
+            t = hit.iloc[-1]["Logged At"]
+            cls = "av-g" if avo.on_time(day, slot, t) else "av-a"
+            cell = f"<span class='av-win {cls}'>Done {avo.nice_time(t)}</span>"
         else:
-            st.markdown("<div class='av-muted' style='margin-top:32px'>The time you press Submit is saved "
-                        "with the reading.</div>", unsafe_allow_html=True)
+            stt = avo.slot_state(day, slot)
+            cell = {"missed": "<span class='av-win av-r'>Missed</span>",
+                    "open": "<span class='av-win av-a'>Open</span>"}.get(stt, "<span class='av-win av-n'>—</span>")
+        rows.append(f"<div style='display:flex;justify-content:space-between;align-items:center;padding:4px 0'>"
+                    f"<span>{common.esc(c)}</span>{cell}</div>")
+    common.html(f"<div style='border:1px solid #DDE2DA;border-radius:10px;padding:6px 10px'>"
+                f"<div class='av-muted'>{slot} · {common.esc(fac)}</div>{''.join(rows)}</div>")
 
+
+def _log(user: User, dept: str) -> None:
+    ch = avo.chambers()
+    city, fac = _place(user, ch, "avl")
+    if not fac:
+        return
+    names = avo.chamber_names(city, fac, ch)
+    if not names:
+        st.info("No chamber in this facility yet (Chambers).")
+        return
+    day = st.session_state.get("avl_day") or avo.monitoring_day()
+    with st.container(key="avtwo_avl_cs"):
+        a, b = st.columns(2)
+        with a:
+            chamber = _pick("Chamber", names, f"avl_ch_{city}_{fac}")
+        with b:
+            slot = st.selectbox("Time", avo.SLOTS, index=avo.SLOTS.index(avo.nearest_slot()), key="avl_slot")
     nonce = st.session_state.get("avl_nonce", 0)
-    values, files = {}, {}
-    with st.container(border=True):
-        st.markdown(f"**New reading · {chamber}** · {slot}")
-        for key, label, _, _ in avo.FIELDS:
-            a, b, c = st.columns([1.4, 0.8, 2.2], vertical_alignment="center")
-            with a:
-                st.markdown(f"**{label}**<br><span class='av-muted'>{avo.HINTS[key]}</span>",
-                            unsafe_allow_html=True)
+    values = {}
+    for key, label, _, _ in avo.FIELDS:
+        with st.container(key=f"avrow_{key}"):
+            a, b, c = st.columns(3, vertical_alignment="center")
+            a.markdown(label.replace(" temperature", " temp").replace("Pulp temp ", "Pulp "))
             with b:
-                with st.container(key=f"avin_{key}"):
-                    values[key] = st.text_input(f"{label} °C", key=f"avl_v_{key}_{nonce}",
-                                                placeholder="°C", label_visibility="collapsed")
+                values[key] = st.text_input(f"{label} °C", key=f"avl_v_{key}_{nonce}", placeholder="°C",
+                                            label_visibility="collapsed")
             with c:
-                up = st.file_uploader(f"Photo · {label}", type=["jpg", "jpeg", "png", "webp"],
-                                      key=f"avl_p_{key}_{nonce}", label_visibility="collapsed")
-                if up is not None:
-                    files[key] = up.getvalue()
-        missing = [lb for k, lb, _, _ in avo.FIELDS if k not in files]
-        if missing:
-            st.caption(f"Photos still to add: {', '.join(missing)}. Submit waits for every photo.")
-        if st.button("Submit reading", type="primary", key=f"avl_go_{nonce}", disabled=bool(missing)):
-            try:
-                with st.spinner("Saving the reading and photos…"):
-                    avo.save_reading(day=day, slot=slot, city=city, facility=fac, chamber=chamber, values=values,
-                                     files=files, by=user.email, department=dept)
-            except avo.AvoError as e:
-                _err(e)
-            else:
-                st.session_state["avl_nonce"] = nonce + 1
-                common.flash("success", f"Reading saved · {chamber} · {slot}.")
-                st.rerun()
-
-    today = done[(done["Facility"] == fac) & (done["Chamber"] == chamber)]
-    if not today.empty:
-        st.markdown(f"**{day:%d %b} in {chamber}**")
-        st.dataframe(avo.grid(today, fac, chamber), hide_index=True, width="stretch")
+                _photo_button(f"r{nonce}:{chamber}:{key}", label, avo.HINTS[key])
+    files = {key: _photo_store()[f"r{nonce}:{chamber}:{key}"] for key, *_ in avo.FIELDS
+             if f"r{nonce}:{chamber}:{key}" in _photo_store()}
+    left = len(avo.FIELDS) - len(files)
+    st.caption(f"{day:%a %d %b} · probe the fruit, don't cut it · the time you submit is saved with the reading")
+    if st.button("Submit reading" if not left else f"Submit · {left} photo{'s' if left > 1 else ''} left",
+                 type="primary", width="stretch", disabled=bool(left), key=f"avl_go_{nonce}"):
+        try:
+            with st.spinner("Saving…"):
+                avo.save_reading(day=day, slot=slot, city=city, facility=fac, chamber=chamber, values=values,
+                                 files=files, by=user.email, department=dept)
+        except avo.AvoError as e:
+            _err(e)
+        else:
+            st.session_state["avl_nonce"] = nonce + 1
+            for k in [k for k in _photo_store() if k.startswith(f"r{nonce}:")]:
+                _photo_store().pop(k, None)
+            common.flash("success", f"Saved · {chamber} · {slot} slot · logged {avo.now():%-I:%M %p}")
+            st.rerun()
+    _slot_strip(day, city, fac, slot, ch, dept)
     inp = avo.day_input(day, city)
     if inp:
-        st.info(f"Xavier's input for {day:%d %b}: {inp['Input']}  \nGiven {avo.nice_time(inp['Given At'])}")
+        common.html(f"<div class='av-win' style='background:#E6F1FB;color:#0C447C'><b>Xavier · "
+                    f"{avo.nice_time(inp['Given At'])}</b><br>{common.esc(inp['Input'])}</div>")
+    with st.popover("Another date", icon=":material/calendar_month:"):
+        st.selectbox("Date", [avo.monitoring_day(), avo.monitoring_day() - timedelta(days=1)],
+                     format_func=lambda d: d.strftime("%a %d %b"), key="avl_day")
 
 
-# ------------------------------------------------------------------ All logs
+# ------------------------------------------------------------------ Logs
 
-def _photos_view(day: date, city: str, df) -> None:
-    if df.empty:
-        st.info("No readings with photos for this date yet.")
+def _cell(day: date, slot: str, hit) -> str:
+    if hit is not None:
+        t = hit["Logged At"]
+        return f"<td class='{'av-g' if avo.on_time(day, slot, t) else 'av-a'}'>{avo.nice_time(t)}</td>"
+    stt = avo.slot_state(day, slot)
+    return {"missed": "<td class='av-r'>Missed</td>", "open": "<td class='av-a'>Open</td>"}.get(
+        stt, "<td class='av-n'>—</td>")
+
+
+def _status_grid(day: date, fac: str, chambers: list[str], df) -> str:
+    head = "<tr><th class='l'></th>" + "".join(f"<th>{s.replace(' AM', 'a').replace(' PM', 'p')}</th>"
+                                                for s in avo.SLOTS) + "</tr>"
+    body = ""
+    for c in chambers:
+        sub = df[(df["Facility"] == fac) & (df["Chamber"] == c)]
+        cells = "".join(_cell(day, s, sub[sub["Time"] == s].iloc[-1] if (sub["Time"] == s).any() else None)
+                        for s in avo.SLOTS)
+        body += f"<tr><td class='l'>{common.esc(c)}</td>{cells}</tr>"
+    return (f"<div style='border:1px solid #DDE2DA;border-radius:10px;padding:6px 8px'><b>{common.esc(fac)}</b>"
+            f"<table class='av-t'>{head}{body}</table></div>")
+
+
+def _detail_table(day: date, sub) -> str:
+    head = "<tr><th class='l'>Reading</th>" + "".join(
+        f"<th>{s.replace(' AM', 'a').replace(' PM', 'p')}</th>" for s in avo.SLOTS) + "</tr>"
+    by_slot = {s: (sub[sub["Time"] == s].iloc[-1] if (sub["Time"] == s).any() else None) for s in avo.SLOTS}
+    body = ""
+    for _, label, vcol, _ in avo.FIELDS:
+        body += f"<tr><td class='l'>{common.esc(label)}</td>" + "".join(
+            f"<td>{common.esc(r[vcol])}</td>" if r is not None else "<td class='av-n'>—</td>"
+            for r in by_slot.values()) + "</tr>"
+    body += "<tr><td class='l av-muted'>Captured at</td>" + "".join(
+        f"<td class='{'av-g' if avo.on_time(day, s, r['Logged At']) else 'av-a'}'>{avo.nice_time(r['Logged At'])}</td>"
+        if r is not None else "<td class='av-n'>—</td>" for s, r in by_slot.items()) + "</tr>"
+    body += "<tr><td class='l av-muted'>By</td>" + "".join(
+        f"<td class='av-muted'>{common.esc(str(r['Logged By']).split('@')[0])}</td>" if r is not None else "<td></td>"
+        for r in by_slot.values()) + "</tr>"
+    return f"<table class='av-t'>{head}{body}</table>"
+
+
+@st.dialog("Photos", width="large")
+def _viewer(items: list[dict]) -> None:
+    i = st.session_state.get("av_view_i", 0) % len(items)
+    it = items[i]
+    st.markdown(f"**{it['label']}** · {i + 1} of {len(items)} · typed **{it['value']}°C**")
+    if it.get("data"):
+        st.image(avo.image_bytes(it["data"]), width="stretch")
+    st.caption(f"Photo taken {avo.nice_time(it.get('taken')) or 'not in photo'} · uploaded "
+               f"{avo.nice_time(it.get('uploaded'))}" + (" · older than 30 min" if it.get("old") else ""))
+    a, b = st.columns(2)
+    if a.button("Previous", icon=":material/chevron_left:", width="stretch", key="avv_prev"):
+        st.session_state["av_view_i"] = i - 1
+        st.rerun(scope="fragment")
+    if b.button("Next", icon=":material/chevron_right:", width="stretch", key="avv_next"):
+        st.session_state["av_view_i"] = i + 1
+        st.rerun(scope="fragment")
+
+
+def _photos(day: date, sub) -> None:
+    logged = [s for s in avo.SLOTS if (sub["Time"] == s).any()]
+    if not logged:
         return
-    df = df.sort_values(["Facility", "Chamber", "Logged At"])
-    opts = list(range(len(df)))
-    lab = lambda i: (f"{df.iloc[i]['Chamber']} · {df.iloc[i]['Time']} · {df.iloc[i]['Logged By']}"  # noqa: E731
-                     f" ({df.iloc[i]['Department']})")
-    i = st.selectbox("Reading", opts, format_func=lab, key=f"avp_r_{day}_{city}")
-    r = df.iloc[i]
-    ids = [r[pcol] for _, _, _, pcol in avo.FIELDS]
+    slot = st.selectbox("Photos of", logged, key=f"avp_slot_{day}", format_func=lambda s: f"{s} reading")
+    r = sub[sub["Time"] == slot].iloc[-1]
     try:
-        with st.spinner("Loading photos…"):
-            got = avo.photos(ids)
+        got = avo.photos([r[p] for *_, p in avo.FIELDS])
     except avo.AvoError as e:
         _err(e)
         return
-    cols = st.columns(3)
-    for n, (key, label, vcol, pcol) in enumerate(avo.FIELDS):
-        with cols[n % 3]:
-            with st.container(border=True):
-                p = got.get(r[pcol])
-                if p and p.get("Data"):
-                    st.image(avo.image_bytes(p["Data"]), width="stretch")
+    items, figs = [], []
+    for _, label, vcol, pcol in avo.FIELDS:
+        p = got.get(r[pcol]) or {}
+        old = avo.is_old(p.get("Taken At"), p.get("Uploaded At"))
+        items.append({"label": label, "value": r[vcol], "data": p.get("Data", ""), "taken": p.get("Taken At"),
+                      "uploaded": p.get("Uploaded At"), "old": old})
+        img = f"<img src='data:image/jpeg;base64,{p['Data']}'>" if p.get("Data") else "<div class='av-n'>No photo</div>"
+        figs.append(f"<figure>{img}<figcaption>{common.esc(label)} · <b>{common.esc(r[vcol])}°C</b>"
+                    + ("<br><span class='av-wt'>photo older than 30 min</span>" if old else "") + "</figcaption></figure>")
+    common.html(f"<div class='av-muted'>Logged {avo.nice_time(r['Logged At'])} by {common.esc(r['Logged By'])} "
+                f"({common.esc(r['Department'])})</div><div class='av-ph'>{''.join(figs)}</div>")
+    if st.button("Open photos big", icon=":material/fullscreen:", key=f"avp_big_{day}_{slot}"):
+        st.session_state["av_view_i"] = 0
+        _viewer(items)
+
+
+def _input_box(user: User, role: str, dept: str, day: date, city: str, inp, resp) -> None:
+    with st.container(border=True):
+        if role in ("Creator", "Reviewer"):
+            txt = st.text_area("Xavier's input (one a day)", value=inp["Input"] if inp else "",
+                               key=f"ava_in_{day}_{city}", height=80)
+            if st.button("Save input", key=f"ava_ins_{day}_{city}", type="primary"):
+                try:
+                    avo.save_input(day, city, txt, user.email)
+                except avo.AvoError as e:
+                    _err(e)
                 else:
-                    st.caption("Photo not found")
-                st.markdown(f"**{label}** · **{r[vcol]}°C**")
-                if p:
-                    taken = avo.nice_time(p.get("Taken At")) or "not in photo"
-                    st.caption(f"Taken {taken} · uploaded {avo.nice_time(p.get('Uploaded At'))} · "
-                               f"{p.get('Size KB')} KB")
-                    if avo.is_old(p.get("Taken At"), p.get("Uploaded At")):
-                        st.markdown("<span class='av-wt'>Photo taken more than 30 min before upload</span>",
-                                    unsafe_allow_html=True)
+                    common.flash("success", "Input saved; its time is recorded.")
+                    st.rerun()
+        else:
+            st.markdown(f"**Xavier's input** · {common.esc(inp['Input']) if inp else 'not given yet'}")
+        if inp:
+            st.caption(f"Given {avo.nice_time(inp['Given At'])} by {inp['Given By']}")
+            with st.container(key=f"avtwo_resp_{day}"):
+                a, b = st.columns(2)
+                with a:
+                    r_ = st.selectbox("Ops response", avo.RESPONSES,
+                                      index=avo.RESPONSES.index(resp["Response"]) if resp else 0,
+                                      key=f"ava_rs_{day}_{city}")
+                with b:
+                    note = st.text_input("Note", value=resp["Note"] if resp else "", key=f"ava_rn_{day}_{city}")
+            if st.button("Save response", key=f"ava_rss_{day}_{city}"):
+                try:
+                    avo.save_response(day, city, r_, note, user.email, dept)
+                except avo.AvoError as e:
+                    _err(e)
+                else:
+                    common.flash("success", "Response saved; its time is recorded.")
+                    st.rerun()
+            if resp:
+                st.caption(f"Ops {resp['Response']} · {avo.nice_time(resp['Responded At'])} by {resp['Responded By']}"
+                           + (f" · \"{resp['Note']}\"" if resp.get("Note") else ""))
 
 
-def _all_logs(user: User, role: str, dept: str) -> None:
+def _logs(user: User, role: str, dept: str) -> None:
     ch = avo.chambers()
-    cities = avo.user_cities(user, avo.cities(ch))
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        day = st.date_input("Date", avo.monitoring_day(), key="ava_day", format="DD/MM/YYYY")
-    with c2:
-        city = _pick("City", cities, "ava_city")
-    with c3:
-        dsel = st.selectbox("Department", ["All"] + avo.DEPARTMENTS, key="ava_dept")
+    places = _places(user, ch)
+    cities = list(dict.fromkeys(c for c, _ in places))
+    with st.container(key="avtwo_logs"):
+        a, b, c = st.columns(3)
+        with a:
+            day = st.date_input("Date", avo.monitoring_day(), key="ava_day", format="DD/MM/YYYY")
+        with b:
+            city = _pick("City", cities, "ava_city")
+        with c:
+            dsel = st.selectbox("Dept", ["All"] + avo.DEPARTMENTS, key="ava_dept")
     if not city:
         return
     df = avo.readings(day, city, dsel)
+    facs = [f for c_, f in places if c_ == city]
+    due = sum(1 for f in facs for _c in avo.chamber_names(city, f, ch) for s in avo.SLOTS
+              if avo.slot_state(day, s) != "later")
+    done = len(df[df["Facility"].isin(facs)].drop_duplicates(["Time", "Facility", "Chamber"])) if not df.empty else 0
     inp, resp = avo.day_input(day, city), avo.day_response(day, city)
-    done, total = avo.filled(df, city, ch)
-    t1, t2, t3 = st.columns(3)
-    t1.markdown(_tile("1 · Readings filled", f"{done} of {total}",
-                      f"{len(avo.SLOTS)} times a day per chamber"), unsafe_allow_html=True)
-    t2.markdown(_tile("2 · Xavier's input", f"Given {avo.nice_time(inp['Given At'])}" if inp else "Not yet",
-                      inp["Given By"] if inp else ""), unsafe_allow_html=True)
-    t3.markdown(_tile("3 · Ops response", resp["Response"] if resp else "Not yet",
-                      f"{avo.nice_time(resp['Responded At'])} by {resp['Responded By']} ({resp['Department']})"
-                      if resp else ""), unsafe_allow_html=True)
-
-    with st.container(border=True):
-        st.markdown(f"**Input and response · {city} · {day:%d %b}**")
-        a, b = st.columns(2)
-        with a:
-            if role in ("Creator", "Reviewer"):
-                txt = st.text_area("Xavier's input (one a day)", value=inp["Input"] if inp else "",
-                                   key=f"ava_in_{day}_{city}", height=110)
-                if st.button("Save input", key=f"ava_ins_{day}_{city}", type="primary"):
-                    try:
-                        avo.save_input(day, city, txt, user.email)
-                    except avo.AvoError as e:
-                        _err(e)
-                    else:
-                        common.flash("success", "Input saved; its time is recorded.")
-                        st.rerun()
-            else:
-                st.markdown(f"**Xavier's input**<br>{common.esc(inp['Input']) if inp else 'Not given yet.'}",
-                            unsafe_allow_html=True)
-            if inp:
-                st.caption(f"Saved {avo.nice_time(inp['Given At'])} by {inp['Given By']}")
-        with b:
-            if inp:
-                r_ = st.selectbox("Ops response", avo.RESPONSES,
-                                  index=avo.RESPONSES.index(resp["Response"]) if resp else 0,
-                                  key=f"ava_rs_{day}_{city}")
-                note = st.text_input("Note", value=resp["Note"] if resp else "", key=f"ava_rn_{day}_{city}")
-                if st.button("Save response", key=f"ava_rss_{day}_{city}"):
-                    try:
-                        avo.save_response(day, city, r_, note, user.email, dept)
-                    except avo.AvoError as e:
-                        _err(e)
-                    else:
-                        common.flash("success", "Response saved; its time is recorded.")
-                        st.rerun()
-                if resp:
-                    st.caption(f"Saved {avo.nice_time(resp['Responded At'])} by {resp['Responded By']}")
-            else:
-                st.caption("The ops response opens once the input is given.")
-
-    view = st.segmented_control("View", ["Readings", "Photos"], default="Readings", key="ava_view") or "Readings"
-    if view == "Photos":
-        _photos_view(day, city, df)
+    common.html("<div class='av-tiles'>" + _tile("Filled", f"{done}/{due}", "of those due")
+                + _tile("Input", avo.nice_time(inp["Given At"]) if inp else "Not yet")
+                + _tile("Reply", resp["Response"] if resp else "Not yet") + "</div>")
+    _input_box(user, role, dept, day, city, inp, resp)
+    for fac in facs:
+        common.html(_status_grid(day, fac, avo.chamber_names(city, fac, ch), df))
+    opts = [(f, c_) for f in facs for c_ in avo.chamber_names(city, f, ch)]
+    if not opts:
         return
-    for fac in avo.facilities(city, ch):
-        st.markdown(f"### {fac}")
-        for chamber in avo.chamber_names(city, fac, ch):
-            sub = df[(df["Facility"] == fac) & (df["Chamber"] == chamber)]
-            who = ", ".join(sorted({f"{r['Logged By']} ({r['Department']})" for _, r in sub.iterrows()}))
-            st.markdown(f"**{chamber}** · {len(sub)} of {len(avo.SLOTS)} readings"
-                        + (f" · <span class='av-muted'>{common.esc(who)}</span>" if who else ""),
-                        unsafe_allow_html=True)
-            st.dataframe(avo.grid(df, fac, chamber), hide_index=True, width="stretch")
+    pick = st.selectbox("Open a chamber", opts, format_func=lambda x: f"{x[0]} · {x[1]}", key=f"ava_open_{city}")
+    sub = df[(df["Facility"] == pick[0]) & (df["Chamber"] == pick[1])]
+    common.html(_detail_table(day, sub))
+    st.caption("Captured at: green = within 15 min before to 30 min after the slot, amber = outside it (shown only).")
+    _photos(day, sub)
 
 
-# ------------------------------------------------------------------ Sunday change
+# ------------------------------------------------------------------ Sunday
 
 def _sunday(user: User, dept: str) -> None:
-    ch, city, fac, _ = _place(user, "avs", with_chamber=False)
+    ch = avo.chambers()
+    city, fac = _place(user, ch, "avs")
     if not fac:
         return
     sun = avo.last_sunday()
     day = st.selectbox("Sunday", [sun, sun - timedelta(days=7)], format_func=lambda d: d.strftime("%a %d %b"),
                        key="avs_day")
-    if avo.now().date().weekday() != 6:
-        st.caption("Today is not a Sunday: this records the last Sunday's change.")
+    st.caption("Take the 4 old fruits out, put 4 new in the same corner, photograph each new fruit. "
+               "The 4 photos are joined into one picture when you save.")
     status = avo.sunday_status(day, city, fac)
-    names = avo.chamber_names(city, fac, ch)
-    st.markdown(f"**{sum(1 for c in names if avo._k(c) in status)} of {len(names)} chambers done** · take the 4 "
-                "old fruits out, place 4 new in the same corner, add one photo of the 4 new fruits.")
-    nonce = st.session_state.get("avs_nonce", 0)
-    for chamber in names:
+    for chamber in avo.chamber_names(city, fac, ch):
         s = status.get(avo._k(chamber))
+        pk = [f"s{day}:{fac}:{chamber}:{i}" for i in range(1, 5)]
+        have = [k for k in pk if k in _photo_store()]
         with st.container(border=True):
-            a, b, c = st.columns([1.3, 2, 1.2], vertical_alignment="center")
-            a.markdown(f"**{chamber}**")
+            top = f"**{chamber}** · {len(have)} of 4"
             if s:
-                b.markdown(f"<span class='av-ok'>Done {avo.nice_time(s['Done At'])} · {common.esc(s['Done By'])}"
-                           "</span>", unsafe_allow_html=True)
-            with b:
-                ok = st.checkbox("Took the 4 old out, placed 4 new", key=f"avs_ok_{chamber}_{day}_{nonce}")
-                up = st.file_uploader("Photo of the 4 new fruits", type=["jpg", "jpeg", "png", "webp"],
-                                      key=f"avs_p_{chamber}_{day}_{nonce}")
-            with c:
-                if st.button("Save" if not s else "Save again", key=f"avs_go_{chamber}_{day}_{nonce}",
-                             disabled=not (ok and up)):
-                    try:
-                        avo.save_sunday(day=day, city=city, facility=fac, chamber=chamber,
-                                        photo=up.getvalue(), by=user.email, department=dept)
-                    except avo.AvoError as e:
-                        _err(e)
-                    else:
-                        st.session_state["avs_nonce"] = nonce + 1
-                        common.flash("success", f"Sunday change saved · {chamber}.")
-                        st.rerun()
+                top += (f" · <span class='av-ok'>Done {avo.nice_time(s['Done At'])} · "
+                        f"{common.esc(str(s['Done By']).split('@')[0])}</span>")
+            st.markdown(top, unsafe_allow_html=True)
+            with st.container(key=f"avfruit_{avo._k(chamber).replace(' ', '_')}"):
+                cols = st.columns(4)
+                for i, (col, k) in enumerate(zip(cols, pk), start=1):
+                    with col:
+                        _photo_button(k, f"Fruit {i}", "The new fruit, outside, in its corner", f"Fruit {i}")
+            if len(have) == 4:
+                merged = avo.merge_four([_photo_store()[k] for k in pk])
+                a, b = st.columns([1, 2], vertical_alignment="center")
+                a.image(merged, width=150)
+                with b:
+                    if st.button(f"Save {chamber}", type="primary", key=f"avs_go_{fac}_{chamber}_{day}",
+                                 width="stretch"):
+                        try:
+                            avo.save_sunday(day=day, city=city, facility=fac, chamber=chamber, photo=merged,
+                                            by=user.email, department=dept)
+                        except avo.AvoError as e:
+                            _err(e)
+                        else:
+                            for k in pk:
+                                _photo_store().pop(k, None)
+                            common.flash("success", f"Sunday change saved · {chamber}.")
+                            st.rerun()
 
 
 # ------------------------------------------------------------------ Setup (Creator)
@@ -325,31 +461,32 @@ def _setup_box(problem: str) -> None:
 
 def render(user: User) -> None:
     common.show_flash()
-    common.page_head("Avo Monitoring", "Avocado chamber readings · Xavier's daily input · ops response")
     if not avo.can_open(user):
         st.error("You do not have Avo Monitoring access.")
         return
     common.html(CSS)
+    role, dept = avo.role_of(user), avo.department_of(user)
+    common.html(f"<div class='av-h'>Avo Monitoring</div><div class='av-sub'>{common.esc(user.label)} · {role} · "
+                f"{dept}</div>")
     problem = avo.connection_problem()
     if problem:
         _setup_box(problem)
-    role, dept = avo.role_of(user), avo.department_of(user)
-    names = ["Log inputs", "All logs", "Sunday change"] + (["Chambers"] if role == "Creator" else [])
-    st.caption(f"Signed in as {user.email} · {role} · department {dept}")
-    # only the chosen part runs (st.tabs would run all four and read every Avo tab on each click)
+    names = ["Log", "Logs", "Sunday"] + (["Chambers"] if role == "Creator" else [])
+    # only the chosen part runs (tabs would run all of them and read every Avo tab on each click)
     part = st.segmented_control("Avo menu", names, default=names[0], key="av_part",
-                                label_visibility="collapsed") or names[0]
-    try:
-        if part == "Log inputs":
-            _log_inputs(user, dept)
-        elif part == "All logs":
-            _all_logs(user, role, dept)
-        elif part == "Sunday change":
-            _sunday(user, dept)
-        elif part == "Chambers" and role == "Creator":
-            _setup(user)
-    except avo.AvoError as e:
-        _err(e)
+                                label_visibility="collapsed", width="stretch") or names[0]
+    with st.container(key="avpage"):
+        try:
+            if part == "Log":
+                _log(user, dept)
+            elif part == "Logs":
+                _logs(user, role, dept)
+            elif part == "Sunday":
+                _sunday(user, dept)
+            elif part == "Chambers" and role == "Creator":
+                _setup(user)
+        except avo.AvoError as e:
+            _err(e)
 
 
 # ------------------------------------------------------------------ Avo Access page (Creators)
@@ -387,23 +524,32 @@ def render_access(user: User) -> None:
         old = df[df["Email"].map(avo._k) == avo._k(email)].iloc[-1].to_dict() if email and \
             (df["Email"].map(avo._k) == avo._k(email)).any() else {}
         k = avo._k(email) or "new"
-        a, b, c = st.columns(3)
-        name = a.text_input("Name", value=old.get("Name", ""), key=f"avx_n_{k}")
-        dept = b.selectbox("Department", avo.DEPARTMENTS,
-                           index=avo.DEPARTMENTS.index(avo.norm_dept(old.get("Department"))), key=f"avx_d_{k}")
-        role = c.selectbox("Role", avo.ROLES, index=1 if avo._k(old.get("Avo Role")) == "reviewer" else 0,
-                           key=f"avx_r_{k}", help="Ops: log readings, Sunday change, reply. Reviewer: daily input.")
-        d, e2, f = st.columns(3)
-        mine = [x.strip() for x in str(old.get("Cities", "") or "").split(",") if x.strip() in cities]
-        pick = d.multiselect("Cities (empty = all)", cities, default=mine, key=f"avx_c_{k}")
-        status = e2.selectbox("Status", ["active", "revoked"],
-                              index=1 if avo._k(old.get("Status")) == "revoked" else 0, key=f"avx_s_{k}")
-        pin = f.text_input("PIN (4–6 digits)" + (" · leave empty to keep" if old else ""), type="password",
-                           max_chars=6, key=f"avx_p_{k}")
-        if st.button("Save person", type="primary", key=f"avx_go_{k}", disabled=not email):
+        ch_all = avo.chambers()
+        wh_opts = [f"{c_} · {f_}" for c_ in cities for f_ in avo.facilities(c_, ch_all)]
+        old_c = [x.strip() for x in str(old.get("Cities", "") or "").split(",") if x.strip() in cities]
+        old_f = {avo._k(x) for x in str(old.get("Facilities", "") or "").split(",") if x.strip()}
+        with st.form(f"avx_form_{k}", border=False):
+            a, b, c = st.columns(3)
+            name = a.text_input("Name", value=old.get("Name", ""))
+            dept = b.selectbox("Department", avo.DEPARTMENTS,
+                               index=avo.DEPARTMENTS.index(avo.norm_dept(old.get("Department"))))
+            role = c.selectbox("Role", avo.ROLES, index=1 if avo._k(old.get("Avo Role")) == "reviewer" else 0,
+                               help="Ops: log readings, Sunday change, reply. Reviewer: daily input, sees all.")
+            d, e2, f = st.columns(3)
+            pick = d.multiselect("Cities (empty = all)", cities, default=old_c)
+            status = e2.selectbox("Status", ["active", "revoked"],
+                                  index=1 if avo._k(old.get("Status")) == "revoked" else 0)
+            pin = f.text_input("PIN (4–6 digits)" + (" · empty = keep" if old else ""), type="password",
+                               max_chars=6)
+            whs = st.multiselect("Warehouses (empty = every warehouse of the cities)", wh_opts,
+                                 default=[w for w in wh_opts if avo._k(w.split(" · ", 1)[1]) in old_f])
+            go = st.form_submit_button("Save person", type="primary", disabled=not email)
+        if go:
+            facs = [w.split(" · ", 1)[1] for w in whs]
+            pick = sorted(set(pick) | {w.split(" · ", 1)[0] for w in whs})
             try:
                 what = avo.save_person(email=email, name=name, role=role, department=dept, cities=pick,
-                                       status=status, pin=pin or None, by=user.email)
+                                       status=status, pin=pin or None, by=user.email, facilities=facs)
             except avo.AvoError as e:
                 _err(e)
             else:
@@ -413,7 +559,7 @@ def render_access(user: User) -> None:
 
     show = st.segmented_control("Department", ["All"] + avo.DEPARTMENTS, default="All", key="avx_show") or "All"
     view = df if show == "All" else df[df["Department"] == show]
-    cols = ["Name", "Email", "Department", "Avo Role", "Cities", "Status", "PIN", "Updated At"]
+    cols = ["Name", "Email", "Department", "Avo Role", "Cities", "Facilities", "Status", "PIN", "Updated At"]
     if view.empty:
         st.info("Nobody here yet.")
     else:
@@ -422,7 +568,8 @@ def render_access(user: User) -> None:
             if part.empty:
                 continue
             st.markdown(f"**{dpt}** · {len(part)}")
-            st.dataframe(part[cols].replace({"Cities": {"": "All"}}), hide_index=True, width="stretch")
+            st.dataframe(part[cols].replace({"Cities": {"": "All"}, "Facilities": {"": "All"}}), hide_index=True,
+                         width="stretch")
 
 
 def sidebar(user: User) -> None:

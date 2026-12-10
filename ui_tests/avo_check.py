@@ -55,7 +55,20 @@ def shot(page: Page, name: str) -> None:
 
 
 def part(page: Page, name: str) -> None:
-    page.locator("[data-testid=stButtonGroup] button", has_text=name).first.click()
+    page.locator("[data-testid=stButtonGroup] button").filter(has_text=re.compile(rf"^{name}$")).first.click()
+    settle(page, 1.5)
+
+
+def add_photo(page: Page, button, pic: str) -> None:
+    """Camera button → photo window → Choose from gallery → Use photo."""
+    button.click()
+    settle(page, 1.2)
+    dlg = page.locator('[role="dialog"]')
+    dlg.locator("[data-testid=stButtonGroup] button", has_text="Choose from gallery").first.click()
+    settle(page, 1)
+    dlg.locator("input[type=file]").set_input_files(pic)
+    settle(page, 1.5)
+    dlg.get_by_role("button", name="Use photo").click()
     settle(page, 1.5)
 
 
@@ -112,15 +125,19 @@ def main() -> None:
         settle(page)
         page.get_by_label("Name", exact=True).fill("Avo Dummy")
         page.get_by_label(re.compile(r"^PIN")).fill(DUMMY_PIN)
+        page.get_by_label(re.compile(r"^Warehouses")).click()
+        page.get_by_role("option", name="PTP Bangalore · PTP Cheemachandra", exact=True).click()
+        page.keyboard.press("Escape")
         page.get_by_role("button", name="Save person").click()
         settle(page, 2)
         shot(page, "1_access")
-        check(any(r["Email"] == DUMMY and r["PIN_Hash"] for r in rows("Avo_Access")), "dummy person saved with PIN")
+        check(any(r["Email"] == DUMMY and r["PIN_Hash"] and r["Facilities"] == "PTP Cheemachandra"
+                  for r in rows("Avo_Access")), "dummy person saved with PIN and warehouse Cheemachandra")
         check(page.get_by_text(DUMMY).count() > 0, "dummy person listed under PTP")
 
         page.goto(BASE + "/avo-monitoring")
         settle(page, 2)
-        part(page, "All logs")
+        part(page, "Logs")
         page.get_by_label("Xavier's input (one a day)").fill("DUMMY TEST: set Avocado Chamber 1 to 16C")
         page.get_by_role("button", name="Save input").click()
         settle(page, 2)
@@ -134,49 +151,77 @@ def main() -> None:
         check("Avo Monitoring" in nav and "Create indent" not in nav and "Home" not in nav,
               f"menu shows only Avo Monitoring ({' / '.join(nav.split())[:80]})")
         shot(page, "2_avo_login")
-        boxes = page.locator('[class*="st-key-avin_"] input')
+        check(page.get_by_label("City").count() == 0, "warehouse fixed from access: no City / Facility dropdowns")
+        boxes = page.locator('[class*="st-key-avrow"] input')
         for i in range(boxes.count()):
             boxes.nth(i).fill(str(16 + i / 10))
             boxes.nth(i).press("Tab")
-        for i in range(page.locator("[data-testid=stFileUploader]").count()):
-            page.locator("[data-testid=stFileUploader]").nth(i).locator("input[type=file]").set_input_files(pic)
-            settle(page, 1.2)
+        settle(page)
+        for i in range(5):
+            add_photo(page, page.locator('[class*="st-key-avrow"] button:visible').nth(i), pic)
         shot(page, "3_filled")
         page.get_by_role("button", name="Submit reading").click()
         settle(page, 4)
         check(errors(page) == 0, "Submit reading: no error")
         rd = rows("Avo_Readings")
-        check(len(rd) == 1 and rd[0]["Logged By"] == DUMMY and rd[0]["Department"] == "PTP",
-              "reading saved (logged by the dummy, department PTP)")
+        check(len(rd) == 1 and rd[0]["Logged By"] == DUMMY and rd[0]["Department"] == "PTP" and bool(rd[0]["Logged At"]),
+              "reading saved with its Logged At time (logged by the dummy, department PTP)")
         check(len(rows("Avo_Photos")) == 5, "5 photos saved")
         check(all(len(r["Data"]) <= 45000 for r in rows("Avo_Photos")), "each photo fits one sheet cell")
+        check(page.get_by_text(re.compile(r"^Done ")).count() > 0, "the slot strip shows the chamber as Done")
+        shot(page, "4_saved")
 
-        part(page, "All logs")
-        check(page.get_by_text("1 of").count() > 0, "All logs counts the reading")
+        part(page, "Logs")
+        check(page.get_by_text("Captured at").count() > 0, "Logs shows the Captured at row")
         page.get_by_label("Ops response").click()
         page.get_by_role("option", name="Followed", exact=True).click()
         page.get_by_label("Note").fill("DUMMY TEST: done")
         page.get_by_role("button", name="Save response").click()
         settle(page, 2)
         check(any(r["Response"] == "Followed" for r in rows("Avo_Responses")), "ops response saved")
-        page.locator("[data-testid=stButtonGroup] button", has_text="Photos").first.click()
-        settle(page, 3)
-        check(page.locator('[data-testid="stImage"] img, [data-testid="stImageContainer"] img').count() >= 5,
-              "the reading's 5 photos show in the app")
-        shot(page, "4_photos")
-
-        part(page, "Sunday change")
-        page.locator("[data-testid=stCheckbox]").first.click()
-        page.locator("[data-testid=stFileUploader]").first.locator("input[type=file]").set_input_files(pic)
+        check(page.locator(".av-ph img").count() >= 5, "the reading's 5 photos show in the app")
+        shot(page, "5_logs")
+        page.get_by_role("button", name="Open photos big").click()
+        settle(page, 2)
+        check(page.locator('[role="dialog"] img').count() == 1, "a photo opens big")
+        page.locator('[role="dialog"]').get_by_role("button", name="Next").click()
         settle(page, 1.5)
-        page.get_by_role("button", name="Save").first.click()
+        check(page.locator('[role="dialog"]').get_by_text("2 of 5").count() > 0, "Next moves to photo 2 of 5")
+        page.keyboard.press("Escape")
+        settle(page)
+
+        part(page, "Sunday")
+        for i in range(4):
+            add_photo(page, page.locator('[class*="st-key-avfruit"] button:visible').nth(i), pic)
+        shot(page, "6_sunday_four")
+        page.get_by_role("button", name=re.compile(r"^Save Avocado Chamber 1")).click()
         settle(page, 3)
-        check(len(rows("Avo_Sunday")) == 1, "Sunday change saved")
-        shot(page, "5_sunday")
+        sun = rows("Avo_Sunday")
+        check(len(sun) == 1 and sun[0]["Chamber"] == "Avocado Chamber 1", "Sunday change saved (one joined picture)")
+        ph = [r for r in rows("Avo_Photos") if r["Field"] == "sunday"]
+        check(len(ph) == 1 and len(ph[0]["Data"]) <= 45000, "the 4 fruits are one photo that fits a cell")
         page.goto(BASE + "/indent")
         settle(page, 2)
-        check("avo-monitoring" in page.url or page.get_by_text("Log inputs").count() > 0,
-              "an indent page sends the Avo person back to Avo Monitoring")
+        check(page.locator(".av-h").count() > 0 and page.get_by_text("Create indent").count() == 0,
+              f"an indent address shows Avo Monitoring, not indents ({page.url.rsplit('/', 1)[-1]})")
+
+        print("3 · Phone size: Log fits one screen")
+        pp = b.new_page(viewport={"width": 390, "height": 844})
+        sign_in(pp, DUMMY, DUMMY_PIN, avo=True)
+        bb = pp.get_by_role("button", name=re.compile(r"^Submit")).bounding_box()
+        check(bb is not None and bb["y"] + bb["height"] <= 844 + 120,
+              f"Submit within about one phone screen (bottom at {int(bb['y'] + bb['height']) if bb else '?'} px)")
+        cols = pp.locator('[class*="st-key-avrow_set"] [data-testid="stColumn"]')
+        ys = [cols.nth(i).bounding_box()["y"] for i in range(cols.count())]
+        check(len(ys) == 3 and max(ys) - min(ys) < 20, "on a phone each reading stays one line (name, °C, camera)")
+        wide = pp.evaluate("() => { const m = document.querySelector('[data-testid=\"stMain\"]');"
+                           " return [m.scrollWidth, m.clientWidth]; }")
+        check(wide[0] <= wide[1] + 2, "nothing sticks out sideways on a phone")
+        shot(pp, "7_phone_log")
+        part(pp, "Logs")
+        shot(pp, "8_phone_logs")
+        part(pp, "Sunday")
+        shot(pp, "9_phone_sunday")
         b.close()
     print(f"\n{len(problems)} problem(s)")
     sys.exit(1 if problems else 0)

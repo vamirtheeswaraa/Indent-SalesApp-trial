@@ -1152,3 +1152,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Dummy end-to-end test**: `python ui_tests/avo_check.py [url]` on a local copy (seed.py): Creator adds a dummy
   PTP person + daily input → the person signs in to Avo Monitoring only → reading with 5 photos → All logs + photos →
   Followed → Sunday change. 15 checks, all ok on 10 Dec.
+
+### 10 Dec night (TRIAL; user-approved previews): Avo phone + laptop layout, no timer
+
+- **Log**: Chamber + Time dropdowns, 5 rows (name · amber °C box · camera button) that stay on one line on phones
+  (`st-key-avrow*`); the photo button opens a dialog: **Take photo** (camera) or **Choose from gallery**. Submit
+  shows "n photos left". **No timer and no blocker**: the slot is chosen by hand (default nearest); the save time
+  goes to its own column (Logged At). Slot strip under the form: Done (time; green inside 15 min before … 30 min
+  after the slot, else amber), Missed, Open, —. Only shown, never blocks.
+- **Logs**: tiles Filled / Input / Reply, Xavier's input + ops response, status grid per facility, a chamber's
+  table with a **Captured at** row (green / amber) and **By**, then its photos (open big, Previous / Next).
+- **Sunday change**: 4 photos per chamber (Fruit 1–4) joined into one 2×2 picture (`avo.merge_four`) and saved
+  as one photo.
+- **People tied to warehouses**: Avo Access form has **Warehouses** ("City · Facility"; Avo_Access column
+  Facilities). A person with warehouses only logs for those (no City / Facility pickers).
+- Check: `python ui_tests/avo_check.py` (laptop + phone 390×844), 23 checks ok on 10 Dec.
