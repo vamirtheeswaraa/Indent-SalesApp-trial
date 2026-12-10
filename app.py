@@ -107,7 +107,7 @@ GATE_PATHS = ("home", "indent", "bulk-indents", "delivery-times", "upload-po", "
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
               "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary",
-              "transfer", "receive-transfer", "avo-monitoring", "avo-access")
+              "transfer", "receive-transfer", "avo-monitoring", "avo-access", "avo-quality", "avo-summary")
 user = common.current_user()
 common.flush_cookie()
 
@@ -123,17 +123,14 @@ if user is None:
 
 # 10 Dec: an Avo Monitoring-only sign-in sees Avo Monitoring and nothing else
 if _avo.is_avo_only(user):
-    _avo_pg = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑", url_path="avo-monitoring",
-                      default=True)
-    _avo_pages = [_avo_pg]
-    _own = {"avo-monitoring"}
-    if _avo.is_admin(user):   # 11 Dec: an Avo Owner also manages Avo Access
-        _avo_pages.append(st.Page(lambda: avo_page.render_access(user), title="Avo Access", icon="🔐",
-                                  url_path="avo-access"))
-        _own.add("avo-access")
-    _gone = [x for x in ("signin", "login", "start") + GATE_PATHS if x not in _own]
+    _avo_pages = avo_page.avo_pages(user)    # 10 Dec night: Log inputs · Quality view (· Summary · Access)
+    _avo_pg = _avo_pages[0]
+    _own = {p_.url_path for p_ in _avo_pages}
+    _gone = [x for x in ("signin", "login") + GATE_PATHS if x not in _own]
     _other = [st.Page(lambda: st.switch_page(_avo_pg), title=f"go {x}", url_path=x) for x in _gone]
-    common.hide_nav_links(_gone)
+    # the default page only answers "/", so it is a hidden start page and Log inputs keeps /avo-monitoring
+    _other.append(st.Page(lambda: st.switch_page(_avo_pg), title="Start", url_path="start", default=True))
+    common.hide_nav_links(_gone + ["start", ""])
     st.session_state.pop("_go_avo", None)
     _nav = st.navigation({"Avo Monitoring": _avo_pages + _other}, expanded=True)
     avo_page.sidebar(user)
@@ -184,11 +181,10 @@ try:
 except Exception:  # noqa: BLE001  (Avo sheet not reachable: the rest of the app is untouched)
     _sees_avo = _avo.is_creator(user)
 if _sees_avo:
-    pages["avo"] = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑",
-                           url_path="avo-monitoring")
-    if _avo.is_admin(user):
-        pages["avo_access"] = st.Page(lambda: avo_page.render_access(user), title="Avo Access", icon="🔐",
-                                      url_path="avo-access")
+    _ap = avo_page.avo_pages(user)
+    pages["avo"] = _ap[0]
+    for _i, _p in enumerate(_ap[1:], start=1):
+        pages[f"avo_{_i}"] = _p
 common.PAGES.clear()
 common.PAGES.update(pages)
 
@@ -201,7 +197,7 @@ if sees_production:   # owner and warehouse; sales do not get production or the 
     sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
                                   pages["dispatch2"], pages["returns2"]]
 if "avo" in pages:
-    sections["Avo Monitoring"] = [pages["avo"]] + ([pages["avo_access"]] if "avo_access" in pages else [])
+    sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
 landing = pages["home"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["home"]))
@@ -210,9 +206,9 @@ URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "uplo
         "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
         "dispatch2": "dispatch-2", "returns2": "returns-2", "transfer": "transfer", "receive": "receive-transfer",
-        "avo": "avo-monitoring", "avo_access": "avo-access"}
+        "avo": "avo-monitoring"}
 in_menu = [pg for group in sections.values() for pg in group]
-shown = {URLS[k] for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
+shown = {URLS.get(k) or pg.url_path for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
 last = list(sections)[-1]
 sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), title=f"go {x}", url_path=x)

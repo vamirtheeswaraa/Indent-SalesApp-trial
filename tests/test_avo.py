@@ -90,16 +90,16 @@ def test_input_and_response(local):
     with pytest.raises(avo.AvoError, match="no input"):
         avo.save_response(d, c, f, "Avocado Chamber 1", "Implemented", "", "o@x.com", "PTP")
     with pytest.raises(avo.AvoError):
-        avo.save_input(d, c, f, "Avocado Chamber 1", "Other", "", "x@x.com")
-    avo.save_input(d, c, f, "Avocado Chamber 1", "Keep as is", "", "x@x.com")
-    avo.save_input(d, c, f, "Avocado Chamber 1", "Lower set temp by 1°C", "pulp rising", "x@x.com")
-    assert avo.chamber_input(d, c, f, "Avocado Chamber 1")["Input"] == "Lower set temp by 1°C · pulp rising"
+        avo.save_input(d, c, f, "Avocado Chamber 1", "  ", "x@x.com")
+    avo.save_input(d, c, f, "Avocado Chamber 1", "Keep as is", "x@x.com")
+    avo.save_input(d, c, f, "Avocado Chamber 1", "lower set temp to 15,  pulp rising", "x@x.com")
+    assert avo.chamber_input(d, c, f, "Avocado Chamber 1")["Input"] == "lower set temp to 15, pulp rising"
     assert avo.chamber_input(d, c, f, "Avocado Chamber 2") is None
     with pytest.raises(avo.AvoError):
         avo.save_response(d, c, f, "Avocado Chamber 1", "Not implemented", "", "o@x.com", "PTP")
     avo.save_response(d, c, f, "Avocado Chamber 1", "Implemented", "set to 15C", "o@x.com", "PTP")
     assert avo.chamber_response(d, c, f, "Avocado Chamber 1")["Response"] == "Implemented"
-    avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "", "x@x.com")
+    avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "x@x.com")
     sm = avo.summary(d, c).set_index(["Facility", "Chamber"])
     assert sm.loc[(f, "Avocado Chamber 1"), "Followed"] == "Yes"
     assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Followed"] == "No reply"
@@ -167,7 +167,7 @@ def test_preview_when_sheet_not_shared(monkeypatch):
     assert avo.cities() == ["PTP Bangalore", "PTP Mumbai"]                 # pages still show the placeholders
     assert avo.readings(date(2026, 12, 10), "PTP Bangalore").empty
     with pytest.raises(avo.AvoError, match="not shared"):
-        avo.save_input(date(2026, 12, 10), "PTP Bangalore", "PTP Spar", "Avocado Chamber 1", "Keep as is", "", "c@x.com")
+        avo.save_input(date(2026, 12, 10), "PTP Bangalore", "PTP Spar", "Avocado Chamber 1", "Keep as is", "c@x.com")
     avo._CHECK.clear()
 
 

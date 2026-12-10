@@ -1197,3 +1197,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Old city-level inputs / replies (no chamber) are not shown any more.
 - `python ui_tests/avo_check.py` = the whole flow (Operations log → Owner input → Operations reply → Summary, phone):
   23 checks ok on 10 Dec 22:25.
+
+### 10 Dec 11 PM (TRIAL; user-approved previews): Avo pages in the side menu, Xavier's input = free text
+
+- Side menu section **Avo Monitoring** = pages **Log inputs** (`/avo-monitoring`), **Quality view** (`/avo-quality`),
+  and for Owners **Summary** (`/avo-summary`) and **Access** (`/avo-access`) (`avo_page.avo_pages`). Operations: Log
+  inputs + Quality view. Avo-only sign-ins get a hidden start page (default) so `/avo-monitoring` is found.
+- **Log inputs**: Date on top (today / yesterday), then **Readings | Sunday change**.
+- **Quality view**: per chamber card; table: each slot = a **value cell** (value + photo time in brackets) and its
+  **own photo cell** (tap = full screen by CSS `img.av-zoom:focus`, tap again = close; amber outline = photo older
+  than 30 min); Captured at + By rows. Right side: **Xavier's input** = one free-text box + Save (Owners; Operations
+  read it), then **Ops reply** Implemented / Not implemented + comment + Submit (everyone). "Javier" is "Xavier" again;
+  `INPUT_OPTIONS` removed.
+- **Access**: People | Chambers.
+- `python ui_tests/avo_check.py`: 25 checks ok on 10 Dec 23:00.

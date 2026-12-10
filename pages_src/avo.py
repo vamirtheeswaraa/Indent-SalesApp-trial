@@ -44,6 +44,15 @@ table.av-t td.l,table.av-t th.l{text-align:left;width:31%}
 [class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(4){flex:0 0 74px !important}
 .av-pt{font-size:12px;line-height:1.25}.av-n2{color:#9AA096}
 [class*="st-key-avrow"] input,[class*="st-key-avrow"] button{touch-action:manipulation}
+.av-scroll{overflow-x:auto}
+table.av-cells{min-width:560px}table.av-cells col.l{width:14%}table.av-cells col.p{width:44px}
+table.av-cells td{border:1px solid #E3E7E0;height:40px;padding:2px 4px}
+table.av-cells td.av-vc{text-align:left;line-height:1.15}table.av-cells td.av-vc b{display:block;font-weight:600}
+table.av-cells td.av-vc i{font-style:normal;font-size:10.5px;color:#5B6358}
+table.av-cells td.av-pc{padding:2px}table.av-cells td.av-old{outline:2px solid #D9A400}
+img.av-zoom{width:38px;height:32px;object-fit:cover;border-radius:5px;cursor:zoom-in;display:block;margin:auto}
+img.av-zoom:focus{position:fixed;inset:0;margin:auto;width:auto;height:auto;max-width:94vw;max-height:88vh;
+  z-index:999999;border-radius:8px;box-shadow:0 0 0 100vmax rgba(0,0,0,.82);cursor:zoom-out;outline:none}
 .av-q{border-left:3px solid #378ADD;background:#E6F1FB;color:#0C447C;padding:6px 10px;font-size:13.5px;margin:4px 0}
 [class*="st-key-avtwo"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.5rem !important}
 [class*="st-key-avtwo"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important;flex:1 1 0 !important}
@@ -163,7 +172,7 @@ def _photo_button(pkey: str, label: str, hint: str, btn_label: str = "") -> bool
 
 # ------------------------------------------------------------------ Log inputs
 
-def _log(user: User, dept: str) -> None:
+def _log(user: User, dept: str, day: date) -> None:
     ch = avo.chambers()
     city, fac = _place(user, ch, "avl")
     if not fac:
@@ -172,7 +181,6 @@ def _log(user: User, dept: str) -> None:
     if not names:
         st.info("No chamber in this facility yet (Chambers).")
         return
-    day = st.session_state.get("avl_day") or avo.monitoring_day()
     with st.container(key="avtwo_avl_cs"):
         a, b = st.columns(2)
         with a:
@@ -213,9 +221,6 @@ def _log(user: User, dept: str) -> None:
                 _photo_meta().pop(k, None)
             common.flash("success", f"Saved · {chamber} · {slot} slot")
             st.rerun()
-    with st.popover("Another date", icon=":material/calendar_month:"):
-        st.selectbox("Date", [avo.monitoring_day(), avo.monitoring_day() - timedelta(days=1)],
-                     format_func=lambda d: d.strftime("%a %d %b"), key="avl_day")
 
 
 # ------------------------------------------------------------------ shared: filters, readings card
@@ -238,22 +243,57 @@ def _filters(user: User, ch, key: str, facility: bool = True):
     return day, city, facs
 
 
-def _readings_block(day: date, df, fac: str, chamber: str, key: str) -> None:
-    sub = df[(df["Facility"] == fac) & (df["Chamber"] == chamber)] if not df.empty else df
-    if sub.empty:
-        st.caption("No reading yet today.")
-        return
-    common.html(_detail_table(day, sub))
-    _photos(day, sub, key)
-
-
 def _chambers_of(city: str, facs: list[str], ch) -> list[tuple[str, str]]:
     return [(f, c) for f in facs for c in avo.chamber_names(city, f, ch)]
 
 
-# ------------------------------------------------------------------ Quality view (Javier)
+# ------------------------------------------------------------------ Quality view (Xavier's input + ops reply)
 
-def _quality(user: User, role: str) -> None:
+def _slot_head(slot: str) -> str:
+    return slot.replace(" AM", "a").replace(" PM", "p").replace(":00", "")
+
+
+def _cells_table(day: date, sub) -> str:
+    """One row per reading; each slot = a value cell (value + photo time in brackets) and its own photo cell
+    (tap = full screen, tap again = close). Then Captured at and By across both cells."""
+    by_slot = {s: (sub[sub["Time"] == s].iloc[-1] if (sub["Time"] == s).any() else None) for s in avo.SLOTS}
+    ids = [r[p] for r in by_slot.values() if r is not None for *_, p in avo.FIELDS if str(r.get(p, "")).strip()]
+    got = avo.photos(ids) if ids else {}
+    head = ("<tr><th class='l'>Reading</th>"
+            + "".join(f"<th colspan='2'>{_slot_head(s)}</th>" for s in avo.SLOTS) + "</tr>")
+    body = ""
+    for _, label, vcol, pcol in avo.FIELDS:
+        short = label.replace(" temperature", " temp").replace("Pulp temp ", "Pulp ").split(" · ")[0]
+        body += f"<tr><td class='l'>{common.esc(short)}</td>"
+        for s, r in by_slot.items():
+            if r is None or not str(r.get(vcol, "")).strip():
+                body += "<td class='av-n'>—</td><td class='av-pc av-n'></td>"
+                continue
+            ph = got.get(str(r.get(pcol, ""))) or {}
+            t = avo.nice_time(ph.get("Taken At"))
+            old = avo.is_old(ph.get("Taken At"), ph.get("Uploaded At"))
+            body += (f"<td class='av-vc'><b>{common.esc(r[vcol])}</b>"
+                     + (f"<i>({t})</i>" if t else "") + "</td>")
+            if ph.get("Data"):
+                body += (f"<td class='av-pc{' av-old' if old else ''}'><img tabindex='0' class='av-zoom' "
+                         f"alt='{common.esc(short)} {s}' src='data:image/jpeg;base64,{ph['Data']}'></td>")
+            else:
+                body += "<td class='av-pc av-n'></td>"
+        body += "</tr>"
+    body += "<tr><td class='l av-muted'>Captured at</td>" + "".join(
+        (f"<td colspan='2' class='{'av-g' if avo.on_time(day, s, r['Logged At']) else 'av-a'}'>"
+         f"{avo.nice_time(r['Logged At'])}</td>") if r is not None else
+        {"missed": "<td colspan='2' class='av-r'>Missed</td>", "open": "<td colspan='2' class='av-a'>Open</td>"}.get(
+            avo.slot_state(day, s), "<td colspan='2' class='av-n'>—</td>")
+        for s, r in by_slot.items()) + "</tr>"
+    body += "<tr><td class='l av-muted'>By</td>" + "".join(
+        f"<td colspan='2' class='av-muted'>{common.esc(str(r['Logged By']).split('@')[0])}</td>" if r is not None
+        else "<td colspan='2'></td>" for r in by_slot.values()) + "</tr>"
+    cols = "<col class='l'>" + "<col><col class='p'>" * len(avo.SLOTS)
+    return f"<div class='av-scroll'><table class='av-t av-cells'><colgroup>{cols}</colgroup>{head}{body}</table></div>"
+
+
+def _quality(user: User, role: str, dept: str) -> None:
     ch = avo.chambers()
     day, city, facs = _filters(user, ch, "avq")
     if not city:
@@ -264,106 +304,59 @@ def _quality(user: User, role: str) -> None:
     keys = [avo._key(f, c) for f, c in pairs]
     n_in = sum(1 for k in keys if k in ins)
     n_re = sum(1 for k in keys if k in res)
-    common.html("<div class='av-tiles'>" + _tile("Total inputs", str(n_in)) + _tile("Chambers", str(len(pairs)))
+    common.html("<div class='av-tiles'>" + _tile("Xavier's inputs", str(n_in)) + _tile("Chambers", str(len(pairs)))
                 + _tile("Replies", f"{n_re} / {n_in}") + "</div>")
-    if pairs:
-        rows = "".join(
-            f"<tr><td class='l'>{common.esc(f)} · {common.esc(c)}</td><td>{int(avo._key(f, c) in ins)}</td>"
-            f"<td>{int(avo._key(f, c) in res)}</td><td class='"
-            + ("av-g'>matched" if (avo._key(f, c) in ins) == (avo._key(f, c) in res) and avo._key(f, c) in ins
-               else "av-a'>1 waiting" if avo._key(f, c) in ins else "av-n'>—") + "</td></tr>"
-            for f, c in pairs)
-        common.html("<table class='av-t'><tr><th class='l'>Chamber</th><th>Inputs</th><th>Replies</th><th></th></tr>"
-                    f"{rows}</table>")
     for fac in facs:
         st.markdown(f"#### {fac}")
         for chamber in avo.chamber_names(city, fac, ch):
             k = avo._key(fac, chamber)
             with st.container(border=True):
-                left, right = st.columns([1.9, 1])
+                left, right = st.columns([2.3, 1])
                 with left:
                     st.markdown(f"**{chamber}**")
-                    _readings_block(day, df, fac, chamber, f"q_{k}")
+                    sub = df[(df["Facility"] == fac) & (df["Chamber"] == chamber)] if not df.empty else df
+                    common.html(_cells_table(day, sub))
                 with right:
-                    _input_box(user, role, day, city, fac, chamber, ins.get(k), res.get(k))
+                    _input_box(user, role, dept, day, city, fac, chamber, ins.get(k), res.get(k))
 
 
-def _input_box(user: User, role: str, day: date, city: str, fac: str, chamber: str, inp, resp) -> None:
+def _input_box(user: User, role: str, dept: str, day: date, city: str, fac: str, chamber: str, inp, resp) -> None:
     k = avo._key(fac, chamber)
-    if role not in ("Creator", "Owner"):
-        st.markdown("**Javier's input**")
-        common.html(f"<div class='av-q'>{common.esc(inp['Input']) if inp else 'Not given yet'}</div>")
-    else:
-        opts = avo.INPUT_OPTIONS
-        idx = opts.index(inp["Option"]) if inp and inp.get("Option") in opts else None
-        opt = st.selectbox("Javier's input", opts, index=idx, key=f"avq_o_{day}_{k}", placeholder="Choose")
-        note = st.text_input("Note", value=inp.get("Note", "") if inp else "", key=f"avq_n_{day}_{k}",
-                             placeholder="Optional (needed for Other)")
+    if role in ("Creator", "Owner"):
+        txt = st.text_area("Xavier's input", value=inp["Input"] if inp else "", key=f"avq_t_{day}_{k}",
+                           height=80, placeholder="Type the input for this chamber")
         if st.button("Save", type="primary", key=f"avq_s_{day}_{k}", width="stretch"):
             try:
-                avo.save_input(day, city, fac, chamber, opt or "", note, user.email)
+                avo.save_input(day, city, fac, chamber, txt, user.email)
             except avo.AvoError as e:
                 _err(e)
             else:
-                common.flash("success", f"Input saved · {chamber}")
+                common.flash("success", f"Xavier's input saved · {chamber}")
                 st.rerun()
+    else:
+        st.markdown("**Xavier's input**")
     if inp:
-        st.caption(f"Given {avo.nice_time(inp['Given At'])} by {str(inp['Given By']).split('@')[0]}")
-    if resp:
-        st.caption(f"Ops: {resp['Response']} · {avo.nice_time(resp['Responded At'])}"
-                   + (f" · {resp['Note']}" if resp.get("Note") else ""))
-
-
-# ------------------------------------------------------------------ Ops response
-
-def _ops(user: User, dept: str) -> None:
-    ch = avo.chambers()
-    day, city, facs = _filters(user, ch, "avo")
-    if not city:
+        common.html(f"<div class='av-q'><b>{avo.nice_time(inp['Given At'])}</b>: {common.esc(inp['Input'])}</div>")
+    elif role not in ("Creator", "Owner"):
+        st.caption("No input yet.")
+    if not inp:
         return
-    df = avo.readings(day, city)
-    ins, res = avo.inputs_for(day, city), avo.responses_for(day, city)
-    pairs = _chambers_of(city, facs, ch)
-    due = sum(1 for _ in pairs for s in avo.SLOTS if avo.slot_state(day, s) != "later")
-    done = (len(df[df["Facility"].isin(facs)].drop_duplicates(["Time", "Facility", "Chamber"]))
-            if not df.empty else 0)
-    with_in = [(f, c) for f, c in pairs if avo._key(f, c) in ins]
-    waiting = [(f, c) for f, c in with_in if avo._key(f, c) not in res]
-    common.html("<div class='av-tiles' style='grid-template-columns:repeat(4,minmax(0,1fr))'>"
-                + _tile("Readings", f"{done}/{due}", "of those due") + _tile("Javier's inputs", str(len(with_in)))
-                + _tile("Replied", str(len(with_in) - len(waiting))) + _tile("Waiting", str(len(waiting)))
-                + "</div>")
-    if not with_in:
-        st.info("No input from Javier for these chambers yet.")
-    for f, c in sorted(with_in, key=lambda x: avo._key(*x) in res):
-        k = avo._key(f, c)
-        inp, resp = ins[k], res.get(k)
-        with st.container(border=True):
-            st.markdown(f"**{c}** · {f} · " + (f"<span class='av-ok'>{common.esc(resp['Response'])} · "
-                        f"{avo.nice_time(resp['Responded At'])}</span>" if resp
-                        else "<span class='av-wt'>Waiting for your reply</span>"), unsafe_allow_html=True)
-            common.html(f"<div class='av-q'><b>Javier · {avo.nice_time(inp['Given At'])}</b>: "
-                        f"{common.esc(inp['Input'])}</div>")
-            with st.expander("Readings and photos", expanded=resp is None):
-                _readings_block(day, df, f, c, f"o_{k}")
-            with st.container(key=f"avtwo_or_{k}"):
-                a, b = st.columns([1, 1.6])
-                with a:
-                    r_ = st.selectbox("Reply", avo.RESPONSES, key=f"avo_r_{day}_{k}",
-                                      index=avo.RESPONSES.index(resp["Response"]) if resp else None,
-                                      placeholder="Choose")
-                with b:
-                    note = st.text_input("Comment", value=resp["Note"] if resp else "", key=f"avo_n_{day}_{k}",
-                                         placeholder="What was done (needed for Not implemented)")
-            if st.button("Submit reply" if not resp else "Update reply", key=f"avo_s_{day}_{k}",
-                         type="primary" if not resp else "secondary", width="stretch"):
-                try:
-                    avo.save_response(day, city, f, c, r_ or "", note, user.email, dept)
-                except avo.AvoError as e:
-                    _err(e)
-                else:
-                    common.flash("success", f"Reply saved · {c}")
-                    st.rerun()
+    st.markdown("**Ops reply**")
+    r_ = st.selectbox("Ops reply", avo.RESPONSES, key=f"avo_r_{day}_{k}", label_visibility="collapsed",
+                      index=avo.RESPONSES.index(resp["Response"]) if resp else None, placeholder="Choose")
+    note = st.text_input("Comment", value=resp["Note"] if resp else "", key=f"avo_n_{day}_{k}",
+                         label_visibility="collapsed", placeholder="Comment (needed for Not implemented)")
+    if st.button("Submit reply" if not resp else "Update reply", key=f"avo_s_{day}_{k}", width="stretch"):
+        try:
+            avo.save_response(day, city, fac, chamber, r_ or "", note, user.email, dept)
+        except avo.AvoError as e:
+            _err(e)
+        else:
+            common.flash("success", f"Reply saved · {chamber}")
+            st.rerun()
+    if resp:
+        st.caption(f"{resp['Response']} · {avo.nice_time(resp['Responded At'])} by "
+                   f"{str(resp['Responded By']).split('@')[0]}")
 
 
 # ------------------------------------------------------------------ Consolidated summary (manager)
@@ -375,7 +368,7 @@ def _summary(user: User) -> None:
         return
     sm = avo.summary(day, city, ch)
     sm = sm[sm["Facility"].isin(facs)]
-    given = sm[sm["Javier's input"] != ""]
+    given = sm[sm["Xavier's input"] != ""]
     common.html("<div class='av-tiles' style='grid-template-columns:repeat(4,minmax(0,1fr))'>"
                 + _tile("Inputs", str(len(given))) + _tile("Followed", str(int((sm["Followed"] == "Yes").sum())))
                 + _tile("Not followed", str(int((sm["Followed"] == "No").sum())))
@@ -385,69 +378,6 @@ def _summary(user: User) -> None:
     st.dataframe(sm.style.map(lambda v: colour.get(v, ""), subset=["Followed"]), hide_index=True,
                  width="stretch")
     st.caption("Decisions and follow-through only: no temperatures or photos here.")
-
-
-def _detail_table(day: date, sub) -> str:
-    head = "<tr><th class='l'>Reading</th>" + "".join(
-        f"<th>{s.replace(' AM', 'a').replace(' PM', 'p')}</th>" for s in avo.SLOTS) + "</tr>"
-    by_slot = {s: (sub[sub["Time"] == s].iloc[-1] if (sub["Time"] == s).any() else None) for s in avo.SLOTS}
-    body = ""
-    for _, label, vcol, _ in avo.FIELDS:
-        body += f"<tr><td class='l'>{common.esc(label)}</td>" + "".join(
-            f"<td>{common.esc(r[vcol])}</td>" if r is not None else "<td class='av-n'>—</td>"
-            for r in by_slot.values()) + "</tr>"
-    body += "<tr><td class='l av-muted'>Captured at</td>" + "".join(
-        f"<td class='{'av-g' if avo.on_time(day, s, r['Logged At']) else 'av-a'}'>{avo.nice_time(r['Logged At'])}</td>"
-        if r is not None else "<td class='av-n'>—</td>" for s, r in by_slot.items()) + "</tr>"
-    body += "<tr><td class='l av-muted'>By</td>" + "".join(
-        f"<td class='av-muted'>{common.esc(str(r['Logged By']).split('@')[0])}</td>" if r is not None else "<td></td>"
-        for r in by_slot.values()) + "</tr>"
-    return f"<table class='av-t'>{head}{body}</table>"
-
-
-@st.dialog("Photos", width="large")
-def _viewer(items: list[dict]) -> None:
-    i = st.session_state.get("av_view_i", 0) % len(items)
-    it = items[i]
-    st.markdown(f"**{it['label']}** · {i + 1} of {len(items)} · typed **{it['value']}°C**")
-    if it.get("data"):
-        st.image(avo.image_bytes(it["data"]), width="stretch")
-    st.caption(f"Photo taken {avo.nice_time(it.get('taken')) or 'not in photo'} · uploaded "
-               f"{avo.nice_time(it.get('uploaded'))}" + (" · older than 30 min" if it.get("old") else ""))
-    a, b = st.columns(2)
-    if a.button("Previous", icon=":material/chevron_left:", width="stretch", key="avv_prev"):
-        st.session_state["av_view_i"] = i - 1
-        st.rerun(scope="fragment")
-    if b.button("Next", icon=":material/chevron_right:", width="stretch", key="avv_next"):
-        st.session_state["av_view_i"] = i + 1
-        st.rerun(scope="fragment")
-
-
-def _photos(day: date, sub, key: str = "") -> None:
-    logged = [s for s in avo.SLOTS if (sub["Time"] == s).any()]
-    if not logged:
-        return
-    slot = st.selectbox("Photos of", logged, key=f"avp_slot_{day}_{key}", index=len(logged) - 1, format_func=lambda s: f"{s} reading")
-    r = sub[sub["Time"] == slot].iloc[-1]
-    try:
-        got = avo.photos([r[p] for *_, p in avo.FIELDS])
-    except avo.AvoError as e:
-        _err(e)
-        return
-    items, figs = [], []
-    for _, label, vcol, pcol in avo.FIELDS:
-        p = got.get(r[pcol]) or {}
-        old = avo.is_old(p.get("Taken At"), p.get("Uploaded At"))
-        items.append({"label": label, "value": r[vcol], "data": p.get("Data", ""), "taken": p.get("Taken At"),
-                      "uploaded": p.get("Uploaded At"), "old": old})
-        img = f"<img src='data:image/jpeg;base64,{p['Data']}'>" if p.get("Data") else "<div class='av-n'>No photo</div>"
-        figs.append(f"<figure>{img}<figcaption>{common.esc(label)} · <b>{common.esc(r[vcol])}°C</b>"
-                    + ("<br><span class='av-wt'>photo older than 30 min</span>" if old else "") + "</figcaption></figure>")
-    common.html(f"<div class='av-muted'>Logged {avo.nice_time(r['Logged At'])} by {common.esc(r['Logged By'])} "
-                f"({common.esc(r['Department'])})</div><div class='av-ph'>{''.join(figs)}</div>")
-    if st.button("Open photos big", icon=":material/fullscreen:", key=f"avp_big_{day}_{slot}_{key}"):
-        st.session_state["av_view_i"] = 0
-        _viewer(items)
 
 
 # ------------------------------------------------------------------ Sunday
@@ -537,43 +467,80 @@ def _setup_box(problem: str) -> None:
             st.rerun()
 
 
-def render(user: User) -> None:
+def _top(user: User, title: str, admin_only: bool = False):
+    """Page top: title, who, the sheet box, 'Working for' for PTP + PHD people. None = no access."""
     common.show_flash()
-    if not avo.can_open(user):
-        st.error("You do not have Avo Monitoring access.")
-        return
+    if not avo.can_open(user) or (admin_only and not avo.is_admin(user)):
+        st.error("You do not have access to this page.")
+        return None
     common.html(CSS)
     role, depts = avo.role_of(user), avo.departments_of(user)
-    common.html(f"<div class='av-h'>Avo Monitoring</div><div class='av-sub'>{common.esc(user.label)} · {role} · "
+    common.html(f"<div class='av-h'>{common.esc(title)}</div><div class='av-sub'>{common.esc(user.label)} · {role} · "
                 f"{' + '.join(depts)}</div>")
     problem = avo.connection_problem()
     if problem:
         _setup_box(problem)
     dept = depts[0]
-    if len(depts) > 1:   # PTP + PHD: the department this entry is for
+    if len(depts) > 1 and not admin_only:   # PTP + PHD: the department this entry is for
         dept = st.segmented_control("Working for", depts, default=depts[0], key="av_dept") or depts[0]
-    owner = role in ("Creator", "Owner")
-    names = (["Log inputs", "Quality view", "Ops response", "Summary", "Sunday", "Chambers"] if owner
-             else ["Log inputs", "Ops response", "Sunday"])
-    # only the chosen part runs (tabs would run all of them and read every Avo tab on each click)
-    part = st.segmented_control("Avo menu", names, default=names[0], key="av_part",
-                                label_visibility="collapsed", width="stretch") or names[0]
+    return role, dept
+
+
+def render_log(user: User) -> None:
+    """Log inputs: Date on top, then Readings or Sunday change."""
+    top = _top(user, "Log inputs")
+    if not top:
+        return
+    _, dept = top
+    md = avo.monitoring_day()
+    c = st.columns([1, 1.4])
+    with c[0]:
+        day = st.date_input("Date", md, min_value=md - timedelta(days=1), max_value=md, key="avl_day",
+                            format="DD/MM/YYYY")
+    with c[1]:
+        part = st.segmented_control("Log", ["Readings", "Sunday change"], default="Readings", key="avl_part",
+                                    label_visibility="hidden") or "Readings"
     with st.container(key="avpage"):
         try:
-            if part == "Log inputs":
-                _log(user, dept)
-            elif part == "Quality view" and owner:
-                _quality(user, role)
-            elif part == "Ops response":
-                _ops(user, dept)
-            elif part == "Summary" and owner:
-                _summary(user)
-            elif part == "Sunday":
+            if part == "Readings":
+                _log(user, dept, day)
+            else:
                 _sunday(user, dept)
-            elif part == "Chambers" and owner:
-                _setup(user)
         except avo.AvoError as e:
             _err(e)
+
+
+def render_quality(user: User) -> None:
+    top = _top(user, "Quality view")
+    if not top:
+        return
+    try:
+        _quality(user, *top)
+    except avo.AvoError as e:
+        _err(e)
+
+
+def render_summary(user: User) -> None:
+    if not _top(user, "Summary", admin_only=True):
+        return
+    try:
+        _summary(user)
+    except avo.AvoError as e:
+        _err(e)
+
+
+def render(user: User) -> None:          # old address /avo-monitoring = Log inputs
+    render_log(user)
+
+
+def avo_pages(user: User) -> list:
+    """10 Dec night (user): the Avo pages in the side menu. Operations: Log inputs + Quality view."""
+    out = [st.Page(lambda: render_log(user), title="Log inputs", icon="📝", url_path="avo-monitoring"),
+           st.Page(lambda: render_quality(user), title="Quality view", icon="🔎", url_path="avo-quality")]
+    if avo.is_admin(user):
+        out += [st.Page(lambda: render_summary(user), title="Summary", icon="📋", url_path="avo-summary"),
+                st.Page(lambda: render_access(user), title="Access", icon="🔐", url_path="avo-access")]
+    return out
 
 
 # ------------------------------------------------------------------ Avo Access page (Creators)
@@ -581,15 +548,16 @@ def render(user: User) -> None:
 def render_access(user: User) -> None:
     """10 Dec night (user): typed e-mail (no list), role Owner / Operations, department PTP / PHD / Both,
     one row per person with Edit. Creators and Avo Owners manage it."""
-    common.show_flash()
-    common.page_head("Avo Access", "Who can use Avo Monitoring · separate from the app's Access page")
-    if not avo.is_admin(user):
-        st.error("Only Creators and Avo Owners manage Avo access.")
+    if not _top(user, "Access", admin_only=True):
         return
-    common.html(CSS)
-    problem = avo.connection_problem()
-    if problem:
-        _setup_box(problem)
+    part = st.segmented_control("Access", ["People", "Chambers"], default="People", key="avx_part",
+                                label_visibility="collapsed") or "People"
+    if part == "Chambers":
+        try:
+            _setup(user)
+        except avo.AvoError as e:
+            _err(e)
+        return
     try:
         df = avo.people()
         cities = avo.cities()
@@ -640,8 +608,8 @@ def render_access(user: User) -> None:
                                               default="revoked" if avo._k(old.get("Status")) == "revoked" else "active",
                                               key=f"avx_st_{avo._k(edit)}") or "active"
             go = st.form_submit_button("Save changes" if old else "Give access", type="primary")
-            st.caption("Owner: everything, incl. Javier's input, Chambers and this page. "
-                       "Operations: log, Sunday change, ops reply; cannot give Javier's input.")
+            st.caption("Owner: everything, incl. Xavier's input, Chambers and this page. "
+                       "Operations: log, Sunday change, ops reply; cannot give Xavier's input.")
         if go:
             who = old.get("Email", "") if old else email
             facs = [w.split(" · ", 1)[1] for w in whs]

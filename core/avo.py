@@ -10,7 +10,7 @@ account needs Editor on it. Tabs are created on first use:
 - Avo_Access     Email, Name, Avo Role, Department, Cities, Status, Updated At, Updated By
 - Avo_Readings   one row per chamber reading (the team's sheet layout first, then who / when)
 - Avo_Photos     Photo ID, Reading ID, Field, Taken At, Uploaded At, Size KB, Data (base64 JPEG)
-- Avo_Inputs     Javier's input per chamber (last row per Date + City + Facility + Chamber wins)
+- Avo_Inputs     Xavier's input per chamber (last row per Date + City + Facility + Chamber wins)
 - Avo_Responses  ops reply to that input, per chamber (last row wins)
 - Avo_Sunday     Sunday fruit change per chamber (last row per Date + Chamber wins)
 
@@ -44,7 +44,7 @@ FIELDS = [
     ("p1", "Pulp temp 1 · top tray", "Pulp Temp 1 (Top Tray)", "Outside Photo 1"),
     ("p2", "Pulp temp 2 · middle tray", "Pulp Temp 2 (Middle Tray)", "Outside Photo 2"),
     ("p3", "Pulp temp 3", "Pulp Temp 3", "Outside Photo 3"),
-    ("p4", "Pulp temp 4", "Pulp Temp 4", "Outside Photo 4"),     # 10 Dec night (Javier's call)
+    ("p4", "Pulp temp 4", "Pulp Temp 4", "Outside Photo 4"),     # 10 Dec night (Xavier's call)
 ]
 HINTS = {
     "set": "Photo of the machine panel showing the set temperature",
@@ -80,11 +80,10 @@ _SEED = [("PTP Bangalore", "PTP Cheemachandra", "Avocado Chamber 1"),
          ("PTP Mumbai", "PTP Hiravati", "Avocado Chamber 1")]
 SEED_CHAMBERS = [{"City": c, "Facility": f, "Chamber": ch, "Active": "Y"} for c, f, ch in _SEED]
 ROLES = ["Owner", "Operations"]   # 10 Dec night: Owner = everything (both departments, Chambers, Avo Access);
-#                                   Operations = log, Sunday change, ops reply; never Javier's input
+#                                   Operations = log, Sunday change, ops reply; never Xavier's input
 DEPARTMENTS = ["PTP", "PHD"]   # 10 Dec (user): PTP / PHD
 AVO_ROLE = "avo"             # a person who signs in to Avo Monitoring only
 RESPONSES = ["Implemented", "Not implemented"]   # 10 Dec night: ops reply per chamber
-INPUT_OPTIONS = ["Lower set temp by 1°C", "Raise set temp by 1°C", "Keep as is", "Move to ripening", "Other"]
 MAX_B64 = 45_000            # one Google Sheets cell holds 50,000 characters
 OLD_PHOTO_MIN = 30          # a photo taken this long before upload is marked "old"
 
@@ -796,7 +795,7 @@ def filled(df: pd.DataFrame, city: str, ch: pd.DataFrame | None = None) -> tuple
     return done, total
 
 
-# ------------------------------------------------------------------ Javier's input + ops reply (per chamber)
+# ------------------------------------------------------------------ Xavier's input + ops reply (per chamber)
 
 def photo_time(data: bytes) -> datetime | None:
     """The camera's own time inside the photo (EXIF), if any."""
@@ -843,17 +842,13 @@ def chamber_response(day: date, city: str, facility: str, chamber: str) -> dict 
     return responses_for(day, city).get(_key(facility, chamber))
 
 
-def save_input(day: date, city: str, facility: str, chamber: str, option: str, note: str, by: str) -> None:
-    note = " ".join(str(note or "").split())
-    if option not in INPUT_OPTIONS:
-        raise AvoError("Choose an input first.")
-    if option == "Other" and not note:
-        raise AvoError("Write the input in the note.")
-    text = option if option != "Other" else note
-    if option != "Other" and note:
-        text = f"{option} · {note}"
+def save_input(day: date, city: str, facility: str, chamber: str, text: str, by: str) -> None:
+    """Xavier's input for one chamber: free text (10 Dec night, user: no options)."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        raise AvoError("Type the input first.")
     append("Avo_Inputs", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
-                           "Option": option, "Note": note, "Input": text, "Given At": stamp(), "Given By": by}])
+                           "Input": text, "Given At": stamp(), "Given By": by}])
 
 
 def save_response(day: date, city: str, facility: str, chamber: str, response: str, note: str, by: str,
@@ -864,7 +859,7 @@ def save_response(day: date, city: str, facility: str, chamber: str, response: s
     if response == "Not implemented" and not note:
         raise AvoError("Write why it was not implemented.")
     if not chamber_input(day, city, facility, chamber):
-        raise AvoError("There is no input from Javier for this chamber yet.")
+        raise AvoError("There is no input from Xavier for this chamber yet.")
     append("Avo_Responses", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
                               "Response": response, "Note": note, "Responded At": stamp(),
                               "Responded By": by, "Department": department}])
@@ -883,12 +878,12 @@ def summary(day: date, city: str, ch: pd.DataFrame | None = None) -> pd.DataFram
             else:
                 followed = "No reply" if i else ""
             rows.append({"Facility": f, "Chamber": c,
-                         "Javier's input": i["Input"] if i else "",
+                         "Xavier's input": i["Input"] if i else "",
                          "Input at": nice_time(i["Given At"]) if i else "",
                          "Ops reply": f"{r['Response']} · {nice_time(r['Responded At'])}" if r else "",
                          "Followed": followed,
                          "Reason / comment": r["Note"] if r else ""})
-    return pd.DataFrame(rows, columns=["Facility", "Chamber", "Javier's input", "Input at", "Ops reply",
+    return pd.DataFrame(rows, columns=["Facility", "Chamber", "Xavier's input", "Input at", "Ops reply",
                                        "Followed", "Reason / comment"])
 
 
