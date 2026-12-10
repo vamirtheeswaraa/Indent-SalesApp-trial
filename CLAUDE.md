@@ -1211,3 +1211,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `INPUT_OPTIONS` removed.
 - **Access**: People | Chambers.
 - `python ui_tests/avo_check.py`: 25 checks ok on 10 Dec 23:00.
+
+### 10 Dec 11:45 PM (TRIAL; user): faster photos, remove, draft until Submit
+
+- Photo window: the photo is **saved as soon as it is taken / picked** (no "Use photo" tap), made small at once
+  (`avo.shrink`, ~30 KB) so Submit is quick; the window shows the current photo with **Remove photo**.
+- Each Log inputs row: name · °C · camera · **small photo (tap = full screen) + time** · **✕** (remove before Submit).
+- **Draft until Submit**: typed values and photos are kept per person on the server (`avo_page._drafts`,
+  st.cache_resource, keyed by e-mail + date + facility + chamber + slot), so a refresh or leaving the page keeps
+  them; clearing a box removes it; Submit empties that draft. Lost only on an app restart / reboot.
+- `ui_tests/avo_check.py`: 31 checks (incl. refresh keeps the draft, ✕ removes a photo), all ok 10 Dec 23:45.

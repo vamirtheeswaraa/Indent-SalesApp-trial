@@ -6,6 +6,7 @@ Phone first: every part fits about one screen; dropdowns only for place / chambe
 Photos: each reading's camera button opens a small window: Take photo (camera) or Choose from gallery."""
 from __future__ import annotations
 
+import base64
 from datetime import date, timedelta
 
 import streamlit as st
@@ -38,11 +39,14 @@ table.av-t td.l,table.av-t th.l{text-align:left;width:31%}
 [class*="st-key-avrow"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.5rem !important;
   align-items:center}
 [class*="st-key-avrow"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important}
-[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(1){flex:1.6 1 0 !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(1){flex:1.4 1 0 !important}
 [class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(2){flex:1.2 1 0 !important}
-[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(3){flex:0 0 52px !important}
-[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(4){flex:0 0 74px !important}
-.av-pt{font-size:12px;line-height:1.25}.av-n2{color:#9AA096}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(3){flex:0 0 46px !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(4){flex:0 0 64px !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(5){flex:0 0 26px !important}
+[class*="st-key-avrow"] [data-testid="stColumn"]:nth-child(5) button{min-height:30px;padding:0}
+.av-pt{font-size:11px;line-height:1.2;text-align:center}.av-n2{color:#9AA096}
+img.av-thumb{width:44px;height:30px;margin:0 auto 1px}
 [class*="st-key-avrow"] input,[class*="st-key-avrow"] button{touch-action:manipulation}
 .av-scroll{overflow-x:auto}
 table.av-cells{min-width:560px}table.av-cells col.l{width:14%}table.av-cells col.p{width:44px}
@@ -67,7 +71,6 @@ img.av-zoom:focus{position:fixed;inset:0;margin:auto;width:auto;height:auto;max-
 </style>
 """
 
-PHOTOS = "av_photos"     # session: photo key → bytes (until saved)
 
 
 def _err(e: Exception) -> None:
@@ -112,25 +115,52 @@ def _place(user: User, ch, key: str) -> tuple[str | None, str | None]:
     return city, fac
 
 
+@st.cache_resource(show_spinner=False)
+def _drafts() -> dict:
+    """Server-side drafts per person (10 Dec night, user: keep what was typed and the photos until Submit, also
+    after a refresh). Lost only when the app restarts. e-mail → {"photos", "meta", "vals", "nonce"}."""
+    return {}
+
+
+def _mine() -> dict:
+    me = st.session_state.get("av_me", "_")
+    return _drafts().setdefault(me, {"photos": {}, "meta": {}, "vals": {}, "nonce": 0})
+
+
 def _photo_store() -> dict:
-    return st.session_state.setdefault(PHOTOS, {})
+    return _mine()["photos"]
 
 
 def _photo_meta() -> dict:
     """photo key → (time taken, 'camera' / 'gallery', time came from the photo itself)."""
-    return st.session_state.setdefault("av_photo_meta", {})
+    return _mine()["meta"]
+
+
+def _drop_photo(pkey: str) -> None:
+    _photo_store().pop(pkey, None)
+    _photo_meta().pop(pkey, None)
 
 
 def _photo_time_html(pkey: str) -> str:
-    """The time shown right next to the camera button once a photo is in (green fresh, amber old / gallery)."""
+    """Thumbnail (tap = full screen) + the time, right next to the camera button once a photo is in."""
     m = _photo_meta().get(pkey)
-    if not m:
+    data = _photo_store().get(pkey)
+    if not m or not data:
         return "<div class='av-pt av-n2'>—</div>"
     t, src, _ = m
     age = (avo.now().replace(tzinfo=None) - t).total_seconds() / 60
     old = age > avo.OLD_PHOTO_MIN or (src == "gallery" and not m[2])
-    return (f"<div class='av-pt'><b class='{'av-wt' if old else 'av-ok'}'>{t:%-I:%M %p}</b><br>"
-            f"<span class='av-muted'>{src}{' · old' if age > avo.OLD_PHOTO_MIN else ''}</span></div>")
+    b64 = base64.b64encode(data).decode("ascii")
+    return (f"<div class='av-pt'><img tabindex='0' class='av-zoom av-thumb' src='data:image/jpeg;base64,{b64}'>"
+            f"<b class='{'av-wt' if old else 'av-ok'}'>{t:%-I:%M %p}</b></div>")
+
+
+def _keep(pkey: str, data: bytes, src: str) -> None:
+    """Make the photo small once, right when it comes in, and keep it in the draft."""
+    cam = avo.photo_time(data)
+    b64, _, _ = avo.shrink(data)
+    _photo_store()[pkey] = base64.b64decode(b64)
+    _photo_meta()[pkey] = (cam or avo.now().replace(tzinfo=None), src, cam is not None)
 
 
 @st.dialog("Photo")
@@ -145,29 +175,47 @@ def _photo_dialog(pkey: str, label: str, hint: str) -> None:
     else:
         pic = st.file_uploader("Choose from gallery", type=["jpg", "jpeg", "png", "webp"],
                                key=f"avdlg_up_{pkey}", label_visibility="collapsed")
-    old = _photo_store().get(pkey)
-    if old and pic is None:
-        st.image(old, caption="Current photo", width=220)
-    a, b = st.columns(2)
-    if a.button("Use photo", type="primary", disabled=pic is None, key=f"avdlg_ok_{pkey}", width="stretch"):
-        data = pic.getvalue()
-        _photo_store()[pkey] = data
-        cam = avo.photo_time(data)
-        src = "camera" if how == "Take photo" else "gallery"
-        _photo_meta()[pkey] = (cam or avo.now().replace(tzinfo=None), src, cam is not None)
+    if pic is not None:                      # saved as soon as it is in: no extra "Use photo" tap
+        try:
+            with st.spinner("Saving photo…"):
+                _keep(pkey, pic.getvalue(), "camera" if how == "Take photo" else "gallery")
+        except avo.AvoError as e:
+            _err(e)
+            return
         st.rerun()
-    if b.button("Cancel", key=f"avdlg_no_{pkey}", width="stretch"):
+    old = _photo_store().get(pkey)
+    if old:
+        st.image(old, caption="Current photo", width=220)
+        if st.button("Remove photo", key=f"avdlg_rm_{pkey}", icon=":material/delete:", width="stretch"):
+            _drop_photo(pkey)
+            st.rerun()
+    if st.button("Close", key=f"avdlg_no_{pkey}", width="stretch"):
         st.rerun()
 
 
 def _photo_button(pkey: str, label: str, hint: str, btn_label: str = "") -> bool:
-    """Camera button (no photo yet) or green tick (photo taken; tap = see / retake). True when a photo is held."""
+    """Camera button (no photo yet) or green tick (photo taken; tap = see / retake / remove)."""
     has = pkey in _photo_store()
     if st.button(btn_label, key=f"avbtn_{pkey}",
                  icon=":material/check_circle:" if has else ":material/photo_camera:",
                  type="secondary"):
         _photo_dialog(pkey, label, hint)
     return has
+
+
+def _remove_button(pkey: str) -> None:
+    if pkey in _photo_store():
+        if st.button("", key=f"avrm_{pkey}", icon=":material/close:", type="tertiary"):
+            _drop_photo(pkey)
+            st.rerun()
+
+
+def _save_val(vkey: str, wkey: str) -> None:
+    v = str(st.session_state.get(wkey, "") or "").strip()
+    if v:
+        _mine()["vals"][vkey] = v
+    else:
+        _mine()["vals"].pop(vkey, None)
 
 
 # ------------------------------------------------------------------ Log inputs
@@ -187,27 +235,35 @@ def _log(user: User, dept: str, day: date) -> None:
             chamber = _pick("Chamber", names, f"avl_ch_{city}_{fac}")
         with b:
             slot = st.selectbox("Time slot", avo.SLOTS, index=avo.SLOTS.index(avo.nearest_slot()), key="avl_slot")
-    nonce = st.session_state.get("avl_nonce", 0)
+    nonce = _mine()["nonce"]
+    base = f"{day}:{fac}:{chamber}:{slot}"
     values = {}
     for key, label, _, _ in avo.FIELDS:
-        pk = f"r{nonce}:{chamber}:{key}"
+        pk, vk = f"{base}:{key}", f"{base}:{key}"
+        wk = f"avl_v_{vk}_{nonce}"
+        if wk not in st.session_state and vk in _mine()["vals"]:
+            st.session_state[wk] = _mine()["vals"][vk]          # draft back after a refresh
         with st.container(key=f"avrow_{key}"):
-            a, b, c, d = st.columns(4, vertical_alignment="center")
+            a, b, c, d, e = st.columns(5, vertical_alignment="center")
             a.markdown(label.replace(" temperature", " temp").replace("Pulp temp ", "Pulp ").split(" · ")[0])
             with b:
-                values[key] = st.text_input(f"{label} °C", key=f"avl_v_{key}_{nonce}", placeholder="°C",
-                                            label_visibility="collapsed")
+                values[key] = st.text_input(f"{label} °C", key=wk, placeholder="°C", label_visibility="collapsed",
+                                            on_change=_save_val, args=(vk, wk))
             with c:
                 _photo_button(pk, label, avo.HINTS[key])
             with d:
                 common.html(_photo_time_html(pk))
-    keys = {key: f"r{nonce}:{chamber}:{key}" for key, *_ in avo.FIELDS}
+            with e:
+                _remove_button(pk)
+    keys = {key: f"{base}:{key}" for key, *_ in avo.FIELDS}
     files = {k: _photo_store()[pk] for k, pk in keys.items() if pk in _photo_store()}
     taken = {k: _photo_meta()[pk][0] for k, pk in keys.items() if pk in _photo_meta()}
     left = len(avo.FIELDS) - len(files)
-    st.caption(f"{day:%a %d %b} · probe the fruit, don't cut it · photo time = camera time, else when added")
+    kept = len(files) + sum(1 for k in keys.values() if k in _mine()["vals"])
+    st.caption(f"{day:%a %d %b} · probe the fruit, don't cut it"
+               + (" · draft kept until you submit (also after a refresh)" if kept else ""))
     if st.button("Submit reading" if not left else f"Submit · {left} photo{'s' if left > 1 else ''} left",
-                 type="primary", width="stretch", disabled=bool(left), key=f"avl_go_{nonce}"):
+                 type="primary", width="stretch", disabled=bool(left), key=f"avl_go_{base}_{nonce}"):
         try:
             with st.spinner("Saving…"):
                 avo.save_reading(day=day, slot=slot, city=city, facility=fac, chamber=chamber, values=values,
@@ -215,10 +271,10 @@ def _log(user: User, dept: str, day: date) -> None:
         except avo.AvoError as e:
             _err(e)
         else:
-            st.session_state["avl_nonce"] = nonce + 1
-            for k in [k for k in _photo_store() if k.startswith(f"r{nonce}:")]:
-                _photo_store().pop(k, None)
-                _photo_meta().pop(k, None)
+            _mine()["nonce"] = nonce + 1
+            for k in keys.values():
+                _drop_photo(k)
+                _mine()["vals"].pop(k, None)
             common.flash("success", f"Saved · {chamber} · {slot} slot")
             st.rerun()
 
@@ -422,7 +478,7 @@ def _sunday(user: User, dept: str) -> None:
                             _err(e)
                         else:
                             for k in pk:
-                                _photo_store().pop(k, None)
+                                _drop_photo(k)
                             common.flash("success", f"Sunday change saved · {chamber}.")
                             st.rerun()
 
@@ -474,6 +530,7 @@ def _top(user: User, title: str, admin_only: bool = False):
         st.error("You do not have access to this page.")
         return None
     common.html(CSS)
+    st.session_state["av_me"] = avo._k(user.email)
     role, depts = avo.role_of(user), avo.departments_of(user)
     common.html(f"<div class='av-h'>{common.esc(title)}</div><div class='av-sub'>{common.esc(user.label)} · {role} · "
                 f"{' + '.join(depts)}</div>")

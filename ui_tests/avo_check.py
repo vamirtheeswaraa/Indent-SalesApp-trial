@@ -69,9 +69,7 @@ def add_photo(page: Page, button, pic: str) -> None:
     dlg.locator("[data-testid=stButtonGroup] button", has_text="Choose from gallery").first.click()
     settle(page, 1)
     dlg.locator("input[type=file]").set_input_files(pic)
-    settle(page, 1.5)
-    dlg.get_by_role("button", name="Use photo").click()
-    settle(page, 1.5)
+    settle(page, 2.5)          # saved and closed by itself, no "Use photo" tap
 
 
 def sign_in(page: Page, email: str, pin: str, avo: bool = False) -> None:
@@ -144,12 +142,21 @@ def main() -> None:
         boxes = page.locator('[class*="st-key-avrow"] input')
         check(boxes.count() == nf, f"{nf} readings incl. Pulp 4")
         for i in range(boxes.count()):
-            boxes.nth(i).fill(str(16 + i / 10))
+            boxes.nth(i).fill(f"{16 + i / 10:.1f}")
             boxes.nth(i).press("Tab")
         settle(page)
         for i in range(nf):
-            add_photo(page, page.locator('[class*="st-key-avrow"] button:visible').nth(i), pic)
+            add_photo(page, page.locator('[class*="st-key-avrow"] [class*="st-key-avbtn_"] button').nth(i), pic)
         check(page.locator(".av-pt b").count() == nf, "each photo shows its time next to the camera")
+        check(page.locator("img.av-thumb").count() == nf, "each photo shows as a small picture in its row")
+        page.reload()
+        settle(page, 3)
+        check(page.locator("img.av-thumb").count() == nf and boxes.nth(0).input_value() == "16.0",
+              "after a refresh the typed values and photos are still there (draft)")
+        page.locator('[class*="st-key-avrm_"] button').first.click()
+        settle(page, 2)
+        check(page.locator("img.av-thumb").count() == nf - 1, "the x removes a photo before Submit")
+        add_photo(page, page.locator('[class*="st-key-avrow"] [class*="st-key-avbtn_"] button').nth(0), pic)
         shot(page, "3_filled")
         page.get_by_role("button", name="Submit reading").click()
         settle(page, 4)
@@ -232,7 +239,7 @@ def main() -> None:
         cols = pp.locator('[class*="st-key-avrow_set"] [data-testid="stColumn"]')
         bx = [cols.nth(i).bounding_box() for i in range(cols.count())]
         ys = [r["y"] + r["height"] / 2 for r in bx]
-        check(len(ys) == 4 and max(ys) - min(ys) < 30, "on a phone each reading stays one line (name, °C, camera, time)")
+        check(len(ys) == 5 and max(ys) - min(ys) < 30, "on a phone each reading stays one line (name, °C, camera, photo, x)")
         wide = pp.evaluate("() => { const m = document.querySelector('[data-testid=stMain]');"
                            " return [m.scrollWidth, m.clientWidth]; }")
         check(wide[0] <= wide[1] + 2, "nothing sticks out sideways on a phone")
