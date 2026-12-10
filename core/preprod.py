@@ -122,8 +122,10 @@ def need_unit(sku_name: str, lot: str, parent: str = "") -> tuple[str, float]:
 
 
 def box_pack(sku_name: str, lot: str = "") -> bool:
-    """The pack itself is a box ('1Box - Apple …', '18Kg Box - Apple …', lot Box)."""
-    return "box" in (lot_size(sku_name) or "").casefold() or _c(lot).casefold() == "box"
+    """The pack itself is a box ('1Box - Apple …', '18Kg Box - Apple …', lot Box). 10 Dec (user, Mumbai): a tray
+    pack ('1Tray - Avocado …') is a box too; Blueberry trays are handled before this (12 punnets)."""
+    size = (lot_size(sku_name) or "").casefold()
+    return "box" in size or "tray" in size or _c(lot).casefold() in ("box", "tray")
 
 
 def box_qty_city(city) -> bool:

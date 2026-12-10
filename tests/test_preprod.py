@@ -171,6 +171,12 @@ def test_mumbai_box_skus_are_counted_in_boxes():
         {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
          "customer_sku_name": "1Box - Blueberry - 125gm (New)", "parent_sku": "Blueberry", "variety": "",
          "lot": "Box", "qty": 67, "remarks": "16"},
+        {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
+         "customer_sku_name": "1Tray - Avocado - Imported, Medium", "parent_sku": "Avocado", "variety": "",
+         "lot": "Tray", "qty": 165, "remarks": "20"},
+        {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
+         "customer_sku_name": "1Box - Dragon Fruit (White)", "parent_sku": "Dragon Fruit", "variety": "",
+         "lot": "Box", "qty": 37, "remarks": "20"},
         {"indent_id": "IN-3", "city": "PTP Bangalore", "customer": "Reliance", "store": "Reliance_BLR",
          "customer_sku_name": "1Box - Royal Gala", "parent_sku": "Apple", "variety": "Gala",
          "lot": "Box", "qty": 5, "remarks": ""}])
@@ -180,6 +186,8 @@ def test_mumbai_box_skus_are_counted_in_boxes():
     assert dem.loc["18Kg Box - Apple Gala Exf Box M", ["unit", "need"]].tolist() == ["box", 200]
     assert dem.loc["1Box - Blueberry - 125gm (New)", "unit"] == "punnets"
     assert dem.loc["1Box - Royal Gala", "unit"] != "box"
+    assert dem.loc["1Tray - Avocado - Imported, Medium", ["unit", "need"]].tolist() == ["box", 165]
+    assert dem.loc["1Box - Dragon Fruit (White)", ["unit", "need"]].tolist() == ["box", 37]
     opts = {"NZ": {"country": "NZ", "spec": ["110C"], "box_kg": 18, "unit": "Box"}}
     assert preprod.box_range(15, "box", opts, "Apple") == "≈ 15 Box"
     assert preprod.box_range(804, "punnets", {}, "Blueberry") == "≈ 67 Tray"
