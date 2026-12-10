@@ -121,6 +121,21 @@ def need_unit(sku_name: str, lot: str, parent: str = "") -> tuple[str, float]:
     return "packs", 1.0
 
 
+def box_pack(sku_name: str, lot: str = "") -> bool:
+    """The pack itself is a box ('1Box - Apple …', '18Kg Box - Apple …', lot Box)."""
+    return "box" in (lot_size(sku_name) or "").casefold() or _c(lot).casefold() == "box"
+
+
+def box_qty_city(city) -> bool:
+    """10 Dec (user, Mumbai: Bigbasket, Reliance …): box SKUs are ordered in boxes, so the estimate shows
+    the indent qty as boxes (Need '15 box', ≈ 15 Box) instead of packs / kilos. Secret `box_qty_cities`
+    (words of the city), default ["Mumbai"]."""
+    v = config.get("box_qty_cities", ["Mumbai"])
+    v = [v] if isinstance(v, str) else list(v or [])
+    c = _c(city).casefold()
+    return bool(c) and any(_c(w).casefold() in c for w in v if _c(w))
+
+
 def per_box(spec_item: str, unit: str, box_kg: float | None) -> float | None:
     """What one box at this count / size holds, in the line's unit (None = not known)."""
     if unit == "pcs":
@@ -157,6 +172,8 @@ def demand(lines: pd.DataFrame, by_variety: bool = False) -> pd.DataFrame:
     for (city, group, _), g in df.groupby(["city", "group", "_key"], sort=False):
         first = g.iloc[0]
         unit, per = need_unit(first["_name"], first.get("lot", ""), first.get("parent_sku", ""))
+        if unit != "punnets" and box_qty_city(city) and box_pack(first["_name"], first.get("lot", "")):
+            unit, per = "box", 1.0          # 10 Dec (user): Mumbai box SKUs are counted in boxes
         qty = float(g["qty"].sum())
         rows.append({"city": _c(city), "group": group, "customer": _c(first["customer"]),
                      "customer_sku_name": first["_name"], "parent_sku": _c(first.get("parent_sku")),
@@ -557,6 +574,8 @@ def box_range(need: float, unit: str, opts: dict[str, dict], parent: str = "",
     Blueberry-style punnets: punnets ÷ punnets per tray."""
     if unit == "punnets" or (_c(parent).casefold() in config.punnets_per_tray() and unit != "kg"):
         return f"≈ {math.ceil(need / _per_tray() - 1e-9)} Tray"     # every Blueberry punnet, 12 a tray
+    if unit == "box":                       # 10 Dec: ordered in boxes -> the boxes are the qty
+        return f"≈ {math.ceil(need - 1e-9)} Box"
     if unit == "packs" and pack_kg:          # 7 Dec (user): gram packs -> kilos -> boxes of the box weight
         need, unit = need * pack_kg, "kg"
     vals, word = [], "Box"
@@ -641,6 +660,11 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
             g["word"] = "Tray"
             g["lo"] += need / _per_tray()
             g["hi"] += need / _per_tray()
+            continue
+        if unit == "box":                          # 10 Dec: ordered in boxes
+            g["word"] = "Box"
+            g["lo"] += need
+            g["hi"] += need
             continue
         pk = pack_kg_of(r["customer_sku_name"]) if unit == "packs" else None
         if pk and opt.get("box_kg"):               # 7 Dec (user): gram packs: kilos / box kg
