@@ -21,12 +21,18 @@ def render() -> None:
                       unsafe_allow_html=True)
         with right:
             common.show_flash()
+            # 10 Dec (user): people with Avo Monitoring access only sign in apart from the indent app
+            where = st.segmented_control("Sign in to", ["MT Indent", "Avo Monitoring"], default="MT Indent",
+                                         key="login_where") or "MT Indent"
             with st.form("login", border=False):
                 email = st.text_input("Work e-mail", placeholder="name@ninjacart.com")
                 pin = st.text_input("PIN (4–6 digits)", type="password", max_chars=6, placeholder="4–6 digits")
                 submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
             if submitted:
-                _do_login(email, pin)
+                if where == "Avo Monitoring":
+                    _do_avo_login(email, pin)
+                else:
+                    _do_login(email, pin)
             st.caption("Forgot your PIN? Ask your owner to reset it. You stay signed in for 24 hours on this device.")
     with mid, st.expander("Admin: how to give someone access"):
         st.markdown(
@@ -63,4 +69,25 @@ def _do_login(email: str, pin: str) -> None:
     common.sign_in(user)
     common.remember_login(user)
     state.restore_from_sheet(user.email)   # any unsaved draft is back on Create indent
+    st.rerun()
+
+
+def _do_avo_login(email: str, pin: str) -> None:
+    """Avo Monitoring sign-in: the person's own row on Avo_Access (own PIN). A Creator of the main app may
+    sign in here too with the main PIN."""
+    from core import avo
+    user, why = avo.authenticate(email, pin)
+    if user is None:
+        try:
+            res = auth.authenticate(masters.load_masters().access, email, pin)
+        except SheetError:
+            res = None
+        if res is not None and res.user is not None and avo.is_creator(res.user):
+            user, why = res.user, ""
+    if user is None:
+        st.error(why)
+        return
+    common.sign_in(user)
+    common.remember_login(user)
+    st.session_state["_go_avo"] = True
     st.rerun()

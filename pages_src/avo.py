@@ -1,6 +1,6 @@
 """Avo Monitoring page (10 Dec 2026, TRIAL, Creators only for now). All data in its own sheet: core/avo.py.
 
-Tabs: Log inputs · All logs · Sunday change · Setup (Creator: chambers + who has access).
+Parts: Log inputs · All logs · Sunday change · Chambers (Creator). People: Avo Access page (render_access).
 Dropdowns only for City → Facility → Chamber (the team taps the wrong pill)."""
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def _tile(label: str, value: str, sub: str = "") -> str:
 def _log_inputs(user: User, dept: str) -> None:
     ch, city, fac, chamber = _place(user, "avl")
     if not chamber:
-        st.info("No chamber set up for this city yet (Setup tab).")
+        st.info("No chamber set up for this facility yet (Chambers).")
         return
     day_default = avo.monitoring_day()
     c1, c2, c3 = st.columns([1, 1, 2])
@@ -172,7 +172,7 @@ def _all_logs(user: User, role: str, dept: str) -> None:
     with c2:
         city = _pick("City", cities, "ava_city")
     with c3:
-        dsel = st.selectbox("Department", ["All", "PTP", "PHT"], key="ava_dept")
+        dsel = st.selectbox("Department", ["All"] + avo.DEPARTMENTS, key="ava_dept")
     if not city:
         return
     df = avo.readings(day, city, dsel)
@@ -300,28 +300,6 @@ def _setup(user: User) -> None:
             common.flash("success", f"{n} chamber(s) saved.")
             st.rerun()
 
-    st.markdown("---")
-    st.markdown("**Who has Avo Monitoring access** · its own list, separate from the app's Access page. "
-                "Department is set here and saved with every entry; people never pick it.")
-    if avo.creators_only():
-        st.caption("For now only Creators see Avo Monitoring. People listed here get it once it is opened up "
-                   "(secret avo_creators_only = false).")
-    acc = avo.read("Avo_Access")
-    cols = ["Email", "Name", "Avo Role", "Department", "Cities", "Status"]
-    ed2 = st.data_editor(acc[cols], key="avx_acc", hide_index=True, width="stretch", num_rows="dynamic",
-                         column_config={
-                             "Avo Role": st.column_config.SelectboxColumn(options=avo.ROLES),
-                             "Department": st.column_config.SelectboxColumn(options=avo.DEPARTMENTS),
-                             "Status": st.column_config.SelectboxColumn(options=["active", "revoked"]),
-                             "Cities": st.column_config.TextColumn(help="Comma list; empty = all cities")})
-    if st.button("Save access", key="avx_acc_go"):
-        try:
-            n = avo.save_access(ed2.to_dict("records"), user.email)
-        except avo.AvoError as e:
-            _err(e)
-        else:
-            common.flash("success", f"Access saved for {n} person(s).")
-            st.rerun()
     st.caption(f"Data sheet: Avo Monitoring Master ({avo.sheet_id()[:10]}…). The app writes only its Avo_ tabs.")
 
 
@@ -356,7 +334,7 @@ def render(user: User) -> None:
     if problem:
         _setup_box(problem)
     role, dept = avo.role_of(user), avo.department_of(user)
-    names = ["Log inputs", "All logs", "Sunday change"] + (["Setup"] if role == "Creator" else [])
+    names = ["Log inputs", "All logs", "Sunday change"] + (["Chambers"] if role == "Creator" else [])
     st.caption(f"Signed in as {user.email} · {role} · department {dept}")
     # only the chosen part runs (st.tabs would run all four and read every Avo tab on each click)
     part = st.segmented_control("Avo menu", names, default=names[0], key="av_part",
@@ -368,7 +346,98 @@ def render(user: User) -> None:
             _all_logs(user, role, dept)
         elif part == "Sunday change":
             _sunday(user, dept)
-        elif part == "Setup" and role == "Creator":
+        elif part == "Chambers" and role == "Creator":
             _setup(user)
     except avo.AvoError as e:
         _err(e)
+
+
+# ------------------------------------------------------------------ Avo Access page (Creators)
+
+def render_access(user: User) -> None:
+    """10 Dec evening (user): its own Access page. People added here sign in to Avo Monitoring only
+    (own e-mail + PIN), grouped by department PTP / PHD."""
+    common.show_flash()
+    common.page_head("Avo Access", "Who can use Avo Monitoring · separate from the app's Access page")
+    if not avo.is_creator(user):
+        st.error("Only Creators manage Avo access.")
+        return
+    common.html(CSS)
+    problem = avo.connection_problem()
+    if problem:
+        _setup_box(problem)
+    try:
+        df = avo.people()
+        cities = avo.cities()
+    except avo.AvoError as e:
+        _err(e)
+        return
+    active = df[df["Status"].map(avo._k) != "revoked"]
+    t = st.columns(3)
+    t[0].markdown(_tile("People", str(len(active)), "active"), unsafe_allow_html=True)
+    for i, d in enumerate(avo.DEPARTMENTS, start=1):
+        t[i].markdown(_tile(d, str(int((active["Department"] == d).sum())), "people"), unsafe_allow_html=True)
+
+    with st.container(border=True):
+        st.markdown("**Add or edit a person** · same e-mail = edit. They sign in on the sign-in page with "
+                    "**Sign in to: Avo Monitoring** and see only Avo Monitoring.")
+        known = sorted(df["Email"].astype(str).tolist())
+        email = st.selectbox("E-mail", known, index=None, accept_new_options=True, key="avx_email",
+                             placeholder="Choose or type a new e-mail")
+        old = df[df["Email"].map(avo._k) == avo._k(email)].iloc[-1].to_dict() if email and \
+            (df["Email"].map(avo._k) == avo._k(email)).any() else {}
+        k = avo._k(email) or "new"
+        a, b, c = st.columns(3)
+        name = a.text_input("Name", value=old.get("Name", ""), key=f"avx_n_{k}")
+        dept = b.selectbox("Department", avo.DEPARTMENTS,
+                           index=avo.DEPARTMENTS.index(avo.norm_dept(old.get("Department"))), key=f"avx_d_{k}")
+        role = c.selectbox("Role", avo.ROLES, index=1 if avo._k(old.get("Avo Role")) == "reviewer" else 0,
+                           key=f"avx_r_{k}", help="Ops: log readings, Sunday change, reply. Reviewer: daily input.")
+        d, e2, f = st.columns(3)
+        mine = [x.strip() for x in str(old.get("Cities", "") or "").split(",") if x.strip() in cities]
+        pick = d.multiselect("Cities (empty = all)", cities, default=mine, key=f"avx_c_{k}")
+        status = e2.selectbox("Status", ["active", "revoked"],
+                              index=1 if avo._k(old.get("Status")) == "revoked" else 0, key=f"avx_s_{k}")
+        pin = f.text_input("PIN (4–6 digits)" + (" · leave empty to keep" if old else ""), type="password",
+                           max_chars=6, key=f"avx_p_{k}")
+        if st.button("Save person", type="primary", key=f"avx_go_{k}", disabled=not email):
+            try:
+                what = avo.save_person(email=email, name=name, role=role, department=dept, cities=pick,
+                                       status=status, pin=pin or None, by=user.email)
+            except avo.AvoError as e:
+                _err(e)
+            else:
+                common.flash("success", f"{email} {what} ({dept}). Send them the app link, their e-mail and PIN "
+                             "privately.")
+                st.rerun()
+
+    show = st.segmented_control("Department", ["All"] + avo.DEPARTMENTS, default="All", key="avx_show") or "All"
+    view = df if show == "All" else df[df["Department"] == show]
+    cols = ["Name", "Email", "Department", "Avo Role", "Cities", "Status", "PIN", "Updated At"]
+    if view.empty:
+        st.info("Nobody here yet.")
+    else:
+        for dpt in ([show] if show != "All" else avo.DEPARTMENTS):
+            part = view[view["Department"] == dpt]
+            if part.empty:
+                continue
+            st.markdown(f"**{dpt}** · {len(part)}")
+            st.dataframe(part[cols].replace({"Cities": {"": "All"}}), hide_index=True, width="stretch")
+
+
+def sidebar(user: User) -> None:
+    """Side menu for an Avo-only sign-in: name, department, Refresh, Sign out."""
+    with st.sidebar:
+        common.html("<div class='gl-brand'><i>🥑</i>Avo Monitoring</div>")
+        common.html(f"<div class='gl-me'><span class='gl-av'>{common.esc((user.label or user.email)[:1].upper())}"
+                    f"</span><div style='min-width:0;overflow:hidden;text-overflow:ellipsis'><b>"
+                    f"{common.esc(user.label)}</b><span class='r'>{common.esc(avo.role_of(user))} · "
+                    f"{common.esc(avo.department_of(user))} · "
+                    f"{common.esc(', '.join(user.cities) if user.cities else 'All cities')}</span></div></div>")
+        c = st.columns(2)
+        if c[0].button("Refresh", icon=":material/refresh:", width="stretch", key="avsb_ref"):
+            avo._CACHE.clear()
+        if c[1].button("Sign out", width="stretch", key="avsb_out"):
+            common.sign_out()
+            st.rerun()
+        st.caption("Forgot your PIN? Ask a Creator to reset it on Avo Access.")

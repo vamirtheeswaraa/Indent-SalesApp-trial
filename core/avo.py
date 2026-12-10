@@ -55,7 +55,8 @@ HINTS = {
 
 HEADERS = {
     "Avo_Chambers": ["City", "Facility", "Chamber", "Active"],
-    "Avo_Access": ["Email", "Name", "Avo Role", "Department", "Cities", "Status", "Updated At", "Updated By"],
+    "Avo_Access": ["Email", "Name", "Avo Role", "Department", "Cities", "Status", "PIN_Hash", "Updated At",
+                   "Updated By"],
     "Avo_Readings": (["Date", "Time", "Chamber"]
                      + [c for _, _, v, p in FIELDS for c in (v, p)]
                      + ["City", "Facility", "Logged At", "Logged By", "Department", "Reading ID"]),
@@ -65,13 +66,18 @@ HEADERS = {
     "Avo_Sunday": ["Date", "City", "Facility", "Chamber", "Done", "Photo", "Done At", "Done By", "Department"],
 }
 
-# placeholders until the ops team sends the real names (user chose placeholders, 10 Dec)
-SEED_CHAMBERS = [
-    {"City": "PTP Hyderabad", "Facility": "Hyderabad Facility 1", "Chamber": c, "Active": "Y"}
-    for c in ("Cold Store 1", "Cold Store 2", "Ripening Chamber 1", "Ripening Chamber 2")
-]
+# 10 Dec evening (user): Bangalore + Mumbai stock facilities; chamber names are placeholders until ops send theirs
+_SEED = [("PTP Bangalore", "PTP Cheemachandra", "Avocado Chamber 1"),
+         ("PTP Bangalore", "PTP Cheemachandra", "Avocado Chamber 2"),
+         ("PTP Bangalore", "PTP Spar", "Avocado Chamber 1"),
+         ("PTP Bangalore", "PTP Huskur", "Avocado Chamber 1"),
+         ("PTP Mumbai", "PTP R Cold", "Avocado Chamber 1"),
+         ("PTP Mumbai", "PTP Unit 5", "Avocado Chamber 1"),
+         ("PTP Mumbai", "PTP Hiravati", "Avocado Chamber 1")]
+SEED_CHAMBERS = [{"City": c, "Facility": f, "Chamber": ch, "Active": "Y"} for c, f, ch in _SEED]
 ROLES = ["Ops", "Reviewer"]
-DEPARTMENTS = ["PTP", "PHT"]
+DEPARTMENTS = ["PTP", "PHD"]   # 10 Dec (user): PTP / PHD
+AVO_ROLE = "avo"             # a person who signs in to Avo Monitoring only
 RESPONSES = ["Followed", "Not followed"]
 MAX_B64 = 45_000            # one Google Sheets cell holds 50,000 characters
 OLD_PHOTO_MIN = 30          # a photo taken this long before upload is marked "old"
@@ -82,9 +88,9 @@ def sheet_id() -> str:
 
 
 def creators_only() -> bool:
-    """10 Dec (user): only Creators see Avo Monitoring for now. Secret `avo_creators_only = false` opens it
-    to the people listed (active) on the Avo_Access tab."""
-    v = str(config.get("avo_creators_only", "true") or "true").strip().lower()
+    """10 Dec evening (user): people are given access on the Avo Access page. Secret `avo_creators_only = true`
+    shuts it back to Creators only (Avo-only sign-ins still work for the people listed)."""
+    v = str(config.get("avo_creators_only", "false") or "false").strip().lower()
     return v not in {"0", "false", "no", "off"}
 
 
@@ -400,6 +406,7 @@ def chamber_names(city: str, facility: str, df: pd.DataFrame | None = None) -> l
 
 
 def access_row(email: str) -> dict | None:
+    """The person's active row on Avo_Access, or None."""
     try:
         df = read("Avo_Access")
     except AvoError:
@@ -417,12 +424,89 @@ def is_creator(user) -> bool:
     return str(getattr(user, "role", "") or "").lower() == "owner_full"
 
 
+def is_avo_only(user) -> bool:
+    return str(getattr(user, "role", "") or "").lower() == AVO_ROLE
+
+
 def can_open(user) -> bool:
     if is_creator(user):
         return True
+    if is_avo_only(user):
+        return access_row(getattr(user, "email", "")) is not None
     if creators_only():
         return False
     return access_row(getattr(user, "email", "")) is not None
+
+
+# ------------------------------------------------------------------ Avo-only sign-in (own list, own PIN)
+
+def _user_from_row(r: dict):
+    from core.auth import User
+    cities = [c.strip() for c in str(r.get("Cities", "") or "").split(",") if c.strip()]
+    return User(email=str(r.get("Email", "")).strip().lower(), name=str(r.get("Name", "") or ""), role=AVO_ROLE,
+                cities=cities)
+
+
+def avo_user(email: str):
+    r = access_row(email)
+    return _user_from_row(r) if r else None
+
+
+def authenticate(email: str, pin: str):
+    """(User, '') for an active person on Avo_Access with a PIN; else (None, why)."""
+    from core import auth
+    email = auth.norm_email(email)
+    if not auth.valid_email(email):
+        return None, "Enter a valid work email."
+    lock = auth._lockout()
+    wait = lock.locked_for(email)
+    if wait:
+        return None, f"Too many wrong PINs. Try again in {max(1, wait // 60)} min."
+    try:
+        read("Avo_Access", fresh=True)
+    except AvoError as e:
+        return None, str(e)
+    r = access_row(email)
+    if not r:
+        return None, f"{email} has no Avo Monitoring access. Ask a Creator to add you on Avo Access."
+    stored = str(r.get("PIN_Hash", "") or "").strip()
+    if not stored:
+        return None, "No PIN is set for you yet. Ask a Creator to set one on Avo Access."
+    if not auth.verify_pin(pin, stored):
+        lock.fail(email)
+        return None, "Incorrect PIN."
+    lock.reset(email)
+    return _user_from_row(r), ""
+
+
+def _token_frame() -> pd.DataFrame:
+    df = read("Avo_Access")
+    return df[~df["Status"].map(_k).isin({"revoked", "off", "no"})]
+
+
+def make_token(email: str) -> str:
+    from core import auth
+    return auth.make_session_token(_token_frame(), email)
+
+
+def user_from_token(token: str):
+    """The Avo-only user for a valid stored sign-in (same token format as the main app)."""
+    import base64
+    import hmac
+    import time as _t
+    from core import auth
+    try:
+        raw = base64.urlsafe_b64decode(str(token) + "=" * (-len(str(token)) % 4)).decode()
+        email, exp, sig = raw.split("|")
+        if int(exp) < _t.time():
+            return None
+        r = access_row(email)
+        if not r or not hmac.compare_digest(sig, auth._session_sig(auth.norm_email(email), int(exp),
+                                                                    str(r.get("PIN_Hash", "") or ""))):
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    return _user_from_row(r)
 
 
 def role_of(user) -> str:
@@ -433,11 +517,15 @@ def role_of(user) -> str:
     return "Reviewer" if _k(r.get("Avo Role")) == "reviewer" else "Ops"
 
 
+def norm_dept(v) -> str:
+    d = str(v or "").strip().upper()
+    return "PHD" if d in {"PHD", "PHT"} else "PTP"
+
+
 def department_of(user) -> str:
     """Set on Avo_Access by the Creator, never picked by the user. Default PTP."""
     r = access_row(getattr(user, "email", "")) or {}
-    d = str(r.get("Department", "") or "").strip().upper()
-    return d if d in DEPARTMENTS else "PTP"
+    return norm_dept(r.get("Department"))
 
 
 def user_cities(user, all_cities: list[str]) -> list[str]:
@@ -664,22 +752,35 @@ def save_sunday(*, day: date, city: str, facility: str, chamber: str, photo: byt
                            "Department": department}])
 
 
-def save_access(rows: list[dict], by: str) -> int:
-    out = []
-    for r in rows:
-        email = str(r.get("Email", "") or "").strip().lower()
-        if not email:
-            continue
-        role = str(r.get("Avo Role", "") or "Ops").strip().title()
-        dept = str(r.get("Department", "") or "PTP").strip().upper()
-        out.append({"Email": email, "Name": str(r.get("Name", "") or "").strip(),
-                    "Avo Role": role if role in ROLES else "Ops",
-                    "Department": dept if dept in DEPARTMENTS else "PTP",
-                    "Cities": str(r.get("Cities", "") or "").strip(),
-                    "Status": str(r.get("Status", "") or "active").strip().lower() or "active",
-                    "Updated At": stamp(), "Updated By": by})
-    replace("Avo_Access", out)
-    return len(out)
+def save_person(*, email: str, name: str, role: str, department: str, cities: list[str], status: str,
+                pin: str | None, by: str) -> str:
+    """Add or edit one person on Avo_Access (the tab is rewritten, one row per e-mail). Returns 'added' / 'updated'."""
+    from core import auth
+    email = auth.norm_email(email)
+    if not auth.valid_email(email):
+        raise AvoError("Enter a valid e-mail.")
+    if pin and not auth.valid_pin(pin):
+        raise AvoError("The PIN must be 4 to 6 digits.")
+    df = read("Avo_Access", fresh=True)
+    rows = [r for r in df.to_dict("records") if _k(r.get("Email"))]
+    old = next((r for r in rows if _k(r["Email"]) == _k(email)), None)
+    if old is None and not pin:
+        raise AvoError("Set a PIN for a new person.")
+    row = {"Email": email, "Name": " ".join(str(name or "").split()),
+           "Avo Role": role if role in ROLES else "Ops", "Department": norm_dept(department),
+           "Cities": ", ".join(c for c in cities if c), "Status": "revoked" if _k(status) == "revoked" else "active",
+           "PIN_Hash": auth.hash_pin(pin) if pin else str((old or {}).get("PIN_Hash", "") or ""),
+           "Updated At": stamp(), "Updated By": by}
+    rows = [r for r in rows if _k(r["Email"]) != _k(email)] + [row]
+    replace("Avo_Access", rows)
+    return "updated" if old else "added"
+
+
+def people() -> pd.DataFrame:
+    df = read("Avo_Access").copy()
+    df["Department"] = df["Department"].map(norm_dept)
+    df["PIN"] = df["PIN_Hash"].map(lambda v: "set" if str(v or "").strip() else "not set")
+    return df
 
 
 def save_chambers(rows: list[dict]) -> int:

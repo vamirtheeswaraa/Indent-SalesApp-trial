@@ -38,9 +38,9 @@ def test_shrink_fits_one_cell():
 
 def test_seed_chambers_and_dropdowns(local):
     ch = avo.chambers()
-    assert avo.cities(ch) == ["PTP Hyderabad"]
-    assert avo.facilities("PTP Hyderabad", ch) == ["Hyderabad Facility 1"]
-    assert "Ripening Chamber 1" in avo.chamber_names("PTP Hyderabad", "Hyderabad Facility 1", ch)
+    assert avo.cities(ch) == ["PTP Bangalore", "PTP Mumbai"]
+    assert avo.facilities("PTP Bangalore", ch) == ["PTP Cheemachandra", "PTP Spar", "PTP Huskur"]
+    assert "Avocado Chamber 2" in avo.chamber_names("PTP Bangalore", "PTP Cheemachandra", ch)
 
 
 def test_slots_and_day():
@@ -55,8 +55,8 @@ def test_slots_and_day():
 def test_reading_needs_every_photo(local):
     vals = {k: "16" for k, *_ in avo.FIELDS}
     with pytest.raises(avo.AvoError, match="add the photo"):
-        avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Hyderabad",
-                         facility="Hyderabad Facility 1", chamber="Cold Store 1", values=vals,
+        avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Bangalore",
+                         facility="PTP Cheemachandra", chamber="Avocado Chamber 1", values=vals,
                          files={"set": b"x"}, by="a@x.com", department="PTP")
 
 
@@ -64,57 +64,78 @@ def test_save_reading_and_grid(local):
     pic = _jpg((800, 600))
     vals = {"set": "4", "air": "4.3", "p1": "5.1", "p2": "5.0", "p3": "4.9"}
     files = {k: pic for k, *_ in avo.FIELDS}
-    rid = avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Hyderabad",
-                           facility="Hyderabad Facility 1", chamber="Cold Store 1", values=vals, files=files,
+    rid = avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Bangalore",
+                           facility="PTP Cheemachandra", chamber="Avocado Chamber 1", values=vals, files=files,
                            by="a@x.com", department="PTP")
-    df = avo.readings(date(2026, 12, 10), "PTP Hyderabad")
+    df = avo.readings(date(2026, 12, 10), "PTP Bangalore")
     assert len(df) == 1 and df.iloc[0]["Reading ID"] == rid
-    g = avo.grid(df, "Hyderabad Facility 1", "Cold Store 1")
+    g = avo.grid(df, "PTP Cheemachandra", "Avocado Chamber 1")
     assert g["8:30 AM"].tolist() == ["4.0", "4.3", "5.1", "5.0", "4.9"]
     assert g["12:30 PM"].tolist() == ["—"] * 5
     ids = [df.iloc[0][p] for *_, p in avo.FIELDS]
     got = avo.photos(ids)
     assert len(got) == 5 and all(v["Data"] for v in got.values())
-    assert avo.filled(df, "PTP Hyderabad") == (1, 4 * len(avo.SLOTS))
+    assert avo.filled(df, "PTP Bangalore") == (1, 4 * len(avo.SLOTS))
     # a re-log of the same slot replaces it
-    avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Hyderabad",
-                     facility="Hyderabad Facility 1", chamber="Cold Store 1",
+    avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Bangalore",
+                     facility="PTP Cheemachandra", chamber="Avocado Chamber 1",
                      values={**vals, "set": "5"}, files=files, by="b@x.com", department="PTP")
-    df = avo.readings(date(2026, 12, 10), "PTP Hyderabad")
+    df = avo.readings(date(2026, 12, 10), "PTP Bangalore")
     assert len(df) == 1 and df.iloc[0]["Set Temp"] == "5.0"
 
 
 def test_input_and_response(local):
     d = date(2026, 12, 10)
-    avo.save_input(d, "PTP Hyderabad", "Set RC1 to 16C", "x@x.com")
-    avo.save_input(d, "PTP Hyderabad", "Set RC1 to 15C", "x@x.com")
-    assert avo.day_input(d, "PTP Hyderabad")["Input"] == "Set RC1 to 15C"
+    avo.save_input(d, "PTP Bangalore", "Set RC1 to 16C", "x@x.com")
+    avo.save_input(d, "PTP Bangalore", "Set RC1 to 15C", "x@x.com")
+    assert avo.day_input(d, "PTP Bangalore")["Input"] == "Set RC1 to 15C"
     with pytest.raises(avo.AvoError):
-        avo.save_response(d, "PTP Hyderabad", "Not followed", "", "o@x.com", "PTP")
-    avo.save_response(d, "PTP Hyderabad", "Followed", "done 11:30", "o@x.com", "PTP")
-    assert avo.day_response(d, "PTP Hyderabad")["Response"] == "Followed"
+        avo.save_response(d, "PTP Bangalore", "Not followed", "", "o@x.com", "PTP")
+    avo.save_response(d, "PTP Bangalore", "Followed", "done 11:30", "o@x.com", "PTP")
+    assert avo.day_response(d, "PTP Bangalore")["Response"] == "Followed"
 
 
 def test_access_and_roles(local, monkeypatch):
+    from core import config
+    monkeypatch.setattr(config, "pin_pepper", lambda: "pep")
     class U:
         def __init__(self, email, role):
             self.email, self.role = email, role
     creator, ops = U("c@x.com", "owner_full"), U("o@x.com", "warehouse")
-    avo.save_access([{"Email": "O@x.com", "Avo Role": "ops", "Department": "pht", "Cities": "PTP Hyderabad"}],
-                    "c@x.com")
+    with pytest.raises(avo.AvoError, match="PIN"):
+        avo.save_person(email="O@x.com", name="Ops", role="Ops", department="PHD", cities=[], status="active",
+                        pin=None, by="c@x.com")
+    assert avo.save_person(email="O@x.com", name="Ops", role="Ops", department="pht",
+                           cities=["PTP Bangalore"], status="active", pin="2468", by="c@x.com") == "added"
     assert avo.can_open(creator)
-    assert not avo.can_open(ops)                     # Creators only for now
+    monkeypatch.setattr(avo, "creators_only", lambda: True)
+    assert not avo.can_open(ops)                     # main-app user while shut to Creators
     monkeypatch.setattr(avo, "creators_only", lambda: False)
     assert avo.can_open(ops)
-    assert avo.role_of(ops) == "Ops" and avo.department_of(ops) == "PHT"
-    assert avo.user_cities(ops, ["PTP Hyderabad", "PTP Mumbai"]) == ["PTP Hyderabad"]
+    assert avo.role_of(ops) == "Ops" and avo.department_of(ops) == "PHD"
+    assert avo.user_cities(ops, ["PTP Bangalore", "PTP Mumbai"]) == ["PTP Bangalore"]
+    # Avo-only sign-in with its own PIN; editing keeps the PIN; revoked = no sign-in
+    u, why = avo.authenticate("o@x.com", "1111")
+    assert u is None and "Incorrect" in why
+    u, _ = avo.authenticate("o@x.com", "2468")
+    assert u.role == avo.AVO_ROLE and avo.can_open(u)
+    tok = avo.make_token("o@x.com")
+    assert avo.user_from_token(tok).email == "o@x.com"
+    assert avo.save_person(email="o@x.com", name="Ops 2", role="Reviewer", department="PTP", cities=[],
+                           status="active", pin=None, by="c@x.com") == "updated"
+    assert avo.authenticate("o@x.com", "2468")[0] is not None
+    assert avo.role_of(u) == "Reviewer" and len(avo.people()) == 1
+    avo.save_person(email="o@x.com", name="Ops 2", role="Ops", department="PTP", cities=[], status="revoked",
+                    pin=None, by="c@x.com")
+    assert avo.authenticate("o@x.com", "2468")[0] is None
+    assert avo.user_from_token(tok) is None
 
 
 def test_sunday(local):
-    avo.save_sunday(day=date(2026, 12, 13), city="PTP Hyderabad", facility="Hyderabad Facility 1",
-                    chamber="Cold Store 1", photo=_jpg((400, 300)), by="o@x.com", department="PTP")
-    st_ = avo.sunday_status(date(2026, 12, 13), "PTP Hyderabad", "Hyderabad Facility 1")
-    assert "cold store 1" in st_
+    avo.save_sunday(day=date(2026, 12, 13), city="PTP Bangalore", facility="PTP Cheemachandra",
+                    chamber="Avocado Chamber 1", photo=_jpg((400, 300)), by="o@x.com", department="PTP")
+    st_ = avo.sunday_status(date(2026, 12, 13), "PTP Bangalore", "PTP Cheemachandra")
+    assert "avocado chamber 1" in st_
 
 
 def test_old_photo():
@@ -132,8 +153,8 @@ def test_preview_when_sheet_not_shared(monkeypatch):
     avo._CACHE.clear()
     avo._CHECK.clear()
     assert "Share it" in avo.connection_problem()
-    assert avo.cities() == ["PTP Hyderabad"]                 # pages still show the placeholders
-    assert avo.readings(date(2026, 12, 10), "PTP Hyderabad").empty
+    assert avo.cities() == ["PTP Bangalore", "PTP Mumbai"]                 # pages still show the placeholders
+    assert avo.readings(date(2026, 12, 10), "PTP Bangalore").empty
     with pytest.raises(avo.AvoError, match="not shared"):
-        avo.save_input(date(2026, 12, 10), "PTP Hyderabad", "x", "c@x.com")
+        avo.save_input(date(2026, 12, 10), "PTP Bangalore", "x", "c@x.com")
     avo._CHECK.clear()

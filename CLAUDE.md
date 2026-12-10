@@ -1135,3 +1135,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   filled / Xavier's input / ops response; one input a day per city with its time; Followed / Not followed + note;
   Readings grid per facility → chamber, or Photos: a reading's 5 photos inline with taken / uploaded time and an
   "older than 30 min" mark) · Sunday change (per chamber: tick + photo) · Setup (Creator: chambers, Avo access).
+
+### 10 Dec evening (TRIAL; user): Avo Access, Avo-only sign-in, Bangalore + Mumbai facilities
+
+- **Avo Access** page (`/avo-access`, Creators only, `pages_src/avo.render_access`): its own list (Avo_Access +
+  **PIN_Hash**), grouped by department **PTP / PHD** (tiles + one table per department); add / edit a person by
+  e-mail (name, department, role Ops / Reviewer, cities, status, PIN; empty PIN keeps the old one). The app's
+  Access page is untouched. `avo_creators_only` now defaults to **false**.
+- **Sign-in page: "Sign in to: MT Indent | Avo Monitoring"**. Avo = the person's own Avo_Access row + PIN
+  (`avo.authenticate`; Creators may also use their main PIN) → role `avo`: the menu has **only Avo Monitoring**
+  (every other address goes there), own side menu (`avo_page.sidebar`). Stored sign-in works the same way
+  (`avo.make_token` / `user_from_token`, `common.flush_cookie`, `_from_cookie`, `current_user`).
+- Chambers (Avo_Chambers, written 10 Dec): PTP Bangalore · PTP Cheemachandra (Avocado Chamber 1, 2), PTP Spar,
+  PTP Huskur; PTP Mumbai · PTP R Cold, PTP Unit 5, PTP Hiravati (Avocado Chamber 1 each, placeholders); the
+  Hyderabad placeholders kept. Setup part renamed **Chambers**.
+- **Dummy end-to-end test**: `python ui_tests/avo_check.py [url]` on a local copy (seed.py): Creator adds a dummy
+  PTP person + daily input → the person signs in to Avo Monitoring only → reading with 5 photos → All logs + photos →
+  Followed → Sunday change. 15 checks, all ok on 10 Dec.

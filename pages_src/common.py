@@ -516,8 +516,12 @@ def flush_cookie() -> None:
         _set_cookie("", 0)
     if s.pop("_set_cookie", False) and s.get("user"):
         try:
-            token = auth.make_session_token(masters.load_masters().access, s["user"]["email"])
-        except SheetError:
+            if str(s["user"].get("role", "")).lower() == "avo":     # Avo Monitoring-only sign-in
+                from core import avo
+                token = avo.make_token(s["user"]["email"])
+            else:
+                token = auth.make_session_token(masters.load_masters().access, s["user"]["email"])
+        except Exception:  # noqa: BLE001
             return
         _set_cookie(token, max(1, auth.session_token_expiry(token) - int(__import__("time").time())))
 
@@ -548,6 +552,12 @@ def _from_cookie() -> auth.User | None:
         user = auth.user_from_session_token(masters.load_masters().access, token)
     except SheetError:
         return None
+    if user is None:     # 10 Dec: an Avo Monitoring-only sign-in
+        try:
+            from core import avo
+            user = avo.user_from_token(token)
+        except Exception:  # noqa: BLE001
+            user = None
     if user is None:
         st.session_state["_cookie_rejected"] = True
         st.session_state["_clear_cookie"] = True
@@ -569,6 +579,15 @@ def current_user() -> auth.User | None:
         if restored is None:
             return None
         u = st.session_state["user"]
+    if str(u.get("role", "")).lower() == "avo":     # 10 Dec: Avo Monitoring-only sign-in (own list)
+        from core import avo
+        try:
+            user = avo.avo_user(u["email"])
+        except Exception:  # noqa: BLE001
+            return auth.User.from_dict(u)
+        if user is None:
+            sign_out(message=f"Avo Monitoring access for {u['email']} has been removed.")
+        return user
     try:
         m = masters.load_masters()
     except SheetError:

@@ -107,7 +107,7 @@ GATE_PATHS = ("home", "indent", "bulk-indents", "delivery-times", "upload-po", "
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
               "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary",
-              "transfer", "receive-transfer", "avo-monitoring")
+              "transfer", "receive-transfer", "avo-monitoring", "avo-access")
 user = common.current_user()
 common.flush_cookie()
 
@@ -119,6 +119,19 @@ if user is None:
     for path in ("signin",) + GATE_PATHS:   # the default page only answers "/", so /signin needs its own
         gate.append(st.Page(lambda: login.render(), title="Sign in", icon="🔐", url_path=path))
     st.navigation(gate, position="hidden").run()
+    st.stop()
+
+# 10 Dec: an Avo Monitoring-only sign-in sees Avo Monitoring and nothing else
+if _avo.is_avo_only(user):
+    _avo_pg = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑", url_path="avo-monitoring",
+                      default=True)
+    _other = [st.Page(lambda: st.switch_page(_avo_pg), title=f"go {x}", url_path=x)
+              for x in ("signin", "login", "start") + GATE_PATHS if x != "avo-monitoring"]
+    common.hide_nav_links([x for x in ("signin", "login", "start") + GATE_PATHS if x != "avo-monitoring"])
+    st.session_state.pop("_go_avo", None)
+    _nav = st.navigation({"Avo Monitoring": [_avo_pg] + _other}, expanded=True)
+    avo_page.sidebar(user)
+    _nav.run()
     st.stop()
 
 # from the plain role text, so the menu never depends on newer User properties
@@ -167,6 +180,9 @@ except Exception:  # noqa: BLE001  (Avo sheet not reachable: the rest of the app
 if _sees_avo:
     pages["avo"] = st.Page(lambda: avo_page.render(user), title="Avo Monitoring", icon="🥑",
                            url_path="avo-monitoring")
+    if _avo.is_creator(user):
+        pages["avo_access"] = st.Page(lambda: avo_page.render_access(user), title="Avo Access", icon="🔐",
+                                      url_path="avo-access")
 common.PAGES.clear()
 common.PAGES.update(pages)
 
@@ -179,7 +195,7 @@ if sees_production:   # owner and warehouse; sales do not get production or the 
     sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
                                   pages["dispatch2"], pages["returns2"]]
 if "avo" in pages:
-    sections["Avo Monitoring"] = [pages["avo"]]
+    sections["Avo Monitoring"] = [pages["avo"]] + ([pages["avo_access"]] if "avo_access" in pages else [])
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
 landing = pages["home"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["home"]))
@@ -188,7 +204,7 @@ URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "uplo
         "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
         "dispatch2": "dispatch-2", "returns2": "returns-2", "transfer": "transfer", "receive": "receive-transfer",
-        "avo": "avo-monitoring"}
+        "avo": "avo-monitoring", "avo_access": "avo-access"}
 in_menu = [pg for group in sections.values() for pg in group]
 shown = {URLS[k] for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
@@ -201,6 +217,8 @@ sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), titl
                                            default=True)]
 common.hide_nav_links(_away + [""])       # "" = the start page's link (its address is the bare "/")
 nav = st.navigation(sections, expanded=True)
+if st.session_state.pop("_go_avo", False) and "avo" in pages:   # signed in to Avo Monitoring
+    st.switch_page(pages["avo"])
 indent_actions.left_page(nav.url_path)   # 10 Dec: leaving the page (phone back) cancels an open PO window
 common.sidebar(user)
 push_ui.prompt(user)   # 26 Nov: ask warehouse / owners to allow PO alerts (browser push)
