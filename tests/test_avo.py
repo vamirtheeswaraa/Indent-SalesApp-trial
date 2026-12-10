@@ -105,11 +105,19 @@ def test_input_and_response(local):
     avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "x@x.com", "dhanush")
     sm = avo.summary(d, c).set_index(["Facility", "Chamber"])
     row = sm.loc[(f, "Avocado Chamber 1")]
-    assert row["Followed"] == "Yes" and row["Responded by"] == "o" and row["Reason / comment"] == "gassing initiated"
-    assert row["Dhanush's input"].startswith("agree")
-    assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Followed"] == "No reply"
-    assert sm.loc[(f, "Avocado Chamber 2"), "Followed"] == ""
-    assert list(sm.reset_index().columns) == avo.SUMMARY_COLS
+    assert row["Ops reply"] == "gassing initiated" and row["Ops at"].endswith(" · o") and " · " in row["Xavier at"]
+    assert row["Dhanush's input"] == "agree" and "@" not in row["Dhanush at"] and row["Action output"] == ""
+    assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Ops reply"] == ""
+    assert list(sm.reset_index().columns)[:6] == avo.SUMMARY_COLS
+    # action output after the reply; a changed reply keeps it
+    with pytest.raises(avo.AvoError, match="reply first"):
+        avo.save_action(d, c, "PTP Spar", "Avocado Chamber 1", "done", "o@x.com")
+    avo.save_action(d, c, f, "Avocado Chamber 1", "dosed 2 h, pulp 18.5", "o@x.com")
+    avo.save_response(d, c, f, "Avocado Chamber 1", "gassing done", "o@x.com", "PTP")
+    r = avo.chamber_response(d, c, f, "Avocado Chamber 1")
+    assert r["Note"] == "gassing done" and r["Action"] == "dosed 2 h, pulp 18.5"
+    assert avo.summary(d, c).set_index(["Facility", "Chamber"]).loc[(f, "Avocado Chamber 1"), "Action output"] \
+        == "dosed 2 h, pulp 18.5"
 
 
 def test_who_gives_which_input(local):

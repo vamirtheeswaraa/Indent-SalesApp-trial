@@ -66,7 +66,7 @@ HEADERS = {
     "Avo_Photos": ["Photo ID", "Reading ID", "Field", "Taken At", "Uploaded At", "Size KB", "Data"],
     "Avo_Inputs": ["Date", "City", "Input", "Given At", "Given By", "Facility", "Chamber", "Option", "Note", "Kind"],
     "Avo_Responses": ["Date", "City", "Response", "Note", "Responded At", "Responded By", "Department",
-                      "Facility", "Chamber"],
+                      "Facility", "Chamber", "Action", "Action At", "Action By"],
     "Avo_Sunday": ["Date", "City", "Facility", "Chamber", "Done", "Photo", "Done At", "Done By", "Department"],
     "Avo_Settings": ["Key", "Value", "Updated At", "Updated By"],
 }
@@ -350,6 +350,14 @@ def now() -> datetime:
 
 def stamp(dt: datetime | None = None) -> str:
     return (dt or now()).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def nice_stamp(s: str) -> str:
+    """'2026-12-11 00:14:02' → '11 Dec · 12:14 AM' ; empty → ''."""
+    try:
+        return datetime.strptime(str(s)[:19], "%Y-%m-%d %H:%M:%S").strftime("%-d %b · %-I:%M %p")
+    except ValueError:
+        return str(s or "")
 
 
 def nice_time(s: str) -> str:
@@ -878,40 +886,57 @@ def save_input(day: date, city: str, facility: str, chamber: str, text: str, by:
 
 
 def save_response(day: date, city: str, facility: str, chamber: str, text: str, by: str, department: str) -> None:
-    """Ops reply: free text (no Implemented / Not implemented any more)."""
+    """Ops reply: free text. A changed reply keeps the action output already saved."""
     text = " ".join(str(text or "").split())
     if not text:
         raise AvoError("Type the reply first.")
     if not (chamber_input(day, city, facility, chamber) or chamber_input(day, city, facility, chamber, "dhanush")):
         raise AvoError("There is no input for this chamber yet.")
+    old = chamber_response(day, city, facility, chamber) or {}
     append("Avo_Responses", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
                               "Response": "Replied", "Note": text, "Responded At": stamp(),
-                              "Responded By": by, "Department": department}])
+                              "Responded By": by, "Department": department,
+                              **{c: old.get(c, "") for c in ("Action", "Action At", "Action By")}}])
 
 
-SUMMARY_COLS = ["Facility", "Chamber", "Xavier's input", "Input at", "Dhanush's input", "Ops reply",
-                "Responded by", "Followed", "Reason / comment"]
+def save_action(day: date, city: str, facility: str, chamber: str, text: str, by: str) -> None:
+    """11 Dec (user): the action output, typed by ops after the reply (same row, last row wins)."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        raise AvoError("Type the action output first.")
+    old = chamber_response(day, city, facility, chamber)
+    if not old:
+        raise AvoError("Send the ops reply first.")
+    row = {c: old.get(c, "") for c in HEADERS["Avo_Responses"]}
+    row.update({"Action": text, "Action At": stamp(), "Action By": by})
+    append("Avo_Responses", [row])
+
+
+# 11 Dec (user-approved preview): one cell per input = time stamp (date · time) above the text; only the ops
+# reply names who sent it; no Followed / reason columns
+SUMMARY_COLS = ["Facility", "Chamber", "Xavier's input", "Dhanush's input", "Ops reply", "Action output"]
+STAMP_COLS = {"Xavier's input": "Xavier at", "Dhanush's input": "Dhanush at", "Ops reply": "Ops at",
+              "Action output": "Action at"}
 
 
 def summary(day: date, city: str, ch: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Manager view: per facility + chamber both inputs, the reply (time, who), Followed and the reply text."""
+    """Manager view: per facility + chamber both inputs, the ops reply (who) and the action output, each with its
+    date · time stamp (columns in STAMP_COLS)."""
     ch = chambers() if ch is None else ch
     xi, di, res = inputs_for(day, city), inputs_for(day, city, "dhanush"), responses_for(day, city)
     rows = []
     for f in facilities(city, ch):
         for c in chamber_names(city, f, ch):
             k = _key(f, c)
-            i, d, r = xi.get(k), di.get(k), res.get(k)
-            followed = "Yes" if r else ("No reply" if (i or d) else "")
+            i, d, r = xi.get(k) or {}, di.get(k) or {}, res.get(k) or {}
+            who = str(r.get("Responded By", "")).split("@")[0]
             rows.append({"Facility": f, "Chamber": c,
-                         "Xavier's input": i["Input"] if i else "",
-                         "Input at": nice_time(i["Given At"]) if i else "",
-                         "Dhanush's input": (f"{d['Input']} ({nice_time(d['Given At'])})" if d else ""),
-                         "Ops reply": nice_time(r["Responded At"]) if r else "",
-                         "Responded by": str(r["Responded By"]).split("@")[0] if r else "",
-                         "Followed": followed,
-                         "Reason / comment": r["Note"] if r else ""})
-    return pd.DataFrame(rows, columns=SUMMARY_COLS)
+                         "Xavier's input": i.get("Input", ""), "Xavier at": nice_stamp(i.get("Given At", "")),
+                         "Dhanush's input": d.get("Input", ""), "Dhanush at": nice_stamp(d.get("Given At", "")),
+                         "Ops reply": r.get("Note", ""),
+                         "Ops at": (nice_stamp(r["Responded At"]) + (f" · {who}" if who else "")) if r else "",
+                         "Action output": r.get("Action", ""), "Action at": nice_stamp(r.get("Action At", ""))})
+    return pd.DataFrame(rows, columns=SUMMARY_COLS + list(STAMP_COLS.values()))
 
 
 # ------------------------------------------------------------------ Sunday fruit change

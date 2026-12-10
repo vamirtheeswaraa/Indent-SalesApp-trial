@@ -1238,3 +1238,19 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Summary** = the older table + new columns: Facility, Chamber, Xavier's input, Input at, Dhanush's input, Ops reply
   (time), Responded by, Followed (Yes once replied / No reply), Reason / comment (= the reply text) (`avo.SUMMARY_COLS`).
 - `ui_tests/avo_check.py`: 31 checks ok 11 Dec 01:00 (incl. Dhanush locked until his e-mail is set).
+
+### 11 Dec 2 AM (TRIAL; user-approved previews): Avo layout tidy, Action output, Summary as one table
+
+- **Log inputs**: row 1 Working for (PTP / PHD, only for Both) + Readings | Sunday change; row 2 Date + City;
+  row 3 Facility + Chamber + Time slot (Sunday change: Facility + Sunday). `_log` / `_sunday` get the place from
+  `render_log`; `_place` removed; `_top(picker=False)`.
+- **Quality card**: smaller rows and photos (30×24, value and photo time on one line). Boxes tinted (Xavier blue,
+  Dhanush purple, Ops green), one line to type + a small Save / Send (`_entry`; the box opens empty after a save).
+  Stamps "11 Dec · 12:14 AM" (`avo.nice_stamp`); only the ops reply names who.
+- **Action output**: after the ops reply, a second line in the Ops box (`avo.save_action`; Avo_Responses columns
+  Action, Action At, Action By; a changed reply keeps the action).
+- **Summary**: no tiles; HTML table (`table.av-sum`) Facility (12 %) · Chamber (10 %) · Xavier's · Dhanush's ·
+  Ops reply · Action output (19.5 % each); each cell = date · time stamp above the wrapped text; long facility /
+  chamber names cut with "…" and shown whole on hover / tap. No Followed / reason / time columns
+  (`avo.SUMMARY_COLS`, `STAMP_COLS`).
+- `ui_tests/avo_check.py`: 37 checks ok 11 Dec 02:05.

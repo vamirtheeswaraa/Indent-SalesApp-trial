@@ -65,24 +65,43 @@ table.av-q2{width:100%;border-collapse:collapse;table-layout:fixed;min-width:620
 table.av-q2 col.l{width:12%}
 table.av-q2,table.av-q2 th,table.av-q2 td{border-left:none !important;border-right:none !important;border-top:none !important;
   background:transparent !important}
-table.av-q2 th{font-weight:400;color:#5B6358;font-size:12px;text-align:left;padding:0 6px 8px;border-bottom:1px solid #E6E9E3}
-table.av-q2 td{padding:7px 6px;border-bottom:1px solid #EEF0EC;vertical-align:middle}
+table.av-q2 th{font-weight:400;color:#5B6358;font-size:12px;text-align:left;padding:0 6px 5px;border-bottom:1px solid #E6E9E3}
+table.av-q2 td{padding:3px 6px;border-bottom:1px solid #EEF0EC;vertical-align:middle}
 table.av-q2 td.l{color:#5B6358;font-size:13px}table.av-q2 td.d{color:#A3A9A0}
 table.av-q2 td.m{color:#A32D2D;font-size:12.5px}table.av-q2 td.o{color:#7A4A00;font-size:12.5px}
-table.av-q2 tr.f td{border-bottom:none;padding-top:9px}
+table.av-q2 tr.f td{border-bottom:none;padding-top:6px}
 table.av-q2 .c{display:flex;gap:8px;align-items:center;justify-content:space-between}
-table.av-q2 .v b{display:block;font-size:15px;font-weight:600;white-space:nowrap}
-table.av-q2 .v i{font-style:normal;font-size:11px;color:#5B6358;white-space:nowrap}
-table.av-q2 img.av-zoom{width:46px;height:36px;border-radius:6px;margin:0;flex:none}
+table.av-q2 .v b{display:inline;font-size:13.5px;font-weight:600;white-space:nowrap}
+table.av-q2 .v i{font-style:normal;font-size:10.5px;margin-left:5px;color:#5B6358;white-space:nowrap}
+table.av-q2 img.av-zoom{width:30px;height:24px;border-radius:6px;margin:0;flex:none}
 table.av-q2 img.av-oldimg{outline:2px solid #D9A400}
 .av-chip{display:inline-block;font-size:11.5px;padding:2px 10px;border-radius:999px;margin:0 0 4px 6px;white-space:nowrap}
 .av-chg{background:#E7F3E9;color:#1F4A27}.av-cha{background:#FFF4E5;color:#7A4A00}.av-chn{background:#F1F2EF;color:#5B6358}
 .av-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:6px;margin-bottom:6px}
 .av-top b{font-size:16px;font-weight:600}
-[class*="st-key-avbox_"]{border:1px solid #E3E7E0;border-radius:0 10px 10px 0;padding:9px 11px;gap:.35rem}
-[class*="st-key-avbox_xavier"]{border-left:3px solid #378ADD}
-[class*="st-key-avbox_dhanush"]{border-left:3px solid #7F77DD}
-[class*="st-key-avbox_ops"]{border-left:3px solid #1D9E75}
+[class*="st-key-avbox_"]{border-radius:0;padding:7px 9px;gap:.3rem}
+[class*="st-key-avbox_xavier"]{border-left:3px solid #378ADD;background:#E6F1FB;--av-c:#0C447C}
+[class*="st-key-avbox_dhanush"]{border-left:3px solid #7F77DD;background:#EEEDFE;--av-c:#3C3489}
+[class*="st-key-avbox_ops"]{border-left:3px solid #1D9E75;background:#E1F5EE;--av-c:#085041}
+[class*="st-key-avbox_"] .av-bh,[class*="st-key-avbox_"] .av-bh b,[class*="st-key-avbox_"] .av-bt{color:var(--av-c)}
+[class*="st-key-avbox_"] .av-bh2{margin-top:4px}
+[class*="st-key-avbox_"] [data-baseweb="input"]{min-height:30px;height:30px;background:#fff}
+[class*="st-key-avbox_"] input{font-size:13px;padding:4px 8px;background:#fff}
+[class*="st-key-avbox_"] button{min-height:28px;height:30px;padding:0 8px;font-size:12.5px;background:#fff}
+[class*="st-key-avbox_"] [data-testid="stCaptionContainer"]{color:var(--av-c)}
+table.av-sum{width:100%;border-collapse:collapse;table-layout:fixed;min-width:620px}
+table.av-sum th,table.av-sum td{padding:6px 8px;border:1px solid #E3E7E0 !important;font-size:12.5px;vertical-align:top;
+  text-align:left;overflow-wrap:break-word;line-height:1.45;background:transparent}
+table.av-sum th{background:#F3F5F1 !important;color:#5B6358;font-weight:500;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+table.av-sum .ts{font-size:10.5px;color:#5B6358;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  margin-bottom:2px}
+table.av-sum td.nm{position:relative;white-space:nowrap;outline:none}
+table.av-sum td.nm .t{display:block;overflow:hidden;text-overflow:ellipsis;cursor:default}
+table.av-sum td.nm .tip{display:none;position:absolute;left:4px;top:calc(100% - 2px);z-index:20;background:#fff;
+  border:1px solid #C9CFC5;border-radius:6px;padding:3px 8px;font-size:12px;white-space:nowrap;
+  box-shadow:0 2px 6px rgba(0,0,0,.08)}
+table.av-sum td.nm:hover .tip,table.av-sum td.nm:focus .tip{display:block}
 [class*="st-key-avbox_"] [data-testid="stMarkdownContainer"],[class*="st-key-avcard_"] [data-testid="stMarkdownContainer"]{
   margin-bottom:0 !important}
 .av-bh{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:#5B6358}.av-bh b{color:#1f1f1f;font-size:13px}
@@ -125,24 +144,6 @@ def _places(user: User, ch) -> list[tuple[str, str]]:
         for f in avo.user_facilities(user, c, avo.facilities(c, ch)):
             out.append((c, f))
     return out
-
-
-def _place(user: User, ch, key: str) -> tuple[str | None, str | None]:
-    """The person's warehouse: fixed when they have one, else City + Facility dropdowns."""
-    places = _places(user, ch)
-    if not places:
-        st.info("No warehouse is set up for you yet. Ask a Creator (Chambers / Avo Access).")
-        return None, None
-    if len(places) == 1:
-        return places[0]
-    cities = list(dict.fromkeys(c for c, _ in places))
-    with st.container(key=f"avtwo_{key}"):
-        a, b = st.columns(2)
-        with a:
-            city = _pick("City", cities, f"{key}_city")
-        with b:
-            fac = _pick("Facility", [f for c, f in places if c == city], f"{key}_fac_{city}")
-    return city, fac
 
 
 @st.cache_resource(show_spinner=False)
@@ -239,21 +240,7 @@ def _save_val(vkey: str, wkey: str) -> None:
 
 # ------------------------------------------------------------------ Log inputs
 
-def _log(user: User, dept: str, day: date) -> None:
-    ch = avo.chambers()
-    city, fac = _place(user, ch, "avl")
-    if not fac:
-        return
-    names = avo.chamber_names(city, fac, ch)
-    if not names:
-        st.info("No chamber in this facility yet (Chambers).")
-        return
-    with st.container(key="avtwo_avl_cs"):
-        a, b = st.columns(2)
-        with a:
-            chamber = _pick("Chamber", names, f"avl_ch_{city}_{fac}")
-        with b:
-            slot = st.selectbox("Time slot", avo.SLOTS, index=avo.SLOTS.index(avo.nearest_slot()), key="avl_slot")
+def _log(user: User, dept: str, day: date, city: str, fac: str, chamber: str, slot: str) -> None:
     nonce = _mine()["nonce"]
     base = f"{day}:{fac}:{chamber}:{slot}"
     values = {}
@@ -408,77 +395,89 @@ def _quality(user: User, role: str, dept: str) -> None:
 
 def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str, chamber: str, row, dept: str,
               any_input: bool = True) -> None:
-    """One of the three boxes under a chamber's table: what was said (time · who) and, for whoever may, a box to
-    type / change it."""
+    """One of the three boxes under a chamber's table (11 Dec, user-approved preview): what was said with its
+    date · time (only the ops reply names who), then one line to type and a small Save / Send. The ops box also
+    takes the action output once the reply is sent."""
     k = avo._key(fac, chamber).replace("|", "__").replace(" ", "_")
     if kind == "ops":
-        text, at, who = (row["Note"], row["Responded At"], row["Responded By"]) if row else ("", "", "")
+        text, at = (row["Note"], row["Responded At"]) if row else ("", "")
+        meta = (f"{avo.nice_stamp(at)} · {common.esc(str(row['Responded By']).split('@')[0])}" if row else
+                ("waiting" if any_input else "after an input"))
         may = any_input
     else:
-        text, at, who = (row["Input"], row["Given At"], row["Given By"]) if row else ("", "", "")
+        text, at = (row["Input"], row["Given At"]) if row else ("", "")
+        meta = avo.nice_stamp(at) if row else "waiting"
         may = avo.can_give(user, kind)
-    meta = (f"{avo.nice_time(at)} · {common.esc(str(who).split('@')[0])}" if row else
-            ("waiting" if kind != "ops" or any_input else "after an input"))
     with st.container(key=f"avbox_{kind}_{k}"):
         shown = common.esc(text) if text else "<span class='d'>—</span>"
         common.html(f"<div class='av-bh'><b>{title}</b><span>{meta}</span></div><div class='av-bt'>{shown}</div>")
         if not may:
             if kind == "dhanush" and not avo.dhanush_emails():
                 st.caption("Dhanush's e-mail is not set yet (Access).")
-            return
-        with st.container(key=f"avtwo_nb_{kind}_{k}"):
-            p, q = st.columns([3, 1], vertical_alignment="bottom")
-            with p:
-                new = st.text_input(title, key=f"avnb_{kind}_{day}_{k}", label_visibility="collapsed",
-                                    placeholder=("Change …" if row else "Type …") if kind != "ops"
-                                    else ("Update reply …" if row else "Type the reply …"))
-            with q:
-                go = st.button("Send" if kind == "ops" else "Save", key=f"avnbs_{kind}_{day}_{k}",
-                               type="secondary" if row else "primary", width="stretch")
-        if go:
-            try:
-                if kind == "ops":
-                    avo.save_response(day, city, fac, chamber, new, user.email, dept)
-                else:
-                    avo.save_input(day, city, fac, chamber, new, user.email, kind)
-            except avo.AvoError as e:
-                _err(e)
-            else:
-                common.flash("success", f"{title} saved · {chamber}")
-                st.rerun()
+        else:
+            ph = ("Change …" if row else "Type input …") if kind != "ops" else ("Update reply …" if row else "Reply …")
+            _entry(user, kind, "Send" if kind == "ops" else "Save", ph, f"{kind}_{day}_{k}", title,
+                   lambda v: (avo.save_response(day, city, fac, chamber, v, user.email, dept) if kind == "ops"
+                              else avo.save_input(day, city, fac, chamber, v, user.email, kind)), chamber)
+        if kind == "ops" and row:
+            act = str(row.get("Action", "") or "")
+            meta2 = avo.nice_stamp(row.get("Action At", "")) if act else "after the reply"
+            common.html(f"<div class='av-bh av-bh2'><b>Action output</b><span>{meta2}</span></div>"
+                        + (f"<div class='av-bt'>{common.esc(act)}</div>" if act else ""))
+            _entry(user, "act", "Save", "Change …" if act else "What was done …", f"act_{day}_{k}", "Action output",
+                   lambda v: avo.save_action(day, city, fac, chamber, v, user.email), chamber)
+
+
+def _entry(user: User, kind: str, label: str, placeholder: str, key: str, title: str, save, chamber: str) -> None:
+    """One line to type + a small button."""
+    n = st.session_state.get(f"avnb_n_{key}", 0)      # a new box after each save (it opens empty)
+    with st.container(key=f"avtwo_nb_{key}"):
+        p, q = st.columns([3.4, 1], vertical_alignment="center")
+        with p:
+            new = st.text_input(title, key=f"avnb_{key}_{n}", label_visibility="collapsed", placeholder=placeholder)
+        with q:
+            go = st.button(label, key=f"avnbs_{key}", width="stretch")
+    if go:
+        try:
+            save(new)
+        except avo.AvoError as e:
+            _err(e)
+        else:
+            st.session_state[f"avnb_n_{key}"] = n + 1
+            common.flash("success", f"{title} saved · {chamber}")
+            st.rerun()
 
 
 # ------------------------------------------------------------------ Consolidated summary (manager)
 
 def _summary(user: User) -> None:
+    """11 Dec (user-approved preview): no tiles; narrow Facility / Chamber (full name pops up on hover / tap);
+    each input cell = date · time stamp above the text (only the ops reply names who); text wraps."""
     ch = avo.chambers()
     day, city, facs = _filters(user, ch, "avm", facility=False)
     if not city:
         return
     sm = avo.summary(day, city, ch)
     sm = sm[sm["Facility"].isin(facs)]
-    given = sm[(sm["Xavier's input"] != "") | (sm["Dhanush's input"] != "")]
-    common.html("<div class='av-tiles' style='grid-template-columns:repeat(4,minmax(0,1fr))'>"
-                + _tile("Inputs", str(len(given))) + _tile("Followed", str(int((sm["Followed"] == "Yes").sum())))
-                + _tile("Not followed", str(int((sm["Followed"] == "No").sum())))
-                + _tile("No reply", str(int((sm["Followed"] == "No reply").sum()))) + "</div>")
-    colour = {"Yes": "background-color:#E7F3E9;color:#1F4A27", "No": "background-color:#FDECEC;color:#A32D2D",
-              "No reply": "background-color:#FFF4E5;color:#7A4A00"}
-    st.dataframe(sm.style.map(lambda v: colour.get(v, ""), subset=["Followed"]), hide_index=True,
-                 width="stretch")
+    e = common.esc
+    head = "".join(f"<th>{e(c)}</th>" for c in avo.SUMMARY_COLS)
+    body = ""
+    for _, r in sm.iterrows():
+        body += "<tr>" + "".join(f"<td class='nm' tabindex='0' title='{e(r[c])}'><span class='t'>{e(r[c])}</span>"
+                                 f"<span class='tip'>{e(r[c])}</span></td>" for c in ("Facility", "Chamber"))
+        for c, sc in avo.STAMP_COLS.items():
+            body += "<td>" + (f"<span class='ts'>{e(r[sc])}</span>" if r[sc] else "") + f"{e(r[c])}</td>"
+        body += "</tr>"
+    common.html("<div class='av-scroll'><table class='av-sum'><colgroup><col style='width:12%'>"
+                "<col style='width:10%'>" + "<col style='width:19.5%'>" * 4 + f"</colgroup><tr>{head}</tr>{body}"
+                "</table></div>")
     st.caption("Decisions and follow-through only: no temperatures or photos here.")
 
 
 # ------------------------------------------------------------------ Sunday
 
-def _sunday(user: User, dept: str) -> None:
+def _sunday(user: User, dept: str, city: str, fac: str, day: date) -> None:
     ch = avo.chambers()
-    city, fac = _place(user, ch, "avs")
-    if not fac:
-        return
-    sun = avo.last_sunday()
-    day = st.selectbox("Sunday", [sun, sun - timedelta(days=7)], format_func=lambda d: d.strftime("%a %d %b"),
-                       key="avs_day")
     st.caption("Take the 4 old fruits out, put 4 new in the same corner, photograph each new fruit. "
                "The 4 photos are joined into one picture when you save.")
     status = avo.sunday_status(day, city, fac)
@@ -556,7 +555,7 @@ def _setup_box(problem: str) -> None:
             st.rerun()
 
 
-def _top(user: User, title: str, admin_only: bool = False):
+def _top(user: User, title: str, admin_only: bool = False, picker: bool = True):
     """Page top: title, who, the sheet box, 'Working for' for PTP + PHD people. None = no access."""
     common.show_flash()
     if not avo.can_open(user) or (admin_only and not avo.is_admin(user)):
@@ -571,31 +570,67 @@ def _top(user: User, title: str, admin_only: bool = False):
     if problem:
         _setup_box(problem)
     dept = depts[0]
-    if len(depts) > 1 and not admin_only:   # PTP + PHD: the department this entry is for
+    if len(depts) > 1 and not admin_only and picker:   # PTP + PHD: the department this entry is for
         dept = st.segmented_control("Working for", depts, default=depts[0], key="av_dept") or depts[0]
     return role, dept
 
 
 def render_log(user: User) -> None:
-    """Log inputs: Date on top, then Readings or Sunday change."""
-    top = _top(user, "Log inputs")
+    """Log inputs (11 Dec, user-approved preview): row 1 Working for + Readings / Sunday change; row 2 Date + City;
+    row 3 Facility + Chamber + Time slot (Sunday change: Facility + Sunday)."""
+    top = _top(user, "Log inputs", picker=False)
     if not top:
         return
-    _, dept = top
+    depts = avo.departments_of(user)
+    dept = depts[0]
+    with st.container(key="avtwo_avl_r1"):
+        cols = st.columns([1, 1.6] if len(depts) > 1 else [1])
+        if len(depts) > 1:
+            with cols[0]:
+                dept = st.segmented_control("Working for", depts, default=depts[0], key="av_dept") or depts[0]
+        with cols[-1]:
+            part = st.segmented_control("Log", ["Readings", "Sunday change"], default="Readings", key="avl_part",
+                                        label_visibility="hidden" if len(depts) > 1 else "collapsed") or "Readings"
+    ch = avo.chambers()
+    places = _places(user, ch)
+    if not places:
+        st.info("No warehouse is set up for you yet. Ask a Creator (Chambers / Avo Access).")
+        return
     md = avo.monitoring_day()
-    c = st.columns([1, 1.4])
-    with c[0]:
-        day = st.date_input("Date", md, min_value=md - timedelta(days=1), max_value=md, key="avl_day",
-                            format="DD/MM/YYYY")
-    with c[1]:
-        part = st.segmented_control("Log", ["Readings", "Sunday change"], default="Readings", key="avl_part",
-                                    label_visibility="hidden") or "Readings"
+    with st.container(key="avtwo_avl_r2"):
+        a, b = st.columns(2)
+        with a:
+            day = st.date_input("Date", md, min_value=md - timedelta(days=1), max_value=md, key="avl_day",
+                                format="DD/MM/YYYY")
+        with b:
+            city = _pick("City", list(dict.fromkeys(c for c, _ in places)), "avl_city")
+    facs = [f for c, f in places if c == city]
+    with st.container(key="avtwo_avl_r3"):
+        cols = st.columns(3 if part == "Readings" else 2)
+        with cols[0]:
+            fac = _pick("Facility", facs, f"avl_fac_{city}")
+        if part == "Readings":
+            with cols[1]:
+                chamber = _pick("Chamber", avo.chamber_names(city, fac, ch) if fac else [], f"avl_ch_{city}_{fac}")
+            with cols[2]:
+                slot = st.selectbox("Time slot", avo.SLOTS, index=avo.SLOTS.index(avo.nearest_slot()),
+                                    key="avl_slot")
+        else:
+            sun = avo.last_sunday()
+            with cols[1]:
+                sday = st.selectbox("Sunday", [sun, sun - timedelta(days=7)],
+                                    format_func=lambda d: d.strftime("%a %d %b"), key="avs_day")
+    if not fac:
+        return
     with st.container(key="avpage"):
         try:
             if part == "Readings":
-                _log(user, dept, day)
+                if not chamber:
+                    st.info("No chamber in this facility yet (Chambers).")
+                else:
+                    _log(user, dept, day, city, fac, chamber, slot)
             else:
-                _sunday(user, dept)
+                _sunday(user, dept, city, fac, sday)
         except avo.AvoError as e:
             _err(e)
 

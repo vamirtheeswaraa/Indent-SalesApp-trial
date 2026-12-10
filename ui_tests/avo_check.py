@@ -134,6 +134,11 @@ def main() -> None:
         check("Log inputs" in nav and "Quality view" in nav and "Summary" not in nav and "Access" not in nav
               and "Create indent" not in nav, f"Operations side menu: {' / '.join(nav.split())}")
         check(page.get_by_label("Date").count() > 0, "Date is at the top of Log inputs")
+        y = {n: page.get_by_label(n, exact=True).first.bounding_box()["y"] for n in ("Date", "City", "Facility",
+                                                                                     "Chamber", "Time slot")}
+        check(abs(y["Date"] - y["City"]) < 5 and abs(y["Facility"] - y["Chamber"]) < 5
+              and abs(y["Chamber"] - y["Time slot"]) < 5 and y["Facility"] > y["Date"] + 20,
+              "Log inputs: Date + City in one row, Facility + Chamber + Time slot in the next")
         boxes = page.locator('[class*="st-key-avrow"] input')
         check(boxes.count() == nf, f"{nf} readings incl. Pulp 4")
         for i in range(boxes.count()):
@@ -213,6 +218,11 @@ def main() -> None:
         page.locator('[class*="st-key-avnbs_ops"] button').first.click()
         settle(page, 2)
         check(any("set to 15C" in r["Note"] for r in rows("Avo_Responses")), "ops reply (plain text) saved with its time")
+        page.get_by_label("Action output").first.fill("DUMMY TEST: ethylene dosed 2 h")
+        page.locator('[class*="st-key-avnbs_act"] button').first.click()
+        settle(page, 2)
+        check(any("dosed 2 h" in r.get("Action", "") and "set to 15C" in r["Note"] for r in rows("Avo_Responses")),
+              "action output saved after the reply (reply kept)")
         shot(page, "5_ops")
 
         page.goto(BASE + "/avo-monitoring")
@@ -230,11 +240,16 @@ def main() -> None:
         sign_in(page, EMAIL, PIN)
         page.goto(BASE + "/avo-summary")
         settle(page, 2)
-        txt = page.locator('[data-testid="stDataFrame"]').first.inner_text() if \
-            page.locator('[data-testid="stDataFrame"]').count() else ""
-        check(errors(page) == 0 and page.locator(".av-tile").count() >= 4, "Summary opens with its tiles")
+        txt = page.locator("table.av-sum").first.inner_text() if page.locator("table.av-sum").count() else ""
+        check(errors(page) == 0 and page.locator(".av-tile").count() == 0, "Summary opens, no tiles")
+        check("Followed" not in txt and "set to 15C" in txt and "dosed 2 h" in txt and "pulp rising" in txt,
+              "Summary: inputs, ops reply and action output; no Followed column")
+        check(page.locator("table.av-sum .ts").filter(has_text="avo-dummy").count() == 1,
+              "only the ops reply stamp names who")
+        page.locator("table.av-sum td.nm").first.hover()
+        page.wait_for_timeout(300)
+        check(page.locator("table.av-sum td.nm .tip").first.is_visible(), "hover on a facility shows its full name")
         shot(page, "6_summary")
-        _ = txt
 
         print("6 · Phone size")
         pp = b.new_page(viewport={"width": 390, "height": 844})
