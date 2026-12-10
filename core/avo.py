@@ -10,8 +10,8 @@ account needs Editor on it. Tabs are created on first use:
 - Avo_Access     Email, Name, Avo Role, Department, Cities, Status, Updated At, Updated By
 - Avo_Readings   one row per chamber reading (the team's sheet layout first, then who / when)
 - Avo_Photos     Photo ID, Reading ID, Field, Taken At, Uploaded At, Size KB, Data (base64 JPEG)
-- Avo_Inputs     Xavier's one input a day per city (last row per Date + City wins)
-- Avo_Responses  ops reply to that input (last row per Date + City wins)
+- Avo_Inputs     Javier's input per chamber (last row per Date + City + Facility + Chamber wins)
+- Avo_Responses  ops reply to that input, per chamber (last row wins)
 - Avo_Sunday     Sunday fruit change per chamber (last row per Date + Chamber wins)
 
 Local mode (no Google client, tests): CSV files in data/avo/.
@@ -44,6 +44,7 @@ FIELDS = [
     ("p1", "Pulp temp 1 · top tray", "Pulp Temp 1 (Top Tray)", "Outside Photo 1"),
     ("p2", "Pulp temp 2 · middle tray", "Pulp Temp 2 (Middle Tray)", "Outside Photo 2"),
     ("p3", "Pulp temp 3", "Pulp Temp 3", "Outside Photo 3"),
+    ("p4", "Pulp temp 4", "Pulp Temp 4", "Outside Photo 4"),     # 10 Dec night (Javier's call)
 ]
 HINTS = {
     "set": "Photo of the machine panel showing the set temperature",
@@ -51,6 +52,7 @@ HINTS = {
     "p1": "Probe into the fruit, do not cut · photo of the outside",
     "p2": "Probe into the fruit, do not cut · photo of the outside",
     "p3": "Probe into the fruit, do not cut · photo of the outside",
+    "p4": "Probe into the fruit, do not cut · photo of the outside",
 }
 
 HEADERS = {
@@ -58,11 +60,13 @@ HEADERS = {
     "Avo_Access": ["Email", "Name", "Avo Role", "Department", "Cities", "Status", "PIN_Hash", "Updated At",
                    "Updated By", "Facilities"],
     "Avo_Readings": (["Date", "Time", "Chamber"]
-                     + [c for _, _, v, p in FIELDS for c in (v, p)]
-                     + ["City", "Facility", "Logged At", "Logged By", "Department", "Reading ID"]),
+                     + [c for _, _, v, p in FIELDS[:5] for c in (v, p)]
+                     + ["City", "Facility", "Logged At", "Logged By", "Department", "Reading ID"]
+                     + [c for _, _, v, p in FIELDS[5:] for c in (v, p)]),
     "Avo_Photos": ["Photo ID", "Reading ID", "Field", "Taken At", "Uploaded At", "Size KB", "Data"],
-    "Avo_Inputs": ["Date", "City", "Input", "Given At", "Given By"],
-    "Avo_Responses": ["Date", "City", "Response", "Note", "Responded At", "Responded By", "Department"],
+    "Avo_Inputs": ["Date", "City", "Input", "Given At", "Given By", "Facility", "Chamber", "Option", "Note"],
+    "Avo_Responses": ["Date", "City", "Response", "Note", "Responded At", "Responded By", "Department",
+                      "Facility", "Chamber"],
     "Avo_Sunday": ["Date", "City", "Facility", "Chamber", "Done", "Photo", "Done At", "Done By", "Department"],
 }
 
@@ -79,7 +83,8 @@ ROLES = ["Owner", "Operations"]   # 10 Dec night: Owner = everything (both depar
 #                                   Operations = log, Sunday change, ops reply; never Javier's input
 DEPARTMENTS = ["PTP", "PHD"]   # 10 Dec (user): PTP / PHD
 AVO_ROLE = "avo"             # a person who signs in to Avo Monitoring only
-RESPONSES = ["Followed", "Not followed"]
+RESPONSES = ["Implemented", "Not implemented"]   # 10 Dec night: ops reply per chamber
+INPUT_OPTIONS = ["Lower set temp by 1°C", "Raise set temp by 1°C", "Keep as is", "Move to ripening", "Other"]
 MAX_B64 = 45_000            # one Google Sheets cell holds 50,000 characters
 OLD_PHOTO_MIN = 30          # a photo taken this long before upload is marked "old"
 
@@ -647,13 +652,15 @@ def shrink(data: bytes, limit: int = MAX_B64) -> tuple[str, float, datetime | No
             side = int(side * 0.8)
 
 
-def photo_rows(reading_id: str, files: dict[str, bytes], at: datetime | None = None
-               ) -> tuple[list[dict], dict[str, str]]:
-    """files: field key → photo bytes. Returns the Avo_Photos rows and field key → Photo ID."""
+def photo_rows(reading_id: str, files: dict[str, bytes], at: datetime | None = None,
+               taken_at: dict[str, datetime] | None = None) -> tuple[list[dict], dict[str, str]]:
+    """files: field key → photo bytes. Returns the Avo_Photos rows and field key → Photo ID.
+    Taken At = the camera's own time in the photo, else the time it was added in the app (taken_at)."""
     at = at or now()
     rows, ids = [], {}
     for key, data in files.items():
         b64, kb, taken = shrink(data)
+        taken = taken or (taken_at or {}).get(key)
         pid = f"P-{at:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:6]}"
         ids[key] = pid
         rows.append({"Photo ID": pid, "Reading ID": reading_id, "Field": key,
@@ -733,13 +740,14 @@ def check_reading(values: dict, files: dict) -> list[str]:
 
 
 def save_reading(*, day: date, slot: str, city: str, facility: str, chamber: str, values: dict,
-                 files: dict[str, bytes], by: str, department: str) -> str:
+                 files: dict[str, bytes], by: str, department: str,
+                 taken_at: dict[str, datetime] | None = None) -> str:
     errs = check_reading(values, files)
     if errs:
         raise AvoError("; ".join(errs))
     at = now()
     rid = f"R-{at:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:4]}"
-    prow, pids = photo_rows(rid, files, at)
+    prow, pids = photo_rows(rid, files, at, taken_at)
     append("Avo_Photos", prow)                  # photos first: a reading never points at a missing photo
     row = {"Date": day.isoformat(), "Time": slot, "Chamber": chamber, "City": city, "Facility": facility,
            "Logged At": stamp(at), "Logged By": by, "Department": department, "Reading ID": rid}
@@ -788,38 +796,100 @@ def filled(df: pd.DataFrame, city: str, ch: pd.DataFrame | None = None) -> tuple
     return done, total
 
 
-# ------------------------------------------------------------------ Xavier's input + ops reply
+# ------------------------------------------------------------------ Javier's input + ops reply (per chamber)
 
-def _last(tab: str, day: date, city: str) -> dict | None:
+def photo_time(data: bytes) -> datetime | None:
+    """The camera's own time inside the photo (EXIF), if any."""
+    from PIL import Image
+    try:
+        return _exif_time(Image.open(io.BytesIO(data)))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+_CH_KEYS = ["Date", "City", "Facility", "Chamber"]
+
+
+def _latest(tab: str, day: date, city: str) -> pd.DataFrame:
+    """Last row per chamber of the day (old city-level rows with no chamber are left out)."""
     df = read(tab)
-    m = (df["Date"] == day.isoformat()) & (df["City"].map(_k) == _k(city))
-    return df[m].iloc[-1].to_dict() if m.any() else None
+    m = (df["Date"] == day.isoformat()) & (df["City"].map(_k) == _k(city)) & (df["Chamber"].astype(str).str.strip() != "")
+    df = df[m].copy()
+    if df.empty:
+        return df
+    df["_k"] = df["Facility"].map(_k) + "|" + df["Chamber"].map(_k)
+    return df.drop_duplicates("_k", keep="last").set_index("_k")
 
 
-def day_input(day: date, city: str) -> dict | None:
-    return _last("Avo_Inputs", day, city)
+def _key(facility: str, chamber: str) -> str:
+    return _k(facility) + "|" + _k(chamber)
 
 
-def day_response(day: date, city: str) -> dict | None:
-    return _last("Avo_Responses", day, city)
+def inputs_for(day: date, city: str) -> dict[str, dict]:
+    df = _latest("Avo_Inputs", day, city)
+    return {k: r.to_dict() for k, r in df.iterrows()}
 
 
-def save_input(day: date, city: str, text: str, by: str) -> None:
-    text = " ".join(str(text or "").split())
-    if not text:
-        raise AvoError("Type the input first.")
-    append("Avo_Inputs", [{"Date": day.isoformat(), "City": city, "Input": text, "Given At": stamp(),
-                           "Given By": by}])
+def responses_for(day: date, city: str) -> dict[str, dict]:
+    df = _latest("Avo_Responses", day, city)
+    return {k: r.to_dict() for k, r in df.iterrows()}
 
 
-def save_response(day: date, city: str, response: str, note: str, by: str, department: str) -> None:
+def chamber_input(day: date, city: str, facility: str, chamber: str) -> dict | None:
+    return inputs_for(day, city).get(_key(facility, chamber))
+
+
+def chamber_response(day: date, city: str, facility: str, chamber: str) -> dict | None:
+    return responses_for(day, city).get(_key(facility, chamber))
+
+
+def save_input(day: date, city: str, facility: str, chamber: str, option: str, note: str, by: str) -> None:
+    note = " ".join(str(note or "").split())
+    if option not in INPUT_OPTIONS:
+        raise AvoError("Choose an input first.")
+    if option == "Other" and not note:
+        raise AvoError("Write the input in the note.")
+    text = option if option != "Other" else note
+    if option != "Other" and note:
+        text = f"{option} · {note}"
+    append("Avo_Inputs", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
+                           "Option": option, "Note": note, "Input": text, "Given At": stamp(), "Given By": by}])
+
+
+def save_response(day: date, city: str, facility: str, chamber: str, response: str, note: str, by: str,
+                  department: str) -> None:
     if response not in RESPONSES:
-        raise AvoError("Choose Followed or Not followed.")
-    if response == "Not followed" and not str(note or "").strip():
-        raise AvoError("Say why it was not followed.")
-    append("Avo_Responses", [{"Date": day.isoformat(), "City": city, "Response": response,
-                              "Note": " ".join(str(note or "").split()), "Responded At": stamp(),
+        raise AvoError("Choose Implemented or Not implemented.")
+    note = " ".join(str(note or "").split())
+    if response == "Not implemented" and not note:
+        raise AvoError("Write why it was not implemented.")
+    if not chamber_input(day, city, facility, chamber):
+        raise AvoError("There is no input from Javier for this chamber yet.")
+    append("Avo_Responses", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
+                              "Response": response, "Note": note, "Responded At": stamp(),
                               "Responded By": by, "Department": department}])
+
+
+def summary(day: date, city: str, ch: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Manager view: per facility + chamber the input, the reply, followed Yes / No and the reason."""
+    ch = chambers() if ch is None else ch
+    ins, res = inputs_for(day, city), responses_for(day, city)
+    rows = []
+    for f in facilities(city, ch):
+        for c in chamber_names(city, f, ch):
+            i, r = ins.get(_key(f, c)), res.get(_key(f, c))
+            if r:
+                followed = "Yes" if r["Response"] == "Implemented" else "No"
+            else:
+                followed = "No reply" if i else ""
+            rows.append({"Facility": f, "Chamber": c,
+                         "Javier's input": i["Input"] if i else "",
+                         "Input at": nice_time(i["Given At"]) if i else "",
+                         "Ops reply": f"{r['Response']} · {nice_time(r['Responded At'])}" if r else "",
+                         "Followed": followed,
+                         "Reason / comment": r["Note"] if r else ""})
+    return pd.DataFrame(rows, columns=["Facility", "Chamber", "Javier's input", "Input at", "Ops reply",
+                                       "Followed", "Reason / comment"])
 
 
 # ------------------------------------------------------------------ Sunday fruit change

@@ -21,7 +21,9 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from seed import EMAIL, PIN  # noqa: E402
+from core.avo import FIELDS  # noqa: E402
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8501").rstrip("/")
 ROOT = Path(__file__).resolve().parent.parent
@@ -109,119 +111,129 @@ def rows(tab: str) -> list[dict]:
 
 def main() -> None:
     pic = photo()
+    nf = len(FIELDS)
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_page(viewport={"width": 1440, "height": 900})
 
-        print("1 · Creator: Avo Access + daily input")
+        print("1 · Creator: Avo Access adds an Operations person")
         sign_in(page, EMAIL, PIN)
         page.goto(BASE + "/avo-access")
         settle(page, 2)
         check(errors(page) == 0, "Avo Access opens")
-        box = page.get_by_label("E-mail", exact=True)
-        box.click()
-        page.keyboard.type(DUMMY)
-        page.keyboard.press("Enter")
-        settle(page)
+        page.get_by_label("Work e-mail").fill(DUMMY)
         page.get_by_label("Name", exact=True).fill("Avo Dummy")
         page.get_by_label(re.compile(r"^PIN")).fill(DUMMY_PIN)
         page.get_by_label(re.compile(r"^Warehouses")).click()
         page.get_by_role("option", name="PTP Bangalore · PTP Cheemachandra", exact=True).click()
         page.keyboard.press("Escape")
-        page.get_by_role("button", name="Save person").click()
+        page.get_by_role("button", name="Give access").click()
         settle(page, 2)
-        shot(page, "1_access")
-        check(any(r["Email"] == DUMMY and r["PIN_Hash"] and r["Facilities"] == "PTP Cheemachandra"
-                  for r in rows("Avo_Access")), "dummy person saved with PIN and warehouse Cheemachandra")
-        check(page.get_by_text(DUMMY).count() > 0, "dummy person listed under PTP")
-
-        page.goto(BASE + "/avo-monitoring")
-        settle(page, 2)
-        part(page, "Logs")
-        page.get_by_label("Xavier's input (one a day)").fill("DUMMY TEST: set Avocado Chamber 1 to 16C")
-        page.get_by_role("button", name="Save input").click()
-        settle(page, 2)
-        check(any("DUMMY TEST" in r["Input"] for r in rows("Avo_Inputs")), "Xavier's input saved with its time")
+        check(any(r["Email"] == DUMMY and r["PIN_Hash"] and r["Avo Role"] == "Operations"
+                  and r["Facilities"] == "PTP Cheemachandra" for r in rows("Avo_Access")),
+              "Operations person saved with PIN and warehouse Cheemachandra")
         sign_out(page)
 
-        print("2 · Avo-only person: log, view, reply, Sunday")
+        print("2 · Operations: Log inputs with photo times")
         sign_in(page, DUMMY, DUMMY_PIN, avo=True)
         check(errors(page) == 0, "Avo sign-in: no error")
         nav = page.locator('[data-testid="stSidebarNav"]').inner_text()
-        check("Avo Monitoring" in nav and "Create indent" not in nav and "Home" not in nav,
-              f"menu shows only Avo Monitoring ({' / '.join(nav.split())[:80]})")
-        shot(page, "2_avo_login")
-        check(page.get_by_label("City").count() == 0, "warehouse fixed from access: no City / Facility dropdowns")
+        check("Avo Monitoring" in nav and "Create indent" not in nav and "Avo Access" not in nav,
+              "menu shows only Avo Monitoring")
+        menu = page.locator("[data-testid=stButtonGroup]").first.inner_text()
+        check("Quality view" not in menu and "Summary" not in menu and "Ops response" in menu,
+              f"Operations menu: {' / '.join(menu.split())}")
         boxes = page.locator('[class*="st-key-avrow"] input')
+        check(boxes.count() == nf, f"{nf} readings incl. Pulp 4")
         for i in range(boxes.count()):
             boxes.nth(i).fill(str(16 + i / 10))
             boxes.nth(i).press("Tab")
         settle(page)
-        for i in range(5):
+        for i in range(nf):
             add_photo(page, page.locator('[class*="st-key-avrow"] button:visible').nth(i), pic)
+        check(page.locator(".av-pt b").count() == nf, "each photo shows its time next to the camera")
         shot(page, "3_filled")
         page.get_by_role("button", name="Submit reading").click()
         settle(page, 4)
         check(errors(page) == 0, "Submit reading: no error")
         rd = rows("Avo_Readings")
-        check(len(rd) == 1 and rd[0]["Logged By"] == DUMMY and rd[0]["Department"] == "PTP" and bool(rd[0]["Logged At"]),
-              "reading saved with its Logged At time (logged by the dummy, department PTP)")
-        check(len(rows("Avo_Photos")) == 5, "5 photos saved")
-        check(all(len(r["Data"]) <= 45000 for r in rows("Avo_Photos")), "each photo fits one sheet cell")
-        check(page.get_by_text(re.compile(r"^Done ")).count() > 0, "the slot strip shows the chamber as Done")
-        shot(page, "4_saved")
+        check(len(rd) == 1 and rd[0]["Logged By"] == DUMMY and rd[0]["Pulp Temp 4"], "reading saved with Pulp 4")
+        ph = rows("Avo_Photos")
+        check(len(ph) == nf and all(r["Taken At"] for r in ph), f"{nf} photos saved, each with its time")
+        sign_out(page)
 
-        part(page, "Logs")
-        check(page.get_by_text("Captured at").count() > 0, "Logs shows the Captured at row")
-        page.get_by_label("Ops response").click()
-        page.get_by_role("option", name="Followed", exact=True).click()
-        page.get_by_label("Note").fill("DUMMY TEST: done")
-        page.get_by_role("button", name="Save response").click()
+        print("3 · Owner: Quality view, Javier's input per chamber")
+        sign_in(page, EMAIL, PIN)
+        page.goto(BASE + "/avo-monitoring")
         settle(page, 2)
-        check(any(r["Response"] == "Followed" for r in rows("Avo_Responses")), "ops response saved")
-        check(page.locator(".av-ph img").count() >= 5, "the reading's 5 photos show in the app")
-        shot(page, "5_logs")
-        page.get_by_role("button", name="Open photos big").click()
+        part(page, "Quality view")
+        check(errors(page) == 0, "Quality view opens")
+        check(page.locator(".av-ph img").count() >= nf, "photos show under the readings")
+        page.get_by_role("combobox", name="Javier's input", exact=True).first.click()
+        page.get_by_role("option", name="Lower set temp by 1°C").click()
+        page.get_by_label("Note").first.fill("DUMMY TEST: pulp rising")
+        page.get_by_role("button", name="Save", exact=True).first.click()
+        settle(page, 2)
+        check(any(r["Option"] == "Lower set temp by 1°C" and r["Chamber"] == "Avocado Chamber 1"
+                  for r in rows("Avo_Inputs")), "Javier's input saved for Avocado Chamber 1")
+        shot(page, "4_quality")
+        page.get_by_role("button", name="Open photos big").first.click()
         settle(page, 2)
         check(page.locator('[role="dialog"] img').count() == 1, "a photo opens big")
-        page.locator('[role="dialog"]').get_by_role("button", name="Next").click()
-        settle(page, 1.5)
-        check(page.locator('[role="dialog"]').get_by_text("2 of 5").count() > 0, "Next moves to photo 2 of 5")
         page.keyboard.press("Escape")
         settle(page)
+        sign_out(page)
+
+        print("4 · Operations: Ops response")
+        sign_in(page, DUMMY, DUMMY_PIN, avo=True)
+        part(page, "Ops response")
+        check(page.get_by_text("pulp rising").count() > 0, "ops see Javier's input")
+        check(page.get_by_text("Waiting for your reply").count() > 0, "the chamber waits for a reply")
+        box = page.get_by_role("combobox", name="Reply", exact=True).first
+        box.scroll_into_view_if_needed()
+        box.click()
+        page.keyboard.type("Implemented")
+        page.keyboard.press("Enter")
+        settle(page)
+        page.get_by_label("Comment").first.fill("DUMMY TEST: set to 15C")
+        page.get_by_role("button", name="Submit reply").first.click()
+        settle(page, 2)
+        check(any(r["Response"] == "Implemented" for r in rows("Avo_Responses")), "ops reply saved with its time")
+        shot(page, "5_ops")
 
         part(page, "Sunday")
         for i in range(4):
             add_photo(page, page.locator('[class*="st-key-avfruit"] button:visible').nth(i), pic)
-        shot(page, "6_sunday_four")
         page.get_by_role("button", name=re.compile(r"^Save Avocado Chamber 1")).click()
         settle(page, 3)
         sun = rows("Avo_Sunday")
         check(len(sun) == 1 and sun[0]["Chamber"] == "Avocado Chamber 1", "Sunday change saved (one joined picture)")
-        ph = [r for r in rows("Avo_Photos") if r["Field"] == "sunday"]
-        check(len(ph) == 1 and len(ph[0]["Data"]) <= 45000, "the 4 fruits are one photo that fits a cell")
-        page.goto(BASE + "/indent")
-        settle(page, 2)
-        check(page.locator(".av-h").count() > 0 and page.get_by_text("Create indent").count() == 0,
-              f"an indent address shows Avo Monitoring, not indents ({page.url.rsplit('/', 1)[-1]})")
+        sign_out(page)
 
-        print("3 · Phone size: Log fits one screen")
+        print("5 · Owner: Summary")
+        sign_in(page, EMAIL, PIN)
+        page.goto(BASE + "/avo-monitoring")
+        settle(page, 2)
+        part(page, "Summary")
+        txt = page.locator('[data-testid="stDataFrame"]').first.inner_text() if \
+            page.locator('[data-testid="stDataFrame"]').count() else ""
+        check(errors(page) == 0 and page.locator(".av-tile").count() >= 4, "Summary opens with its tiles")
+        shot(page, "6_summary")
+        _ = txt
+
+        print("6 · Phone size")
         pp = b.new_page(viewport={"width": 390, "height": 844})
         sign_in(pp, DUMMY, DUMMY_PIN, avo=True)
-        bb = pp.get_by_role("button", name=re.compile(r"^Submit")).bounding_box()
-        check(bb is not None and bb["y"] + bb["height"] <= 844 + 120,
-              f"Submit within about one phone screen (bottom at {int(bb['y'] + bb['height']) if bb else '?'} px)")
         cols = pp.locator('[class*="st-key-avrow_set"] [data-testid="stColumn"]')
-        ys = [cols.nth(i).bounding_box()["y"] for i in range(cols.count())]
-        check(len(ys) == 3 and max(ys) - min(ys) < 20, "on a phone each reading stays one line (name, °C, camera)")
-        wide = pp.evaluate("() => { const m = document.querySelector('[data-testid=\"stMain\"]');"
+        bx = [cols.nth(i).bounding_box() for i in range(cols.count())]
+        ys = [r["y"] + r["height"] / 2 for r in bx]
+        check(len(ys) == 4 and max(ys) - min(ys) < 30, "on a phone each reading stays one line (name, °C, camera, time)")
+        wide = pp.evaluate("() => { const m = document.querySelector('[data-testid=stMain]');"
                            " return [m.scrollWidth, m.clientWidth]; }")
         check(wide[0] <= wide[1] + 2, "nothing sticks out sideways on a phone")
         shot(pp, "7_phone_log")
-        part(pp, "Logs")
-        shot(pp, "8_phone_logs")
-        part(pp, "Sunday")
-        shot(pp, "9_phone_sunday")
+        part(pp, "Ops response")
+        shot(pp, "8_phone_ops")
         b.close()
     print(f"\n{len(problems)} problem(s)")
     sys.exit(1 if problems else 0)

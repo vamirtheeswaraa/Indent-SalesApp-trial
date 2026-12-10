@@ -1176,3 +1176,24 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Department PTP / PHD / **Both** (`avo.dept_choice`, `departments_of`); a Both person picks "Working for" on the page.
 - Avo Access page: typed **Work e-mail** (no list), one row per person with **Edit** (form filled, e-mail locked,
   empty PIN = keep, Status active / revoked). The test people (Xavier, Sharath) were removed 10 Dec 22:04 (user will add).
+
+### 10 Dec night (TRIAL; Javier's review call, user: "build on the latest agreed")
+
+- Avo menu: Owners **Log inputs · Quality view · Ops response · Summary · Sunday · Chambers**; Operations **Log
+  inputs · Ops response · Sunday**.
+- **Log inputs**: 6 readings (Set, Air, **Pulp 1–4**; Avo_Readings columns Pulp Temp 4 / Outside Photo 4 at the end),
+  photo time right next to each camera (camera's own time, else when added; green, amber when older than 30 min or a
+  gallery photo without its time; saved as Taken At). No "last updated" strip, no Javier card; no tooltip on the
+  camera button (one tap on phones).
+- **Quality view** (Javier): Date · City · Facility (All); tiles Total inputs / Chambers / Replies; inputs vs replies
+  per chamber; per facility one card per chamber: readings table + photos (open big) left, **Javier's input** right
+  (`avo.INPUT_OPTIONS` Lower set temp by 1°C / Raise set temp by 1°C / Keep as is / Move to ripening / Other + note;
+  Other needs the note) + Save. Avo_Inputs got Facility, Chamber, Option, Note (one per chamber; last row wins).
+- **Ops response**: same filters; tiles Readings / Javier's inputs / Replied / Waiting; per chamber with an input
+  (waiting first): Javier's input, readings + photos, Reply **Implemented / Not implemented** (comment needed for Not
+  implemented) + time. Avo_Responses got Facility, Chamber.
+- **Summary** (manager): City + Date; per facility + chamber Javier's input, input time, Ops reply, **Followed** Yes /
+  No / No reply, reason; no temperatures or photos (`avo.summary`).
+- Old city-level inputs / replies (no chamber) are not shown any more.
+- `python ui_tests/avo_check.py` = the whole flow (Operations log → Owner input → Operations reply → Summary, phone):
+  23 checks ok on 10 Dec 22:25.

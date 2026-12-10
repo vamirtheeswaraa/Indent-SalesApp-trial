@@ -62,19 +62,20 @@ def test_reading_needs_every_photo(local):
 
 def test_save_reading_and_grid(local):
     pic = _jpg((800, 600))
-    vals = {"set": "4", "air": "4.3", "p1": "5.1", "p2": "5.0", "p3": "4.9"}
+    vals = {"set": "4", "air": "4.3", "p1": "5.1", "p2": "5.0", "p3": "4.9", "p4": "5.2"}
     files = {k: pic for k, *_ in avo.FIELDS}
     rid = avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Bangalore",
                            facility="PTP Cheemachandra", chamber="Avocado Chamber 1", values=vals, files=files,
-                           by="a@x.com", department="PTP")
+                           by="a@x.com", department="PTP",
+                           taken_at={k: datetime(2026, 12, 10, 8, 31) for k, *_ in avo.FIELDS})
     df = avo.readings(date(2026, 12, 10), "PTP Bangalore")
     assert len(df) == 1 and df.iloc[0]["Reading ID"] == rid
     g = avo.grid(df, "PTP Cheemachandra", "Avocado Chamber 1")
-    assert g["8:30 AM"].tolist() == ["4.0", "4.3", "5.1", "5.0", "4.9"]
-    assert g["12:30 PM"].tolist() == ["—"] * 5
+    assert g["8:30 AM"].tolist() == ["4.0", "4.3", "5.1", "5.0", "4.9", "5.2"]
+    assert g["12:30 PM"].tolist() == ["—"] * 6
     ids = [df.iloc[0][p] for *_, p in avo.FIELDS]
     got = avo.photos(ids)
-    assert len(got) == 5 and all(v["Data"] for v in got.values())
+    assert len(got) == 6 and all(v["Data"] and v["Taken At"] for v in got.values())
     assert avo.filled(df, "PTP Bangalore") == (1, 4 * len(avo.SLOTS))
     # a re-log of the same slot replaces it
     avo.save_reading(day=date(2026, 12, 10), slot="8:30 AM", city="PTP Bangalore",
@@ -85,14 +86,24 @@ def test_save_reading_and_grid(local):
 
 
 def test_input_and_response(local):
-    d = date(2026, 12, 10)
-    avo.save_input(d, "PTP Bangalore", "Set RC1 to 16C", "x@x.com")
-    avo.save_input(d, "PTP Bangalore", "Set RC1 to 15C", "x@x.com")
-    assert avo.day_input(d, "PTP Bangalore")["Input"] == "Set RC1 to 15C"
+    d, c, f = date(2026, 12, 10), "PTP Bangalore", "PTP Cheemachandra"
+    with pytest.raises(avo.AvoError, match="no input"):
+        avo.save_response(d, c, f, "Avocado Chamber 1", "Implemented", "", "o@x.com", "PTP")
     with pytest.raises(avo.AvoError):
-        avo.save_response(d, "PTP Bangalore", "Not followed", "", "o@x.com", "PTP")
-    avo.save_response(d, "PTP Bangalore", "Followed", "done 11:30", "o@x.com", "PTP")
-    assert avo.day_response(d, "PTP Bangalore")["Response"] == "Followed"
+        avo.save_input(d, c, f, "Avocado Chamber 1", "Other", "", "x@x.com")
+    avo.save_input(d, c, f, "Avocado Chamber 1", "Keep as is", "", "x@x.com")
+    avo.save_input(d, c, f, "Avocado Chamber 1", "Lower set temp by 1°C", "pulp rising", "x@x.com")
+    assert avo.chamber_input(d, c, f, "Avocado Chamber 1")["Input"] == "Lower set temp by 1°C · pulp rising"
+    assert avo.chamber_input(d, c, f, "Avocado Chamber 2") is None
+    with pytest.raises(avo.AvoError):
+        avo.save_response(d, c, f, "Avocado Chamber 1", "Not implemented", "", "o@x.com", "PTP")
+    avo.save_response(d, c, f, "Avocado Chamber 1", "Implemented", "set to 15C", "o@x.com", "PTP")
+    assert avo.chamber_response(d, c, f, "Avocado Chamber 1")["Response"] == "Implemented"
+    avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "", "x@x.com")
+    sm = avo.summary(d, c).set_index(["Facility", "Chamber"])
+    assert sm.loc[(f, "Avocado Chamber 1"), "Followed"] == "Yes"
+    assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Followed"] == "No reply"
+    assert sm.loc[(f, "Avocado Chamber 2"), "Followed"] == ""
 
 
 def test_access_and_roles(local, monkeypatch):
@@ -156,7 +167,7 @@ def test_preview_when_sheet_not_shared(monkeypatch):
     assert avo.cities() == ["PTP Bangalore", "PTP Mumbai"]                 # pages still show the placeholders
     assert avo.readings(date(2026, 12, 10), "PTP Bangalore").empty
     with pytest.raises(avo.AvoError, match="not shared"):
-        avo.save_input(date(2026, 12, 10), "PTP Bangalore", "x", "c@x.com")
+        avo.save_input(date(2026, 12, 10), "PTP Bangalore", "PTP Spar", "Avocado Chamber 1", "Keep as is", "", "c@x.com")
     avo._CHECK.clear()
 
 
