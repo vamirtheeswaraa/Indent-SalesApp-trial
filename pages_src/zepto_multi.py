@@ -47,8 +47,17 @@ def read(data: bytes) -> StoreFile | None:
     """None when the file is not a store-wise Zepto file (no 'MH-n' columns)."""
     try:
         sheets = pd.read_excel(io.BytesIO(data), sheet_name=None, header=None, dtype=object)
-    except Exception:  # noqa: BLE001 - not an Excel file we can read
-        return None
+    except Exception:  # noqa: BLE001 - not Excel: try CSV (Zepto's newer download)
+        sheets = None
+        for enc in ("utf-8-sig", "latin-1"):
+            try:
+                sheets = {"csv": pd.read_csv(io.BytesIO(data), header=None, dtype=object,
+                                             sep=None, engine="python", encoding=enc)}
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if sheets is None:
+            return None
     for raw in sheets.values():
         values = raw.values.tolist()
         for h in range(min(10, len(values))):
@@ -126,7 +135,7 @@ def render(m: Masters, user) -> None:
         return
     with st.container(border=True, key="zm_box"):
         st.markdown("**Zepto file with several stores (MH-1, MH-2 …)** · one indent per store in one go")
-        up = st.file_uploader("Zepto indent file (Excel)", type=["xlsx", "xls"],
+        up = st.file_uploader("Zepto indent file (Excel or CSV)", type=["xlsx", "xls", "csv"],
                               key=f"zm_up_{st.session_state.get('zm_rev', 0)}", label_visibility="collapsed")
         if up is None:
             st.session_state.pop(KEY, None)

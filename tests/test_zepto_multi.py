@@ -29,3 +29,13 @@ def test_lines_match_our_names():
 
 def test_a_plain_file_is_not_taken():
     assert z.read(b"not an excel file") is None
+
+
+def test_reads_zepto_csv_download():
+    data = (b"PV ID,Article Name,UOM,MH-1,MH-2,Total Indent,EAN\n"
+            b"x,Apple Granny Smith,2 PIECE,35,0,35,40022287\n"
+            b"y,Kiwi Green,3 PIECE,10,5,15,40022003\n")
+    f = z.read(data)
+    assert f.names == ["Apple Granny Smith - 2 PIECE", "Kiwi Green - 3 PIECE"]
+    assert f.codes == ["40022287", "40022003"]
+    assert f.qty == {"MH-1": [35, 10], "MH-2": [0, 5]}
