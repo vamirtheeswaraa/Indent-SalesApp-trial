@@ -1313,3 +1313,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Prod-Exec name, Table #, B1 boxes; **Cux Lot = number + unit** ("2PC" -> 2 / Pcs, "250gm" -> 0.25 / KG,
   **"1Box" -> the box weight / KG**, user); variety blank -> "-"; dates as real dates (d-m-yy); H..Sum check are
   the Mumbai formulas (K sums an item's customer-lot rows when it has several). Tests `tests/test_auto_new.py`.
+- **Look and dropdowns as "Manual" (11 Dec 5 PM, user)**: both tabs carry Manual's header colours, the Category
+  Efficiency % colour rule, centred cells, number / date formats, column widths and the **dropdowns** (Production
+  Facility, Parent SKU, Origin, Variety, Brand, Classification, Cux Lot Unit). Mumbai "Auto" = Manual's own lists;
+  Bangalore "Auto New" = Manual's lists + Bangalore's own values (facilities PTP_Cheemchandra / PTP_Spar /
+  PTP_Fusion_Huskur), not strict, so a new name shows a small warning mark instead of being refused. These were
+  applied once on the sheets (not by the code): a tab the app has to recreate comes back without them.
+  Fruit names follow Manual's dropdown (`auto_sheet.sheet_name`, secret `auto_names`: Avocado -> "Avocados").
+- **Only the app writes these two tabs** (user): each is a protected sheet; editors = the app's service account
+  and vamirtheeswaraa@ninjacart.com (Google does not let the person who sets the lock leave himself out).

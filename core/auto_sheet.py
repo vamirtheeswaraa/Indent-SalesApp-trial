@@ -231,6 +231,19 @@ def facility_name(name) -> str:
     return names.get(s.casefold(), s)
 
 
+NEW_NAMES = {"avocado": "Avocados"}       # fruit names as the Mumbai sheet's dropdown has them
+
+
+def sheet_name(name) -> str:
+    """A fruit name the Mumbai sheet's way (secret `auto_names` {ours: theirs}); unchanged when not listed."""
+    s = " ".join(str(name or "").split())
+    v = config.get("auto_names", NEW_NAMES)
+    try:
+        return {str(k).casefold(): str(x) for k, x in dict(v).items()}.get(s.casefold(), s)
+    except (TypeError, ValueError):
+        return s
+
+
 def cux_lot(pack, box_kg: float):
     """Mumbai's way: a number + its unit. '2PC' -> (2, 'Pcs'); '250gm' -> (0.25, 'KG'); '1Kg' -> (1, 'KG');
     '1Box' -> (the box weight, 'KG') (user 11 Dec: a box lot is entered as its weight in kg)."""
@@ -278,7 +291,7 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
     out: list[list] = []
     for day, city, key, it in items:
         a, pcs, b = pr._f(it.get("box_kg")), pr._f(it.get("pcs_per_box")), pr._f(it.get("boxes_moved"))
-        lot = [_date(day), facility_name(it.get("taken_from")), _date(day), it.get("parent_sku", ""),
+        lot = [_date(day), facility_name(it.get("taken_from")), _date(day), sheet_name(it.get("parent_sku", "")),
                it.get("origin", ""), p2._s(it.get("variety")) or "-", it.get("brand", ""), it.get("size", ""),
                _blank_or(a), _blank_or(pcs), it.get("executive", ""), _blank_or(it.get("table_no")),
                it.get("stock_type", ""), _blank_or(b), ""]

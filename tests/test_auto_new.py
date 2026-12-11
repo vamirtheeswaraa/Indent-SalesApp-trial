@@ -24,6 +24,7 @@ def _saved(key, lines, tbl, city="PTP Bangalore", day="2026-12-11", comment=""):
 def test_cux_lot_the_mumbai_way():
     assert a.cux_lot("2PC", 10) == (2, "Pcs") and a.cux_lot("250gm", 6.5) == (0.25, "KG")
     assert a.cux_lot("1Kg", 9) == (1, "KG") and a.cux_lot("1Box", 10) == (10, "KG")
+    assert a.sheet_name("Avocado") == "Avocados" and a.sheet_name("Kiwi") == "Kiwi"
     assert a.facility_name("R Cold") == "R Cold NG PH" and a.facility_name("PTP_Cheemchandra") == "PTP_Cheemchandra"
 
 
