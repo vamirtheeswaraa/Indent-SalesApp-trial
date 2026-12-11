@@ -377,121 +377,11 @@ def render(m: Masters) -> bool:
                 + "</div>", unsafe_allow_html=True)
             st.caption("🔒 Delivery day, city, customer and store of a saved indent cannot be changed.")
         else:
-            # 1. Delivery day
-            days = _date_options()
-            if hdr.delivery_date and hdr.delivery_date not in days:
-                state.set_header_field("delivery_date", "")
-                hdr = state.header()
-            if not hdr.delivery_date and days and ind["mode"] != "edit":
-                state.set_header_field("delivery_date", next((x for x in days if x >= config.now_ist().date().isoformat()), days[0]))   # first open day, ready to use
-                hdr = state.header()
-            k = _k("day")
-            st.segmented_control("Delivery date", days, default=hdr.delivery_date or None, key=k,
-                                 format_func=_fmt_day, on_change=_on_pick, args=(k, "delivery_date"))
-            today = config.now_ist().date()
-            if today.isoformat() not in days:
-                st.caption(f"Orders for today closed at {indents.deadline_text(today.isoformat())[-8:]}. "
-                           "Next delivery day is shown.")
-
-            # 2. City (only asked when the user has more than one)
-            cities = _my_cities(m)
-            if hdr.city and hdr.city not in cities and ind["mode"] == "edit":
-                cities = cities + [hdr.city]
-            if not cities:
-                st.warning("No city is available to you yet. Ask the indent owner to check your access.")
-                return False
-            if len(cities) == 1 and hdr.city != cities[0]:
-                _on_pick_value("city", cities[0])
-                hdr = state.header()
-            if len(cities) > 1:
-                k = _k("city")
-                st.pills("Dispatch City", cities, default=hdr.city or None, key=k, on_change=_on_pick,
-                         args=(k, "city"))
-            else:
-                st.markdown(f"<span class='mt-muted'>City</span>&nbsp; <b>{cities[0]}</b>",
-                            unsafe_allow_html=True)
-
-            # 2b. Facility (27 Nov; only cities that have facilities)
-            facs = config.facilities(hdr.city)
-            if facs:
-                if hdr.facility not in facs:
-                    state.set_header_field("facility", facs[0])
-                    hdr = state.header()
-                k = _k("facility")
-                st.pills("Dispatch Facility", facs, default=hdr.facility, key=k, on_change=_on_pick,
-                         args=(k, "facility"))
-            elif hdr.facility:
-                state.set_header_field("facility", "")
-                hdr = state.header()
-            direct = config.is_direct_facility(hdr.facility)
-
-            # 3. Customer city (6 Dec order: city -> facility -> customer city -> customer -> delivery point)
-            _customer_city_box(state.header())
+            _dropdown_header(m, ind)
             hdr = state.header()
 
-            # 4. Customer
-            customers = _my_customers(m, hdr.city)
-            if hdr.customer and hdr.customer not in customers and ind["mode"] == "edit":
-                customers = customers + [hdr.customer]
-            k = _k("customer")
-            st.pills("Customer", customers, default=hdr.customer or None, key=k, on_change=_on_pick,
-                     args=(k, "customer"), disabled=not hdr.city)
-
-            # 4. Delivery point (shows which ones already have an indent that day)
-            # 8 Dec (user): a store name can be picked / added in every city and facility. At Spar / Fusion
-            # Huskur the facility is still the delivery point until another one is picked.
-            if direct and not typed_store(hdr.city) and ind["mode"] != "edit" and hdr.store != "" and not hdr.customer:
-                state.set_header_field("store", "")
-                hdr = state.header()
-            if direct and not typed_store(hdr.city) and ind["mode"] != "edit" and hdr.customer and not hdr.store:
-                state.set_header_field("store", hdr.facility)
-                hdr = state.header()
-            if hdr.customer:
-                stores = _my_stores(m, hdr.city, hdr.customer)
-                if hdr.store and hdr.store not in stores:
-                    if ind["mode"] == "edit":
-                        stores = stores + [hdr.store]
-                    else:           # e.g. a facility name kept by an older draft: never a delivery point
-                        state.set_header_field("store", "")
-                        hdr = state.header()
-                placed = _placed_map(hdr.delivery_date, hdr.city, hdr.customer)
-                mine = ind["indent_id"] if ind["mode"] == "edit" else ""
-
-                def store_label(x: str) -> str:
-                    info = placed.get(" ".join(x.split()).casefold())
-                    if not info or info[0] == mine:
-                        return x
-                    return f"{x}  ✓ {'PO done' if info[1] == 'Frozen' else 'placed'}"
-
-                if stores:
-                    k = _k("store")
-                    st.pills("Cux Delivery Point", stores, default=hdr.store or None, key=k, format_func=store_label,
-                             on_change=_on_pick, args=(k, "store"))
-                else:
-                    st.info(f"No delivery point for {hdr.customer} in {hdr.city} yet: use ＋ Add store location.")
-            if hdr.city and ind["mode"] != "edit":
-                _new_party_box(hdr)
-
-        # 5. Expected delivery time: the store's usual time (Delivery times page) when none is set yet
-        if hdr.store and not hdr.expected_time and ind["mode"] != "edit":
-            from core import store_settings
-            usual = store_settings.time_for(None, hdr.city, hdr.customer, hdr.store)
-            if usual:
-                state.set_header_field("expected_time", usual)
-                hdr = state.header()
-        c5, c6 = st.columns([1, 2])
-        k = _k("time")
-        slots = TIME_SLOTS if hdr.expected_time in TIME_SLOTS or not hdr.expected_time \
-            else TIME_SLOTS + [hdr.expected_time]
-        c5.selectbox("Expected delivery time", slots, index=_index(slots, hdr.expected_time), key=k,
-                     format_func=fmt_slot, placeholder="Pick a slot or type e.g. 6:45 PM",
-                     accept_new_options=True, on_change=_on_time, args=(k,),
-                     help="Between 10:00 AM and 8:00 PM. Pick a 30-minute slot, or type a time "
-                          "(6:45 PM, 18:45) and press Enter")
-        if ind["mode"] == "edit" and ind.get("po_fix"):
-            c6.caption("Correcting this indent to match the customer's PO (allowed after the cutoff).")
-        elif hdr.delivery_date:
-            c6.caption(f"Edits allowed until **{indents.deadline_text(hdr.delivery_date, hdr.customer)}**.")
+        if ind["mode"] == "edit":
+            _time_box(st.container(), st.container(), ind)
 
     hdr = state.header()
     if not (hdr.delivery_date and hdr.city and hdr.customer and hdr.store):
@@ -530,3 +420,185 @@ def _on_pick_value(field: str, value: str) -> None:
     if getattr(state.header(), field) != value:
         state.set_header_field(field, value)
         _bump()
+
+
+ADD_STORE = "＋ Add store location"
+ADD_OPEN = "mt_add_store_open"
+DD_CSS = """<style>
+.st-key-mt_dd_row1 label p,.st-key-mt_dd_row2 label p{font-size:13px}
+/* 11 Dec (trial): a long name in an open list shows whole while the pointer is on it */
+ul[role='listbox'] li[role='option']:hover{z-index:20;overflow:visible!important}
+ul[role='listbox'] li[role='option']:hover *{overflow:visible!important;text-overflow:clip!important}
+ul[role='listbox'] li[role='option']:hover>div{white-space:nowrap!important;width:max-content!important;
+  max-width:none!important;background:#1f1f1f;color:#fff;border-radius:6px;padding:4px 10px;
+  position:relative;z-index:21;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+@media (max-width:640px){ul[role='listbox'] li[role='option']>div{white-space:normal!important}
+  ul[role='listbox'] li[role='option']:hover>div{background:none;color:inherit;box-shadow:none;width:auto!important}}
+</style>"""
+
+
+def _sel(col, label: str, options: list, value, key: str, field: str, fmt=None, disabled=False,
+         placeholder: str = "Choose…"):
+    """One dropdown of the header (11 Dec trial: pills -> dropdowns in two rows)."""
+    idx = options.index(value) if value in options else None
+    kw = {"format_func": fmt} if fmt else {}
+    col.selectbox(label, options, index=idx, key=key, placeholder=placeholder, disabled=disabled,
+                  on_change=_on_pick, args=(key, field), **kw)
+
+
+def _on_store(key: str) -> None:
+    val = st.session_state.get(key) or ""
+    if val == ADD_STORE:
+        st.session_state[ADD_OPEN] = True
+        return
+    st.session_state.pop(ADD_OPEN, None)
+    _on_pick(key, "store")
+
+
+def _add_store_box(hdr) -> None:
+    """＋ Add store location, picked from the Delivery Point list: type the store (and its usual time)."""
+    with st.container(border=True, key="mt_add_store"):
+        st.caption(f"New store for {hdr.customer} · {hdr.city} (saved to the Customer List on Submit)")
+        c = st.columns([2, 1, 1], vertical_alignment="bottom")
+        store = c[0].text_input("Store / delivery point name", key=_k("new_store"), placeholder="e.g. Trent Thane")
+        use = c[1].button("Use this store", type="primary", key=_k("new_use"), disabled=not store.strip(),
+                          width="stretch")
+        if c[2].button("Cancel", key=_k("new_cancel"), width="stretch"):
+            st.session_state.pop(ADD_OPEN, None)
+            _bump()
+            st.rerun()
+        if use:
+            name = " ".join(store.split())
+            st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": name}
+            st.session_state.pop(ADD_OPEN, None)
+            state.set_header_field("store", name)
+            _bump()
+            st.rerun()
+
+
+def _dropdown_header(m: Masters, ind) -> None:
+    """11 Dec (trial, user-approved preview): every header choice is a dropdown, in two rows.
+    Row 1: Delivery date, Dispatch City, Dispatch Facility, Cux City (only those that apply).
+    Row 2: Customer, Cux Delivery Point (＋ Add store location is its last choice), Expected delivery time."""
+    st.markdown(DD_CSS, unsafe_allow_html=True)
+    hdr = state.header()
+    days = _date_options()
+    if hdr.delivery_date and hdr.delivery_date not in days:
+        state.set_header_field("delivery_date", "")
+        hdr = state.header()
+    if not hdr.delivery_date and days:
+        state.set_header_field("delivery_date", next((x for x in days if x >= config.now_ist().date().isoformat()),
+                                                     days[0]))
+        hdr = state.header()
+    cities = _my_cities(m)
+    if not cities:
+        st.warning("No city is available to you yet. Ask the indent owner to check your access.")
+        return
+    if len(cities) == 1 and hdr.city != cities[0]:
+        _on_pick_value("city", cities[0])
+        hdr = state.header()
+    facs = config.facilities(hdr.city)
+    if facs and hdr.facility not in facs:
+        state.set_header_field("facility", facs[0])
+        hdr = state.header()
+    elif not facs and hdr.facility:
+        state.set_header_field("facility", "")
+        hdr = state.header()
+    ccs = config.customer_cities(hdr.city)
+    if ccs:
+        cur = hdr.customer_city if hdr.customer_city in ccs else ccs[0]
+        if hdr.customer_city != cur:
+            state.set_header_field("customer_city", cur)
+            hdr = state.header()
+    elif hdr.customer_city:
+        state.set_header_field("customer_city", "")
+        hdr = state.header()
+
+    row1 = 2 + bool(facs) + bool(ccs)
+    with st.container(key="mt_dd_row1"):
+        c = st.columns(row1)
+        _sel(c[0], "Delivery date", days, hdr.delivery_date, _k("day"), "delivery_date", fmt=_fmt_day)
+        _sel(c[1], "Dispatch City", cities, hdr.city, _k("city"), "city", disabled=len(cities) == 1)
+        i = 2
+        if facs:
+            _sel(c[i], "Dispatch Facility", facs, hdr.facility, _k("facility"), "facility")
+            i += 1
+        if ccs:
+            _sel(c[i], "Cux City", ccs, hdr.customer_city, _k("customer_city"), "customer_city")
+    today = config.now_ist().date()
+    if today.isoformat() not in days:
+        st.caption(f"Orders for today closed at {indents.deadline_text(today.isoformat())[-8:]}. "
+                   "Next delivery day is shown.")
+    hdr = state.header()
+    if ccs and _ckey(hdr.customer_city) != _ckey(hdr.city):
+        st.markdown(f"<div class='mt-strip'><span><b>Inter-city</b>{escape(hdr.city)} → {escape(hdr.customer_city)}</span>"
+                    "<span><b>Stock</b>the warehouse picks where each item is taken from</span>"
+                    f"<span><b>Transfer</b>{escape(hdr.city)} sends it on the Inter-city transfer page</span></div>",
+                    unsafe_allow_html=True)
+
+    direct = config.is_direct_facility(hdr.facility)
+    if direct and not typed_store(hdr.city) and hdr.store != "" and not hdr.customer:
+        state.set_header_field("store", "")
+        hdr = state.header()
+    if direct and not typed_store(hdr.city) and hdr.customer and not hdr.store:
+        state.set_header_field("store", hdr.facility)
+        hdr = state.header()
+    customers = _my_customers(m, hdr.city)
+    stores, placed = [], {}
+    if hdr.customer:
+        stores = _my_stores(m, hdr.city, hdr.customer)
+        if hdr.store and hdr.store not in stores:
+            state.set_header_field("store", "")
+            hdr = state.header()
+        placed = _placed_map(hdr.delivery_date, hdr.city, hdr.customer)
+
+    def store_label(x: str) -> str:
+        if x == ADD_STORE:
+            return x
+        info = placed.get(" ".join(x.split()).casefold())
+        return f"{x}  ✓ {'PO done' if info[1] == 'Frozen' else 'placed'}" if info else x
+
+    with st.container(key="mt_dd_row2"):
+        c = st.columns(3)
+        _sel(c[0], "Customer", customers, hdr.customer, _k("customer"), "customer", disabled=not hdr.city)
+        k = _k("store")
+        opts = stores + [ADD_STORE] if hdr.customer else []
+        val = ADD_STORE if st.session_state.get(ADD_OPEN) else hdr.store
+        c[1].selectbox("Cux Delivery Point", opts, index=opts.index(val) if val in opts else None, key=k,
+                       format_func=store_label, disabled=not hdr.customer,
+                       placeholder="Choose…" if hdr.customer else "Choose customer first",
+                       on_change=_on_store, args=(k,))
+        _time_box(c[2], None, ind)
+    if hdr.customer and st.session_state.get(ADD_OPEN):
+        _add_store_box(hdr)
+    elif hdr.customer and not stores:
+        st.info(f"No delivery point for {hdr.customer} in {hdr.city} yet: pick ＋ Add store location.")
+    hdr = state.header()
+    if hdr.delivery_date:
+        st.caption(f"Edits allowed until **{indents.deadline_text(hdr.delivery_date, hdr.customer)}**.")
+
+
+def _time_box(col, note_col, ind) -> None:
+    """Expected delivery time: the store's usual time (Delivery times page) when none is set yet."""
+    hdr = state.header()
+    if hdr.store and not hdr.expected_time and ind["mode"] != "edit":
+        from core import store_settings
+        usual = store_settings.time_for(None, hdr.city, hdr.customer, hdr.store)
+        if usual:
+            state.set_header_field("expected_time", usual)
+            hdr = state.header()
+    if note_col is not None:
+        col, note_col = st.columns([1, 2])
+    k = _k("time")
+    slots = TIME_SLOTS if hdr.expected_time in TIME_SLOTS or not hdr.expected_time \
+        else TIME_SLOTS + [hdr.expected_time]
+    col.selectbox("Expected delivery time", slots, index=_index(slots, hdr.expected_time), key=k,
+                  format_func=fmt_slot, placeholder="Pick a slot or type e.g. 6:45 PM",
+                  accept_new_options=True, on_change=_on_time, args=(k,),
+                  help="Between 10:00 AM and 8:00 PM. Pick a 30-minute slot, or type a time "
+                       "(6:45 PM, 18:45) and press Enter")
+    if note_col is not None:
+        if ind.get("po_fix"):
+            note_col.caption("Correcting this indent to match the customer's PO (allowed after the cutoff).")
+        elif hdr.delivery_date:
+            note_col.caption(f"Edits allowed until **{indents.deadline_text(hdr.delivery_date, hdr.customer)}**.")

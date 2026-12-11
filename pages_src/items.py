@@ -136,7 +136,8 @@ def _add_form(m: Masters) -> None:
         c[5].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
                           placeholder="0", help="Whole numbers only")
         c[6].number_input("Price", min_value=0.0, value=1.0, step=1.0, key=_ak("price"))
-        c[7].text_input(REMARK_LABEL + (" *" if remark_required() else ""), key=_ak("remarks"), max_chars=200,
+        rem_box = c[7].container(key="it_remark")      # 11 Dec (trial): small label, box in line with the others
+        rem_box.text_input(REMARK_LABEL + (" *" if remark_required() else ""), key=_ak("remarks"), max_chars=200,
                         placeholder="Required" if remark_required() else "Optional",
                         help="What is required for this item")     # 30 Nov: right after Price
 
@@ -153,7 +154,9 @@ def _add_form(m: Masters) -> None:
         st.markdown("<style>.st-key-it_add_btn button{background:#FFF3C4!important;border-color:#E8C95A!important;"
                     "color:#5B4500!important}"
                     "div[data-baseweb='popover']:has(ul[role='listbox'])>div,"
-                    "div[data-baseweb='popover'] ul[role='listbox']{min-width:min(600px,92vw)}</style>",
+                    "div[data-baseweb='popover'] ul[role='listbox']{min-width:min(600px,92vw)}"
+                    ".st-key-it_remark label p{font-size:10.5px!important;white-space:nowrap;overflow:hidden;"
+                    "text-overflow:ellipsis}.st-key-it_remark label{min-height:0}</style>",
                     unsafe_allow_html=True)     # 6 Dec: the open list is wide enough for the full SKU name
         with b1.container(key="it_add_btn"):
             st.button("＋ Add to list", on_click=_add_line, args=(m,), type="secondary",
