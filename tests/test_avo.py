@@ -211,3 +211,12 @@ def test_avo_owner_has_everything(local, monkeypatch):
 
 def test_old_role_values_still_read():
     assert avo.dept_choice("PTP, PHD") == "Both" and avo.dept_choice("pht") == "PHD" and avo.dept_choice("") == "PTP"
+
+
+def test_owners_have_avo_without_a_row():
+    from types import SimpleNamespace
+    owner = SimpleNamespace(role="owner", email="boss@x.com", cities=[])
+    sales = SimpleNamespace(role="sales", email="s@x.com", cities=[])
+    assert avo.can_open(owner) and avo.is_admin(owner) and avo.role_of(owner) == "Owner"
+    assert avo.departments_of(owner) == list(avo.DEPARTMENTS)
+    assert not avo.can_open(sales)

@@ -21,18 +21,12 @@ def render() -> None:
                       unsafe_allow_html=True)
         with right:
             common.show_flash()
-            # 10 Dec (user): people with Avo Monitoring access only sign in apart from the indent app
-            where = st.segmented_control("Sign in to", ["MT Indent", "Avo Monitoring"], default="MT Indent",
-                                         key="login_where") or "MT Indent"
             with st.form("login", border=False):
                 email = st.text_input("Work e-mail", placeholder="name@ninjacart.com")
                 pin = st.text_input("PIN (4–6 digits)", type="password", max_chars=6, placeholder="4–6 digits")
                 submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
-            if submitted:
-                if where == "Avo Monitoring":
-                    _do_avo_login(email, pin)
-                else:
-                    _do_login(email, pin)
+            if submitted:   # 11 Dec (user): one sign-in; the app opens what this e-mail has access to
+                _do_login(email, pin)
             st.caption("Forgot your PIN? Ask your owner to reset it. You stay signed in for 24 hours on this device.")
     with mid, st.expander("Admin: how to give someone access"):
         st.markdown(
@@ -54,7 +48,16 @@ def _do_login(email: str, pin: str) -> None:
         return
     res = auth.authenticate(m.access, email, pin)
     if res.user is None:
-        st.error(res.message)
+        # not an MT Indent PIN: maybe an Avo Monitoring PIN (its own list on Avo Access)
+        from core import avo
+        try:
+            avo_ok = avo.access_row(email) is not None
+        except Exception:  # noqa: BLE001  (Avo sheet not reachable)
+            avo_ok = False
+        if avo_ok:
+            _do_avo_login(email, pin, m, res.message)
+        else:
+            st.error(res.message)
         return
     user = res.user
     if res.used_initial_pin:
@@ -72,21 +75,18 @@ def _do_login(email: str, pin: str) -> None:
     st.rerun()
 
 
-def _do_avo_login(email: str, pin: str) -> None:
-    """Avo Monitoring sign-in: the person's own row on Avo_Access (own PIN). A Creator of the main app may
-    sign in here too with the main PIN."""
+def _do_avo_login(email: str, pin: str, m, mt_message: str) -> None:
+    """The Avo Monitoring PIN (Avo_Access). Someone who also has MT Indent access signs in as that user, so the menu
+    shows both; someone only on Avo Access sees only Avo Monitoring."""
     from core import avo
     user, why = avo.authenticate(email, pin)
     if user is None:
-        try:
-            res = auth.authenticate(masters.load_masters().access, email, pin)
-        except SheetError:
-            res = None
-        if res is not None and res.user is not None and avo.is_creator(res.user):
-            user, why = res.user, ""
-    if user is None:
-        st.error(why)
+        in_mt = auth.resolve_user(m.access, email) is not None
+        st.error(mt_message if in_mt else why)
         return
+    mt_user = auth.resolve_user(m.access, email)
+    if mt_user is not None:
+        user = mt_user
     common.sign_in(user)
     common.remember_login(user)
     st.session_state["_go_avo"] = True

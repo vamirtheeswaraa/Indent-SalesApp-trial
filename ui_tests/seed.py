@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EMAIL, PIN = "ci-tester@example.com", "2468"   # only for this throw-away copy (CSV data, no real users)
 CITY = "PTP Bangalore"
+SALES, WAREHOUSE, OTHER_PIN = "ci-sales@example.com", "ci-wh@example.com", "1357"   # 11 Dec: menus by role
 
 SECRETS = f'''owner_email = "{EMAIL}"
 owner_initial_pin = "{PIN}"
@@ -61,8 +62,17 @@ def main() -> None:
                         "store": "Zepto - Yalachanayakanapura", "expected_time": "10:30", "parent_sku": parent,
                         "customer_sku_name": name, "variety": "", "lot": lot, "qty": qty, "price": 1,
                         "amount": qty})
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from core.auth import hash_pin
+    with open(data / "Access.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Email", "Name", "Role", "Status", "PIN_Hash", "Updated_At", "Updated_By", "City"])
+        for who, role in ((SALES, "sales"), (WAREHOUSE, "warehouse")):
+            w.writerow([who, role.title() + " Tester", role, "active", hash_pin(OTHER_PIN, "ci-only-pepper"), at,
+                        EMAIL, CITY])
     import shutil
-    for name in ("Indent_Lines.csv", "PO_Freeze.csv"):      # output tabs are kept between starts: reset them
+    for name in ("Indent_Lines.csv", "PO_Freeze.csv", "Access.csv"):      # output tabs are kept between starts: reset them
         shutil.copy(data / name, ROOT / "data" / name)
     print(f"Seeded {len(lots)} lots and 1 indent for {day} in {CITY}.")
 

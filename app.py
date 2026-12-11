@@ -67,7 +67,6 @@ from pages_src import processed2  # noqa: E402   (26 Nov: option 2, accounted ta
 from pages_src import delivery_times  # noqa: E402   (Bulk indents page removed 21 Nov)
 from pages_src import indent_actions  # noqa: E402   (10 Dec: PO window cancel on leaving the page)
 from pages_src import push_ui  # noqa: E402   (26 Nov: browser push alerts)
-from pages_src import transfers  # noqa: E402   (5 Dec: Inter-city transfer + Receive transfer)
 from pages_src import avo as avo_page  # noqa: E402   (10 Dec: Avo Monitoring, own sheet, Creators only)
 from core import avo as _avo  # noqa: E402
 
@@ -174,17 +173,12 @@ if user.opens_access:
 if user.is_owner:
     pages["times"] = st.Page(lambda: delivery_times.render(user), title="Delivery times", icon="🕒",
                              url_path="delivery-times")
-if sees_production:
-    # 5 Dec (user): inter-city indents (Zepto Ahmedabad supplied from Mumbai)
-    pages["transfer"] = st.Page(lambda: transfers.render_send(user), title="Inter-city transfer", icon="🚚",
-                                url_path="transfer")
-    pages["receive"] = st.Page(lambda: transfers.render_receive(user), title="Receive transfer", icon="📬",
-                               url_path="receive-transfer")
+# 11 Dec (user): Inter-city transfer / Receive transfer are out of the menu for now (code and tabs kept)
 # 10 Dec (user): Avo Monitoring is its own segment with its own access list; Creators only for now
 try:
     _sees_avo = _avo.can_open(user)
 except Exception:  # noqa: BLE001  (Avo sheet not reachable: the rest of the app is untouched)
-    _sees_avo = _avo.is_creator(user)
+    _sees_avo = _avo.is_owner_level(user)
 if _sees_avo:
     _ap = avo_page.avo_pages(user)
     pages["avo"] = _ap[0]
@@ -216,13 +210,17 @@ in_menu = [pg for group in sections.values() for pg in group]
 shown = {URLS.get(k) or pg.url_path for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
 last = list(sections)[-1]
+# 11 Dec (user): Avo Monitoring is in the menu only with Avo access; its addresses say "no access" to others
+_no_avo = [x for x in avo_page.AVO_PATHS if x in _away and not _sees_avo]
+_away = [x for x in _away if x not in _no_avo]
+sections[last] = sections[last] + [st.Page(avo_page.render_no_access, title=f"no {x}", url_path=x) for x in _no_avo]
 sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), title=f"go {x}", url_path=x)
                                    for x in _away]
 # 1 Dec (user: "Page not found" on /home): Streamlit's default page answers only "/", never its own address.
 # So the default is a hidden start page that goes to the landing page; Home keeps /home, Production /production.
 sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), title="Start", url_path="start",
                                            default=True)]
-common.hide_nav_links(_away + [""])       # "" = the start page's link (its address is the bare "/")
+common.hide_nav_links(_away + _no_avo + [""])       # "" = the start page's link (its address is the bare "/")
 nav = st.navigation(sections, expanded=True)
 if st.session_state.pop("_go_avo", False) and "avo" in pages:   # signed in to Avo Monitoring
     st.switch_page(pages["avo"])

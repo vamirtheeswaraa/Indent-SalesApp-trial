@@ -70,9 +70,7 @@ def add_photo(page: Page, where: str, n: int, pic: str) -> None:
 def sign_in(page: Page, email: str, pin: str, avo: bool = False) -> None:
     page.goto(BASE + "/")
     settle(page, 1.5)
-    if avo:
-        page.locator("[data-testid=stButtonGroup] button", has_text="Avo Monitoring").first.click()
-        settle(page)
+    check(page.get_by_text("Sign in to", exact=True).count() == 0, "one sign-in, no MT Indent / Avo choice")
     page.get_by_label(re.compile(r"Work e-?mail")).fill(email)
     page.get_by_label(re.compile(r"^PIN")).fill(pin)
     page.get_by_role("button", name="Sign in").click()
@@ -131,7 +129,7 @@ def main() -> None:
         sign_in(page, DUMMY, DUMMY_PIN, avo=True)
         check(errors(page) == 0, "Avo sign-in: no error")
         nav = page.locator('[data-testid="stSidebarNav"]').inner_text()
-        check("Log inputs" in nav and "Quality view" in nav and "Summary" not in nav and "Access" not in nav
+        check("Log inputs" in nav and "Quality view" in nav and "Summary" in nav and "Access" not in nav
               and "Create indent" not in nav, f"Operations side menu: {' / '.join(nav.split())}")
         check(page.get_by_label("Date").count() > 0, "Date is at the top of Log inputs")
         y = {n: page.get_by_label(n, exact=True).first.bounding_box()["y"] for n in ("Date", "City", "Facility",
@@ -268,6 +266,24 @@ def main() -> None:
                            " return [m.scrollWidth, m.clientWidth]; }")
         check(wide[0] <= wide[1] + 2, "Quality view on a phone: the table scrolls inside its card only")
         shot(pp, "8_phone_quality")
+
+        print("7 · Menus by role (11 Dec): Sales and Warehouse without Avo access")
+        from seed import SALES, WAREHOUSE, OTHER_PIN
+        ps = b.new_page(viewport={"width": 1440, "height": 900})
+        sign_in(ps, SALES, OTHER_PIN)
+        nav = ps.locator('[data-testid="stSidebarNav"]').inner_text()
+        check("Create indent" in nav and "Upload PO" in nav and "Production sheet" not in nav
+              and "Log inputs" not in nav and "transfer" not in nav.lower(), f"Sales menu: {' / '.join(nav.split())}")
+        ps.goto(BASE + "/avo-quality")
+        settle(ps, 2)
+        check(ps.get_by_text("You don't have access to Avo Monitoring").count() > 0,
+              "Sales opening an Avo address: no-access page")
+        shot(ps, "9_sales_no_access")
+        pw = b.new_page(viewport={"width": 1440, "height": 900})
+        sign_in(pw, WAREHOUSE, OTHER_PIN)
+        nav = pw.locator('[data-testid="stSidebarNav"]').inner_text()
+        check("Production sheet" in nav and "Production Summary" in nav and "Create indent" not in nav
+              and "Log inputs" not in nav and "transfer" not in nav.lower(), f"Warehouse menu: {' / '.join(nav.split())}")
         b.close()
     print(f"\n{len(problems)} problem(s)")
     sys.exit(1 if problems else 0)

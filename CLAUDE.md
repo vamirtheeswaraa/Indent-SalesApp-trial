@@ -1328,3 +1328,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (not written any more; can be deleted). The dropdown lists are Manual's: a Bangalore value that is not in a list
   (PTP_Cheemchandra, Hass, Polka ...) is still written but shows as invalid until it is added to the list **in the
   sheet** (the API cannot set chip colours, and re-setting a list by API loses them).
+
+
+### 11 Dec 5:30 PM (TRIAL, then LIVE; user-approved preview): one sign-in, Avo by access, transfers out of the menu
+
+- **One sign-in** (no "MT Indent / Avo Monitoring" choice): the MT Indent PIN first; if it fails and the e-mail is on
+  Avo Access, the Avo PIN (`login._do_avo_login`). An Avo PIN of someone who also has MT Indent access signs them in as
+  their MT user (menu shows both); Avo-only people see only Avo Monitoring.
+- **Avo Monitoring in the menu only with Avo access**: Avo Access row, or MT **Owner / Creator** (always,
+  `avo.is_owner_level`; Owners are Avo "Owner": Access page too). Others opening an Avo address get "You don't have
+  access to Avo Monitoring" (`avo_page.render_no_access`, `AVO_PATHS`). **Summary** for everyone with Avo access.
+- **Inter-city transfer / Receive transfer out of the menu** (code and tabs kept).
+- `ui_tests/seed.py` adds a Sales and a Warehouse tester (CSV only); `avo_check.py` step 7 checks their menus and the
+  no-access page. 0 problems 11 Dec 17:35.

@@ -469,12 +469,17 @@ def is_creator(user) -> bool:
     return str(getattr(user, "role", "") or "").lower() == "owner_full"
 
 
+def is_owner_level(user) -> bool:
+    """11 Dec (user): MT Indent Owners and Creators have Avo Monitoring without a row on Avo Access."""
+    return str(getattr(user, "role", "") or "").lower() in {"owner_full", "owner"}
+
+
 def is_avo_only(user) -> bool:
     return str(getattr(user, "role", "") or "").lower() == AVO_ROLE
 
 
 def can_open(user) -> bool:
-    if is_creator(user):
+    if is_owner_level(user):
         return True
     if is_avo_only(user):
         return access_row(getattr(user, "email", "")) is not None
@@ -559,13 +564,15 @@ def role_of(user) -> str:
     Operations."""
     if is_creator(user):
         return "Creator"
+    if is_owner_level(user):
+        return "Owner"
     r = access_row(getattr(user, "email", "")) or {}
     return "Owner" if _k(r.get("Avo Role")) in {"owner", "reviewer"} else "Operations"
 
 
 def is_admin(user) -> bool:
-    """Creator of the app or an Avo Owner: every Avo function (Chambers, Avo Access)."""
-    if is_creator(user):
+    """Creator / Owner of the app or an Avo Owner: every Avo function (Chambers, Avo Access)."""
+    if is_owner_level(user):
         return True
     try:
         return role_of(user) == "Owner"
@@ -590,8 +597,8 @@ def dept_choice(v) -> str:
 
 
 def departments_of(user) -> list[str]:
-    """Departments a person works for: Creators and 'Both' = PTP and PHD."""
-    if is_creator(user):
+    """Departments a person works for: Creators / Owners and 'Both' = PTP and PHD."""
+    if is_owner_level(user):
         return list(DEPARTMENTS)
     r = access_row(getattr(user, "email", "")) or {}
     c = dept_choice(r.get("Department"))

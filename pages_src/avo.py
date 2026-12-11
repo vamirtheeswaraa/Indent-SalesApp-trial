@@ -660,7 +660,7 @@ def render_quality(user: User) -> None:
 
 
 def render_summary(user: User) -> None:
-    if not _top(user, "Summary", admin_only=True):
+    if not _top(user, "Summary", picker=False):
         return
     try:
         _summary(user)
@@ -673,13 +673,26 @@ def render(user: User) -> None:          # old address /avo-monitoring = Log inp
 
 
 def avo_pages(user: User) -> list:
-    """10 Dec night (user): the Avo pages in the side menu. Operations: Log inputs + Quality view."""
+    """The Avo pages in the side menu (11 Dec, user): Log inputs, Quality view and Summary for everyone with Avo
+    access; Access for Creators, Owners and Avo Owners."""
     out = [st.Page(lambda: render_log(user), title="Log inputs", icon="📝", url_path="avo-monitoring"),
-           st.Page(lambda: render_quality(user), title="Quality view", icon="🔎", url_path="avo-quality")]
+           st.Page(lambda: render_quality(user), title="Quality view", icon="🔎", url_path="avo-quality"),
+           st.Page(lambda: render_summary(user), title="Summary", icon="📋", url_path="avo-summary")]
     if avo.is_admin(user):
-        out += [st.Page(lambda: render_summary(user), title="Summary", icon="📋", url_path="avo-summary"),
-                st.Page(lambda: render_access(user), title="Access", icon="🔐", url_path="avo-access")]
+        out.append(st.Page(lambda: render_access(user), title="Access", icon="🔐", url_path="avo-access"))
     return out
+
+
+AVO_PATHS = ("avo-monitoring", "avo-quality", "avo-summary", "avo-access")
+
+
+def render_no_access() -> None:
+    """11 Dec (user): an Avo address opened by someone without Avo access."""
+    common.html("<div style='max-width:460px;margin:12vh auto 0;text-align:center;border:1px solid #DADCE0;"
+                "border-radius:14px;padding:28px 22px;background:#fff'><div style='font-size:30px'>🔒</div>"
+                "<div style='font-size:17px;font-weight:600;margin-top:6px'>You don't have access to Avo Monitoring"
+                "</div><div style='font-size:13.5px;color:#5f6368;margin-top:6px'>Ask a Creator to add your e-mail "
+                "on Avo Monitoring → Access.</div></div>")
 
 
 # ------------------------------------------------------------------ Avo Access page (Creators)
