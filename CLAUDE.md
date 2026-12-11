@@ -1325,9 +1325,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **11 Dec 5:20 PM (user: "same to same")**: Bangalore's **"Auto New" is now a copy of the Mumbai "Manual" sheet
   itself** (copied across files, so fonts, borders, header height and the coloured dropdown chips came with it;
   its Mumbai rows were cleared and the app's rows put in). The first app-made tab is kept as "Auto New (plain)"
-  (not written any more; can be deleted). The dropdown lists are Manual's: a Bangalore value that is not in a list
-  (PTP_Cheemchandra, Hass, Polka ...) is still written but shows as invalid until it is added to the list **in the
-  sheet** (the API cannot set chip colours, and re-setting a list by API loses them).
+  (not written any more; can be deleted). **11 Dec night (user)**: its dropdowns now hold **Bangalore's own values** with their own chip colours
+  (Facility, Parent SKU, Origin, Variety, Brand; set by hand in the sheet, Display style Chip). A new name the app
+  writes shows a warning mark until it is added to the list **in the sheet** (Data -> Data validation): the API
+  cannot set chip colours, and re-setting a list by API loses them. "Auto New (plain)" was deleted by the user.
 
 
 ### 11 Dec 5:30 PM (TRIAL, then LIVE; user-approved preview): one sign-in, Avo by access, transfers out of the menu
