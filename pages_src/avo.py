@@ -821,10 +821,23 @@ def render_access(user: User) -> None:
             st.rerun()
 
 
+# 11 Dec: the side menu's look also where the app's own theme has no such classes (the live app)
+SB_CSS = """<style>
+.gl-brand{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;margin-bottom:.6rem}
+.gl-brand i{width:32px;height:32px;border-radius:30%;background:var(--gl-p,#e8f0fe);display:flex;align-items:center;
+  justify-content:center;font-style:normal;font-size:16px}
+.gl-me{display:flex;align-items:center;gap:10px;border-top:1px solid var(--gl-line,#e3e3e3);padding-top:12px;
+  margin-bottom:.6rem}
+.gl-me b{font-weight:600}.gl-me span.r{display:block;font-size:12.5px;color:var(--gl-ov,#5f6368)}
+.gl-av{flex:0 0 36px;width:36px;height:36px;border-radius:50%;background:#d3e3fd;color:#041e49;display:inline-flex;
+  align-items:center;justify-content:center;font-weight:600}
+</style>"""
+
+
 def sidebar(user: User) -> None:
     """Side menu for an Avo-only sign-in: name, department, Refresh, Sign out."""
     with st.sidebar:
-        common.html("<div class='gl-brand'><i>🥑</i>Avo Monitoring</div>")
+        common.html(SB_CSS + "<div class='gl-brand'><i>🥑</i>Avo Monitoring</div>")
         common.html(f"<div class='gl-me'><span class='gl-av'>{common.esc((user.label or user.email)[:1].upper())}"
                     f"</span><div style='min-width:0;overflow:hidden;text-overflow:ellipsis'><b>"
                     f"{common.esc(user.label)}</b><span class='r'>{common.esc(avo.role_of(user))} · "
