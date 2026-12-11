@@ -426,14 +426,6 @@ ADD_STORE = "＋ Add store location"
 ADD_OPEN = "mt_add_store_open"
 DD_CSS = """<style>
 .st-key-mt_dd_row1 label p,.st-key-mt_dd_row2 label p{font-size:13px}
-/* 11 Dec (trial): a long name in an open list shows whole while the pointer is on it */
-ul[role='listbox'] li[role='option']:hover{z-index:20;overflow:visible!important}
-ul[role='listbox'] li[role='option']:hover *{overflow:visible!important;text-overflow:clip!important}
-ul[role='listbox'] li[role='option']:hover>div{white-space:nowrap!important;width:max-content!important;
-  max-width:none!important;background:#1f1f1f;color:#fff;border-radius:6px;padding:4px 10px;
-  position:relative;z-index:21;box-shadow:0 2px 8px rgba(0,0,0,.18)}
-@media (max-width:640px){ul[role='listbox'] li[role='option']>div{white-space:normal!important}
-  ul[role='listbox'] li[role='option']:hover>div{background:none;color:inherit;box-shadow:none;width:auto!important}}
 </style>"""
 
 
@@ -480,7 +472,8 @@ def _dropdown_header(m: Masters, ind) -> None:
     """11 Dec (trial, user-approved preview): every header choice is a dropdown, in two rows.
     Row 1: Delivery date, Dispatch City, Dispatch Facility, Cux City (only those that apply).
     Row 2: Customer, Cux Delivery Point (＋ Add store location is its last choice), Expected delivery time."""
-    st.markdown(DD_CSS, unsafe_allow_html=True)
+    from pages_src.items import LIST_CSS
+    st.markdown(DD_CSS.replace("</style>", LIST_CSS + "</style>"), unsafe_allow_html=True)
     hdr = state.header()
     days = _date_options()
     if hdr.delivery_date and hdr.delivery_date not in days:

@@ -156,7 +156,8 @@ def _add_form(m: Masters) -> None:
                     "div[data-baseweb='popover']:has(ul[role='listbox'])>div,"
                     "div[data-baseweb='popover'] ul[role='listbox']{min-width:min(600px,92vw)}"
                     ".st-key-it_remark label p{font-size:10.5px!important;white-space:nowrap;overflow:hidden;"
-                    "text-overflow:ellipsis}.st-key-it_remark label{min-height:0}</style>",
+                    "text-overflow:ellipsis}.st-key-it_remark [data-testid='stWidgetLabel']{min-height:24px;"
+                    "display:flex;align-items:flex-end}" + LIST_CSS + "</style>",
                     unsafe_allow_html=True)     # 6 Dec: the open list is wide enough for the full SKU name
         with b1.container(key="it_add_btn"):
             st.button("＋ Add to list", on_click=_add_line, args=(m,), type="secondary",
@@ -577,6 +578,16 @@ def variety_missing(m: Masters) -> list[str]:
 
 
 REMARK_LABEL = "Cux expected quality / variety / spec"
+# 11 Dec (trial, user): open dropdown lists are wide enough for the whole name, and the name under the
+# pointer is shown as a dark pop-up (Streamlit's own virtual dropdown, so CSS only).
+LIST_CSS = ("[data-testid='stSelectboxVirtualDropdown']{min-width:min(560px,92vw)!important;"
+            "width:max-content!important;max-width:92vw}"
+            "[data-testid='stSelectboxVirtualDropdown'] [role='listbox']{width:100%!important}"
+            "[data-testid='stSelectboxVirtualDropdown'] [role='option']>div{white-space:nowrap!important;"
+            "overflow:visible!important;text-overflow:clip!important}"
+            "[data-testid='stSelectboxVirtualDropdown'] [role='option']:hover>div{background:#1f1f1f;color:#fff;"
+            "border-radius:6px;padding:3px 8px;margin-left:-8px}"
+            "@media (max-width:640px){[data-testid='stSelectboxVirtualDropdown'] [role='option']>div{font-size:12px}}")
 
 
 def remarks_missing() -> list[str]:
