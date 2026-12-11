@@ -1297,3 +1297,19 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   PTP_Fusion_Huskur only the customer's stores are offered (＋ Add store location for a new one) and nothing is
   picked by default. Old indents saved with the facility as the store (e.g. Zepto IN-215, IN-234; Reliance IN-246)
   still open for edit; their data was not changed.
+
+### 11 Dec evening (user, live): production tab in the Mumbai layout ("Auto New" Bangalore, "Auto" Mumbai)
+
+- The Bangalore tab "Auto Production Summary" had its header changed to the Mumbai 43-column layout while the app
+  still writes the older 40-column order (values under the wrong heads). User: **leave that tab and its writing as
+  they are for now**; build the corrected one beside it and compare.
+- `auto_sheet.publish_new` (runs with every `publish`, and once after a restart via `app._views_once`): per city
+  (`NEW_TARGETS`, secret `auto_new_sheets`) rewrites row 2 down of **"Auto New"** in BLR_Production Actual Master
+  (Bangalore lots) and **"Auto"** in MUM_Production Actual Master `1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak`
+  (Mumbai lots; its "Manual" tab is never touched). The tab is made with the Mumbai heads (`NEW_HEAD`, A..AQ) when
+  missing. Needs the service account as Editor on each file; a city without access is skipped, the other still writes.
+- Columns as Mumbai: Production Facility (`taken_from`; Mumbai names as the sheet: R Cold -> "R Cold NG PH",
+  Hiravati -> "Heeravati", secret `auto_facility_names`), Delivery Date = production date (none stored per lot),
+  Prod-Exec name, Table #, B1 boxes; **Cux Lot = number + unit** ("2PC" -> 2 / Pcs, "250gm" -> 0.25 / KG,
+  **"1Box" -> the box weight / KG**, user); variety blank -> "-"; dates as real dates (d-m-yy); H..Sum check are
+  the Mumbai formulas (K sums an item's customer-lot rows when it has several). Tests `tests/test_auto_new.py`.

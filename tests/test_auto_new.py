@@ -1,0 +1,55 @@
+"""11 Dec: the Mumbai-layout production tab (Bangalore 'Auto New', Mumbai 'Auto')."""
+import pandas as pd
+
+from core import auto_sheet as a
+
+
+def _lot(**k):
+    base = {"entry_id": "e1", "saved_at": "2026-12-11T16:35:08+05:30", "production_date": "2026-12-11",
+            "city": "PTP Bangalore", "parent_sku": "Kiwi", "origin": "Iran", "variety": "Green", "brand": "",
+            "size": "36mm", "box_kg": "10", "pcs_per_box": "110", "table_no": "2", "boxes_moved": "4",
+            "stock_type": "Unused Vendor Lot", "executive": "Sainath", "taken_from": "PTP_Cheemchandra"}
+    return {**base, **k}
+
+
+def _saved(key, lines, tbl, city="PTP Bangalore", day="2026-12-11", comment=""):
+    rows = [{"save_id": "s1", "saved_at": "x", "saved_by": "u", "production_date": day, "city": city,
+             "item_key": key, "status": "submitted", "kind": "mt", "cux_lot": p, "mt_packs": q, "mt_loose_kg": 0}
+            for p, q in lines]
+    rows.append({"save_id": "s1", "saved_at": "x", "saved_by": "u", "production_date": day, "city": city,
+                 "item_key": key, "status": "submitted", "kind": "table", "comment": comment, **tbl})
+    return rows
+
+
+def test_cux_lot_the_mumbai_way():
+    assert a.cux_lot("2PC", 10) == (2, "Pcs") and a.cux_lot("250gm", 6.5) == (0.25, "KG")
+    assert a.cux_lot("1Kg", 9) == (1, "KG") and a.cux_lot("1Box", 10) == (10, "KG")
+    assert a.facility_name("R Cold") == "R Cold NG PH" and a.facility_name("PTP_Cheemchandra") == "PTP_Cheemchandra"
+
+
+def test_row_in_the_mumbai_columns():
+    from core import processed2 as p2
+    lots = pd.DataFrame([_lot()])
+    key = next(iter(p2.items(lots)))
+    saved = pd.DataFrame(_saved(key, [("2PC", 147)], {"left_kg": 3.2, "gt_kg": 8.5, "dump_kg": 1.5}))
+    rows = a.new_rows(lots, saved, "Bangalore")
+    assert len(rows) == 1 and len(rows[0]) == a.NEW_COLS == 43
+    r = rows[0]
+    assert r[0] == "=DATE(2026,12,11)" and r[1] == "PTP_Cheemchandra" and r[3:8] == ["Kiwi", "Iran", "Green", "", "36mm"]
+    assert r[8:14] == [10, 110, "Sainath", 2, "Unused Vendor Lot", 4]
+    assert r[15:17] == [2, "Pcs"] and r[19] == '=IF(Q2="KG",P2*S2,P2*R2)' and r[20] == 147
+    assert r[23] == 3.2 and r[26] == 8.5 and r[28] == 1.5
+    assert r[31] == "=N2*I2" and r[34] == "=(U2*T2)+V2" and r[41] == "=AM2+AN2+AO2"
+    assert a.new_rows(lots, saved, "Mumbai") == []
+
+
+def test_two_customer_lots_and_a_box_lot():
+    from core import processed2 as p2
+    lots = pd.DataFrame([_lot(parent_sku="Mandarin", variety="", size="65mm", origin="China", box_kg="9",
+                              pcs_per_box="", boxes_moved="25", city="PTP Mumbai", taken_from="R Cold")])
+    key = next(iter(p2.items(lots)))
+    saved = pd.DataFrame(_saved(key, [("250gm", 54), ("1Box", 23)], {"gt_box": 1}, city="PTP Mumbai"))
+    rows = a.new_rows(lots, saved, "Mumbai")
+    assert len(rows) == 2 and rows[0][1] == "R Cold NG PH" and rows[0][5] == "-"
+    assert rows[0][15:17] == [0.25, "KG"] and rows[1][15:17] == [9, "KG"]
+    assert rows[0][34] == "=SUMPRODUCT(U2:U3,T2:T3)+SUM(V2:V3)" and rows[1][31] == "" and rows[1][13] == ""
