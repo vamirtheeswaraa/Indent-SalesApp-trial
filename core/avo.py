@@ -837,15 +837,29 @@ def set_setting(key: str, value: str, by: str) -> None:
     append("Avo_Settings", [{"Key": key, "Value": value, "Updated At": stamp(), "Updated By": by}])
 
 
+def _emails(key: str, default: str = "") -> list[str]:
+    v = setting(key) or default
+    return [e.strip().lower() for e in v.replace(";", ",").split(",") if e.strip()]
+
+
 def dhanush_emails() -> list[str]:
-    return [e.strip().lower() for e in setting("dhanush_emails").replace(";", ",").split(",") if e.strip()]
+    return _emails("dhanush_emails")
+
+
+XAVIER_DEFAULT = "xavier@ninjacart.com"
+
+
+def xavier_emails() -> list[str]:
+    return _emails("xavier_emails", XAVIER_DEFAULT)
 
 
 def can_give(user, kind: str) -> bool:
-    """Xavier's input: Creators and Avo Owners. Dhanush's input: only the e-mail(s) saved on Access."""
-    if kind == "dhanush":
-        return _k(getattr(user, "email", "")) in {_k(e) for e in dhanush_emails()}
-    return is_admin(user)
+    """11 Dec (user): Xavier's input only Xavier, Dhanush's input only Dhanush (their e-mails on Access), and
+    Creators both. Owners (MT or Avo) give neither."""
+    if is_creator(user):
+        return True
+    who = dhanush_emails() if kind == "dhanush" else xavier_emails()
+    return _k(getattr(user, "email", "")) in {_k(e) for e in who}
 
 
 def _latest(tab: str, day: date, city: str, kind: str | None = None) -> pd.DataFrame:

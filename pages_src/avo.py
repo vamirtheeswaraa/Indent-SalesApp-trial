@@ -427,6 +427,8 @@ def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str,
         if not may:
             if kind == "dhanush" and not avo.dhanush_emails():
                 common.html("<div class='av-be'>Set Dhanush's e-mail on Access to enable.</div>")
+            elif kind != "ops":
+                common.html(f"<div class='av-be'>Only {title.split(chr(39))[0]} can type here.</div>")
         else:
             ph = ("Change input" if row else "Add input") if kind != "ops" else ("Update" if row else "Add input")
             _entry(kind, "send" if kind == "ops" else "check", ph, f"{kind}_{day}_{k}", title,
@@ -779,25 +781,27 @@ def render_access(user: User) -> None:
                 st.rerun()
 
     with st.container(border=True):
-        st.markdown("**Dhanush's input** · only these logins can type it on Quality view "
-                    "(Xavier's input: every Owner)")
-        a, b = st.columns([4, 1], vertical_alignment="bottom")
-        with a:
-            dh = st.text_input("Dhanush's e-mail", value=", ".join(avo.dhanush_emails()), key="avx_dh",
-                               placeholder="name@ninjacart.com (several: comma between)")
-        with b:
-            if st.button("Save", key="avx_dh_go", width="stretch"):
-                bad = [e for e in dh.replace(";", ",").split(",") if e.strip() and "@" not in e]
-                if bad:
+        st.markdown("**Who gives the inputs** · only these logins can type them on Quality view (Creators both; "
+                    "Owners neither)")
+        for kind, label in (("xavier", "Xavier's"), ("dhanush", "Dhanush's")):
+            cur = avo.xavier_emails() if kind == "xavier" else avo.dhanush_emails()
+            a, b = st.columns([4, 1], vertical_alignment="bottom")
+            with a:
+                val = st.text_input(f"{label} e-mail", value=", ".join(cur), key=f"avx_{kind[:2]}",
+                                    placeholder="name@ninjacart.com (several: comma between)")
+            with b:
+                go = st.button("Save", key=f"avx_{kind[:2]}_go", width="stretch")
+            if go:
+                parts = [e.strip().lower() for e in val.replace(";", ",").split(",") if e.strip()]
+                if any("@" not in e for e in parts):
                     st.error("Type a full e-mail.")
                 else:
                     try:
-                        avo.set_setting("dhanush_emails", ", ".join(e.strip().lower() for e in dh.replace(";", ",")
-                                                                    .split(",") if e.strip()), user.email)
+                        avo.set_setting(f"{kind}_emails", ", ".join(parts), user.email)
                     except avo.AvoError as e:
                         _err(e)
                     else:
-                        common.flash("success", "Dhanush's e-mail saved.")
+                        common.flash("success", f"{label} e-mail saved.")
                         st.rerun()
     show = st.segmented_control("Show", ["All"] + avo.DEPT_CHOICES, default="All", key="avx_show") or "All"
     view = df if show == "All" else df[df["Department"] == show]

@@ -189,7 +189,7 @@ def main() -> None:
         page.mouse.click(720, 450)
         page.wait_for_timeout(500)
         check(img.evaluate("e => getComputedStyle(e).position") != "fixed", "tap again closes it")
-        check(page.get_by_label("Dhanush's input").count() == 0, "Dhanush's box is locked until his e-mail is set")
+        check(page.get_by_label("Dhanush's input").count() > 0, "a Creator can type Dhanush's input too")
         page.goto(BASE + "/avo-access")
         settle(page, 2)
         page.get_by_label("Dhanush's e-mail").fill(EMAIL)

@@ -1341,3 +1341,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Inter-city transfer / Receive transfer out of the menu** (code and tabs kept).
 - `ui_tests/seed.py` adds a Sales and a Warehouse tester (CSV only); `avo_check.py` step 7 checks their menus and the
   no-access page. 0 problems 11 Dec 17:35.
+
+### 11 Dec 6 PM (user, live + trial): who types the inputs
+
+- **Xavier's input only Xavier, Dhanush's input only Dhanush, Creators both; Owners (MT or Avo) neither**
+  (`avo.can_give`). Logins per input on Avo Access → "Who gives the inputs" (Avo_Settings `xavier_emails`, default
+  xavier@ninjacart.com; `dhanush_emails` = dhanushchandra@ninjacart.com, set 11 Dec). Others see "Only X can type here".

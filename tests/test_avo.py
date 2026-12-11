@@ -122,11 +122,15 @@ def test_who_gives_which_input(local):
     class U:
         def __init__(self, email, role):
             self.email, self.role = email, role
-    creator, dh = U("c@x.com", "owner_full"), U("Dh@X.com", "avo")
-    assert avo.can_give(creator, "xavier") and not avo.can_give(creator, "dhanush")
+    creator, dh, xa = U("c@x.com", "owner_full"), U("Dh@X.com", "avo"), U("xavier@ninjacart.com", "avo")
+    owner = U("boss@x.com", "owner")
+    assert avo.can_give(creator, "xavier") and avo.can_give(creator, "dhanush")     # Creators: both
+    assert avo.can_give(xa, "xavier") and not avo.can_give(xa, "dhanush")
+    assert not avo.can_give(owner, "xavier") and not avo.can_give(owner, "dhanush")  # Owners: neither
+    assert not avo.can_give(dh, "dhanush")
     avo.set_setting("dhanush_emails", "dh@x.com", "c@x.com")
     avo._CACHE.clear()
-    assert avo.can_give(dh, "dhanush") and not avo.can_give(creator, "dhanush")
+    assert avo.can_give(dh, "dhanush") and not avo.can_give(dh, "xavier")
 
 
 def test_access_and_roles(local, monkeypatch):
