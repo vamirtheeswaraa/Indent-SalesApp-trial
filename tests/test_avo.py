@@ -87,8 +87,6 @@ def test_save_reading_and_grid(local):
 
 def test_input_and_response(local):
     d, c, f = date(2026, 12, 10), "PTP Bangalore", "PTP Cheemachandra"
-    with pytest.raises(avo.AvoError, match="no input"):
-        avo.save_response(d, c, f, "Avocado Chamber 1", "done", "o@x.com", "PTP")
     with pytest.raises(avo.AvoError):
         avo.save_input(d, c, f, "Avocado Chamber 1", "  ", "x@x.com")
     avo.save_input(d, c, f, "Avocado Chamber 1", "Keep as is", "x@x.com")
@@ -105,12 +103,12 @@ def test_input_and_response(local):
     avo.save_input(d, c, "PTP Spar", "Avocado Chamber 1", "Move to ripening", "x@x.com", "dhanush")
     sm = avo.summary(d, c).set_index(["Facility", "Chamber"])
     row = sm.loc[(f, "Avocado Chamber 1")]
-    assert row["Ops reply"] == "gassing initiated" and row["Ops at"].endswith(" · o") and " · " in row["Xavier at"]
+    assert row["Ops input"] == "gassing initiated" and row["Ops at"].endswith(" · o") and " · " in row["Xavier at"]
     assert row["Dhanush's input"] == "agree" and "@" not in row["Dhanush at"] and row["Action output"] == ""
-    assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Ops reply"] == ""
+    assert sm.loc[("PTP Spar", "Avocado Chamber 1"), "Ops input"] == ""
     assert list(sm.reset_index().columns)[:6] == avo.SUMMARY_COLS
     # action output after the reply; a changed reply keeps it
-    with pytest.raises(avo.AvoError, match="reply first"):
+    with pytest.raises(avo.AvoError, match="ops input first"):
         avo.save_action(d, c, "PTP Spar", "Avocado Chamber 1", "done", "o@x.com")
     avo.save_action(d, c, f, "Avocado Chamber 1", "dosed 2 h, pulp 18.5", "o@x.com")
     avo.save_response(d, c, f, "Avocado Chamber 1", "gassing done", "o@x.com", "PTP")

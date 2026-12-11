@@ -79,16 +79,33 @@ table.av-q2 img.av-oldimg{outline:2px solid #D9A400}
 .av-chg{background:#E7F3E9;color:#1F4A27}.av-cha{background:#FFF4E5;color:#7A4A00}.av-chn{background:#F1F2EF;color:#5B6358}
 .av-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:6px;margin-bottom:6px}
 .av-top b{font-size:16px;font-weight:600}
-[class*="st-key-avbox_"]{border-radius:0;padding:7px 9px;gap:.3rem}
-[class*="st-key-avbox_xavier"]{border-left:3px solid #378ADD;background:#E6F1FB;--av-c:#0C447C}
-[class*="st-key-avbox_dhanush"]{border-left:3px solid #7F77DD;background:#EEEDFE;--av-c:#3C3489}
-[class*="st-key-avbox_ops"]{border-left:3px solid #1D9E75;background:#E1F5EE;--av-c:#085041}
-[class*="st-key-avbox_"] .av-bh,[class*="st-key-avbox_"] .av-bh b,[class*="st-key-avbox_"] .av-bt{color:var(--av-c)}
-[class*="st-key-avbox_"] .av-bh2{margin-top:4px}
-[class*="st-key-avbox_"] [data-baseweb="input"]{min-height:30px;height:30px;background:#fff}
-[class*="st-key-avbox_"] input{font-size:13px;padding:4px 8px;background:#fff}
-[class*="st-key-avbox_"] button{min-height:28px;height:30px;padding:0 8px;font-size:12.5px;background:#fff}
-[class*="st-key-avbox_"] [data-testid="stCaptionContainer"]{color:var(--av-c)}
+[class*="st-key-avbox_"]{border:1px solid #DADCE0;border-radius:12px;background:#fff;padding:11px 13px;gap:.45rem;
+  height:100%}
+[class*="st-key-avbox_"] [data-testid="stMarkdownContainer"],[class*="st-key-avcard_"] [data-testid="stMarkdownContainer"]{
+  margin-bottom:0 !important}
+.av-bh{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;color:#5f6368}
+.av-bh .t{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;color:#1f1f1f}
+.av-bh .t.s{font-size:12px}
+.av-bh .t i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.av-bt{font-size:13.5px;line-height:1.5;color:#1f1f1f}
+.av-be{font-size:12px;color:#80868b}
+.av-sep{border-top:1px solid #ECEEF0;margin-top:2px}
+[class*="st-key-avfld_"]{background:#F1F3F4;border-radius:8px;padding:0 3px 0 10px;gap:0}
+[class*="st-key-avfld_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:0 !important;align-items:center}
+[class*="st-key-avfld_"] [data-testid="stColumn"]:first-child{flex:1 1 auto !important;min-width:0 !important;width:auto !important}
+[class*="st-key-avfld_"] [data-testid="stColumn"]:last-child{flex:0 0 28px !important;min-width:28px !important;width:28px !important}
+[class*="st-key-avfld_"] [data-baseweb="input"],[class*="st-key-avfld_"] [data-baseweb="base-input"]{
+  border:none !important;background:transparent !important;min-height:34px;height:34px}
+[class*="st-key-avfld_"] [data-testid="stTextInputRootElement"],[class*="st-key-avfld_"] [data-testid="stTextInputRootElement"] *{
+  border-color:transparent !important;background:transparent !important;box-shadow:none !important}
+[class*="st-key-avfld_"] [data-testid="stTextInputRootElement"]{border:none !important}
+[class*="st-key-avcard_"] [data-testid="stColumn"] > [data-testid="stVerticalBlock"]{height:100%}
+[class*="st-key-avcard_"] [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [class*="st-key-avbox_"]{flex:1 1 auto}
+[class*="st-key-avfld_"] input{background:transparent !important;font-size:13px;padding:0 !important}
+[class*="st-key-avfld_"] button{width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;color:#5f6368;
+  border:none !important;background:transparent !important}
+[class*="st-key-avfld_"] button:hover{background:#E8F0FE !important;color:#0b57d0}
+[class*="st-key-avfld_"] button p{display:none}
 table.av-sum{width:100%;border-collapse:collapse;table-layout:fixed;min-width:620px}
 table.av-sum th,table.av-sum td{padding:6px 8px;border:1px solid #E3E7E0 !important;font-size:12.5px;vertical-align:top;
   text-align:left;overflow-wrap:break-word;line-height:1.45;background:transparent}
@@ -102,10 +119,6 @@ table.av-sum td.nm .tip{display:none;position:absolute;left:4px;top:calc(100% - 
   border:1px solid #C9CFC5;border-radius:6px;padding:3px 8px;font-size:12px;white-space:nowrap;
   box-shadow:0 2px 6px rgba(0,0,0,.08)}
 table.av-sum td.nm:hover .tip,table.av-sum td.nm:focus .tip{display:block}
-[class*="st-key-avbox_"] [data-testid="stMarkdownContainer"],[class*="st-key-avcard_"] [data-testid="stMarkdownContainer"]{
-  margin-bottom:0 !important}
-.av-bh{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:#5B6358}.av-bh b{color:#1f1f1f;font-size:13px}
-.av-bt{font-size:14.5px;min-height:20px}.av-bt .d{color:#A3A9A0}
 .av-q{border-left:3px solid #378ADD;background:#E6F1FB;color:#0C447C;padding:6px 10px;font-size:13.5px;margin:4px 0}
 [class*="st-key-avtwo"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:.5rem !important}
 [class*="st-key-avtwo"] [data-testid="stColumn"]{min-width:0 !important;width:auto !important;flex:1 1 0 !important}
@@ -368,7 +381,7 @@ def _quality(user: User, role: str, dept: str) -> None:
     n_in = sum(1 for k in keys if k in xi or k in di)
     n_re = sum(1 for k in keys if k in res)
     common.html("<div class='av-tiles'>" + _tile("Chambers", str(len(pairs))) + _tile("With input", str(n_in))
-                + _tile("Ops replied", f"{n_re} / {n_in}") + "</div>")
+                + _tile("Ops input", str(n_re)) + "</div>")
     for fac in facs:
         st.markdown(f"#### {fac}")
         for chamber in avo.chamber_names(city, fac, ch):
@@ -379,8 +392,7 @@ def _quality(user: User, role: str, dept: str) -> None:
             chips = (_chip(f"Last reading {avo.nice_time(last)}" if last else "No reading yet", "av-chn")
                      + (_chip("Xavier", "av-chg", True) if x else _chip("Xavier · waiting", "av-cha"))
                      + (_chip("Dhanush", "av-chg", True) if d else _chip("Dhanush · waiting", "av-cha"))
-                     + (_chip("Ops replied", "av-chg", True) if r else
-                        (_chip("Ops · waiting", "av-cha") if (x or d) else "")))
+                     + (_chip("Ops", "av-chg", True) if r else _chip("Ops · open", "av-chn")))
             with st.container(border=True, key=f"avcard_{k.replace('|', '__').replace(' ', '_')}"):
                 common.html(f"<div class='av-top'><b>{common.esc(chamber)}</b><div>{chips}</div></div>")
                 common.html(_cells_table(day, sub))
@@ -390,53 +402,55 @@ def _quality(user: User, role: str, dept: str) -> None:
                 with b:
                     _note_box(user, "dhanush", "Dhanush's input", day, city, fac, chamber, d, dept)
                 with c:
-                    _note_box(user, "ops", "Ops reply", day, city, fac, chamber, r, dept, any_input=bool(x or d))
+                    _note_box(user, "ops", "Ops input", day, city, fac, chamber, r, dept)
 
 
-def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str, chamber: str, row, dept: str,
-              any_input: bool = True) -> None:
-    """One of the three boxes under a chamber's table (11 Dec, user-approved preview): what was said with its
-    date · time (only the ops reply names who), then one line to type and a small Save / Send. The ops box also
-    takes the action output once the reply is sent."""
+DOT = {"xavier": "#378ADD", "dhanush": "#7F77DD", "ops": "#1D9E75"}
+
+
+def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str, chamber: str, row, dept: str) -> None:
+    """One of the three cards under a chamber's table (11 Dec 1 PM, user-approved preview): white rounded card, a
+    coloured dot + title, date · time on the right (only ops names who), the text, then a soft grey field with a small
+    tick / send icon. Ops input is open any time; Action output follows it under a thin line."""
     k = avo._key(fac, chamber).replace("|", "__").replace(" ", "_")
     if kind == "ops":
         text, at = (row["Note"], row["Responded At"]) if row else ("", "")
-        meta = (f"{avo.nice_stamp(at)} · {common.esc(str(row['Responded By']).split('@')[0])}" if row else
-                ("waiting" if any_input else "after an input"))
-        may = any_input
+        meta = (f"{avo.nice_stamp(at)} · {common.esc(str(row['Responded By']).split('@')[0])}" if row else "Open")
+        may = True
     else:
         text, at = (row["Input"], row["Given At"]) if row else ("", "")
-        meta = avo.nice_stamp(at) if row else "waiting"
+        meta = avo.nice_stamp(at) if row else "Waiting"
         may = avo.can_give(user, kind)
     with st.container(key=f"avbox_{kind}_{k}"):
-        shown = common.esc(text) if text else "<span class='d'>—</span>"
-        common.html(f"<div class='av-bh'><b>{title}</b><span>{meta}</span></div><div class='av-bt'>{shown}</div>")
+        common.html(f"<div class='av-bh'><span class='t'><i style='background:{DOT[kind]}'></i>{title}</span>"
+                    f"<span>{meta}</span></div>" + (f"<div class='av-bt'>{common.esc(text)}</div>" if text else ""))
         if not may:
             if kind == "dhanush" and not avo.dhanush_emails():
-                st.caption("Dhanush's e-mail is not set yet (Access).")
+                common.html("<div class='av-be'>Set Dhanush's e-mail on Access to enable.</div>")
         else:
-            ph = ("Change …" if row else "Type input …") if kind != "ops" else ("Update reply …" if row else "Reply …")
-            _entry(user, kind, "Send" if kind == "ops" else "Save", ph, f"{kind}_{day}_{k}", title,
+            ph = ("Change input" if row else "Add input") if kind != "ops" else ("Update" if row else "Add input")
+            _entry(kind, "send" if kind == "ops" else "check", ph, f"{kind}_{day}_{k}", title,
                    lambda v: (avo.save_response(day, city, fac, chamber, v, user.email, dept) if kind == "ops"
                               else avo.save_input(day, city, fac, chamber, v, user.email, kind)), chamber)
         if kind == "ops" and row:
             act = str(row.get("Action", "") or "")
-            meta2 = avo.nice_stamp(row.get("Action At", "")) if act else "after the reply"
-            common.html(f"<div class='av-bh av-bh2'><b>Action output</b><span>{meta2}</span></div>"
-                        + (f"<div class='av-bt'>{common.esc(act)}</div>" if act else ""))
-            _entry(user, "act", "Save", "Change …" if act else "What was done …", f"act_{day}_{k}", "Action output",
+            meta2 = avo.nice_stamp(row.get("Action At", "")) if act else "After ops input"
+            common.html(f"<div class='av-sep'></div><div class='av-bh'><span class='t s'>Action output</span>"
+                        f"<span>{meta2}</span></div>" + (f"<div class='av-bt'>{common.esc(act)}</div>" if act else ""))
+            _entry("act", "check", "Change" if act else "What was done", f"act_{day}_{k}", "Action output",
                    lambda v: avo.save_action(day, city, fac, chamber, v, user.email), chamber)
 
 
-def _entry(user: User, kind: str, label: str, placeholder: str, key: str, title: str, save, chamber: str) -> None:
-    """One line to type + a small button."""
-    n = st.session_state.get(f"avnb_n_{key}", 0)      # a new box after each save (it opens empty)
-    with st.container(key=f"avtwo_nb_{key}"):
-        p, q = st.columns([3.4, 1], vertical_alignment="center")
+def _entry(kind: str, icon: str, placeholder: str, key: str, title: str, save, chamber: str) -> None:
+    """A soft grey field with a small icon button inside its right end."""
+    n = st.session_state.get(f"avnb_n_{key}", 0)      # a new field after each save (it opens empty)
+    with st.container(key=f"avfld_{key}"):
+        p, q = st.columns([1, 0.0001], vertical_alignment="center", gap=None)
         with p:
             new = st.text_input(title, key=f"avnb_{key}_{n}", label_visibility="collapsed", placeholder=placeholder)
         with q:
-            go = st.button(label, key=f"avnbs_{key}", width="stretch")
+            go = st.button("", key=f"avnbs_{key}", icon=":material/send:" if icon == "send" else ":material/check:",
+                           type="tertiary", help=None)
     if go:
         try:
             save(new)

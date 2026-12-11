@@ -214,7 +214,7 @@ def main() -> None:
         check(page.get_by_text("pulp rising").count() > 0, "ops see Xavier's input")
         check(page.get_by_label("Xavier's input").count() == 0, "ops cannot type Xavier's input")
         check(page.get_by_label("Dhanush's input").count() == 0, "ops cannot type Dhanush's input")
-        page.get_by_label("Ops reply").first.fill("DUMMY TEST: set to 15C")
+        page.get_by_label("Ops input").first.fill("DUMMY TEST: set to 15C")
         page.locator('[class*="st-key-avnbs_ops"] button').first.click()
         settle(page, 2)
         check(any("set to 15C" in r["Note"] for r in rows("Avo_Responses")), "ops reply (plain text) saved with its time")

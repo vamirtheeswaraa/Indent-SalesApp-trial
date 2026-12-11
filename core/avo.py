@@ -886,12 +886,10 @@ def save_input(day: date, city: str, facility: str, chamber: str, text: str, by:
 
 
 def save_response(day: date, city: str, facility: str, chamber: str, text: str, by: str, department: str) -> None:
-    """Ops reply: free text. A changed reply keeps the action output already saved."""
+    """Ops input (11 Dec: open any time, also before Xavier / Dhanush): free text. A change keeps the action output."""
     text = " ".join(str(text or "").split())
     if not text:
-        raise AvoError("Type the reply first.")
-    if not (chamber_input(day, city, facility, chamber) or chamber_input(day, city, facility, chamber, "dhanush")):
-        raise AvoError("There is no input for this chamber yet.")
+        raise AvoError("Type the ops input first.")
     old = chamber_response(day, city, facility, chamber) or {}
     append("Avo_Responses", [{"Date": day.isoformat(), "City": city, "Facility": facility, "Chamber": chamber,
                               "Response": "Replied", "Note": text, "Responded At": stamp(),
@@ -906,7 +904,7 @@ def save_action(day: date, city: str, facility: str, chamber: str, text: str, by
         raise AvoError("Type the action output first.")
     old = chamber_response(day, city, facility, chamber)
     if not old:
-        raise AvoError("Send the ops reply first.")
+        raise AvoError("Save the ops input first.")
     row = {c: old.get(c, "") for c in HEADERS["Avo_Responses"]}
     row.update({"Action": text, "Action At": stamp(), "Action By": by})
     append("Avo_Responses", [row])
@@ -914,8 +912,8 @@ def save_action(day: date, city: str, facility: str, chamber: str, text: str, by
 
 # 11 Dec (user-approved preview): one cell per input = time stamp (date · time) above the text; only the ops
 # reply names who sent it; no Followed / reason columns
-SUMMARY_COLS = ["Facility", "Chamber", "Xavier's input", "Dhanush's input", "Ops reply", "Action output"]
-STAMP_COLS = {"Xavier's input": "Xavier at", "Dhanush's input": "Dhanush at", "Ops reply": "Ops at",
+SUMMARY_COLS = ["Facility", "Chamber", "Xavier's input", "Dhanush's input", "Ops input", "Action output"]
+STAMP_COLS = {"Xavier's input": "Xavier at", "Dhanush's input": "Dhanush at", "Ops input": "Ops at",
               "Action output": "Action at"}
 
 
@@ -933,7 +931,7 @@ def summary(day: date, city: str, ch: pd.DataFrame | None = None) -> pd.DataFram
             rows.append({"Facility": f, "Chamber": c,
                          "Xavier's input": i.get("Input", ""), "Xavier at": nice_stamp(i.get("Given At", "")),
                          "Dhanush's input": d.get("Input", ""), "Dhanush at": nice_stamp(d.get("Given At", "")),
-                         "Ops reply": r.get("Note", ""),
+                         "Ops input": r.get("Note", ""),
                          "Ops at": (nice_stamp(r["Responded At"]) + (f" · {who}" if who else "")) if r else "",
                          "Action output": r.get("Action", ""), "Action at": nice_stamp(r.get("Action At", ""))})
     return pd.DataFrame(rows, columns=SUMMARY_COLS + list(STAMP_COLS.values()))

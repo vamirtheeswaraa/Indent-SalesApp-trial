@@ -1254,3 +1254,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   chamber names cut with "…" and shown whole on hover / tap. No Followed / reason / time columns
   (`avo.SUMMARY_COLS`, `STAMP_COLS`).
 - `ui_tests/avo_check.py`: 37 checks ok 11 Dec 02:05.
+
+### 11 Dec 1:30 PM (TRIAL; user-approved preview): neat input cards, Ops input open any time
+
+- Quality card boxes = white rounded cards (`st-key-avbox_*`), coloured dot + title, stamp right, the text, then a
+  soft grey field (`st-key-avfld_*`) with a small tick (Save) / send icon inside its right end (`_entry`). No "—"
+  in an empty box. Dhanush locked: "Set Dhanush's e-mail on Access to enable."
+- **Ops reply is now "Ops input"**: open any time, also before Xavier / Dhanush (`avo.save_response` no longer needs
+  an input). Action output under it after a thin line. Summary column "Ops input" (`avo.SUMMARY_COLS`).
+- `ui_tests/avo_check.py`: 37 checks ok 11 Dec 13:25.
