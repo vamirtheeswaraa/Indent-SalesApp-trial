@@ -574,6 +574,15 @@ def _setup_box(problem: str) -> None:
             st.rerun()
 
 
+def _esc_closes_photo() -> None:
+    """11 Dec (user): Esc closes a full-screen photo (the zoom is the photo's :focus, so Esc takes the focus off)."""
+    components.html("<script>const d = window.parent.document;"      # replaced each run: an old frame's listener dies
+                    "if (d.avEsc) d.removeEventListener('keydown', d.avEsc, true);"
+                    "d.avEsc = e => { const a = d.activeElement; if (e.key === 'Escape' && a && a.classList && "
+                    "a.classList.contains('av-zoom')) { a.blur(); e.stopPropagation(); } };"
+                    "d.addEventListener('keydown', d.avEsc, true);</script>", height=0)
+
+
 def _top(user: User, title: str, admin_only: bool = False, picker: bool = True):
     """Page top: title, who, the sheet box, 'Working for' for PTP + PHD people. None = no access."""
     common.show_flash()
@@ -581,6 +590,7 @@ def _top(user: User, title: str, admin_only: bool = False, picker: bool = True):
         st.error("You do not have access to this page.")
         return None
     common.html(CSS)
+    _esc_closes_photo()
     st.session_state["av_me"] = avo._k(user.email)
     role, depts = avo.role_of(user), avo.departments_of(user)
     common.html(f"<div class='av-h'>{common.esc(title)}</div><div class='av-sub'>{common.esc(user.label)} · {role} · "

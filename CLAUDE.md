@@ -1353,3 +1353,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **Ops input / Action output: never Xavier or Dhanush** (11 Dec 6:30 PM, user): `avo.can_give(user, "ops")` is false for their
   e-mails ("Only the ops team can type here."); Creators and everyone else with Avo access can.
+- **Esc closes a full-screen photo** (11 Dec 7:15 PM, user): `avo_page._esc_closes_photo` (a keydown listener on the page,
+  replaced on every run).
