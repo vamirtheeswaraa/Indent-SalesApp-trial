@@ -60,6 +60,16 @@ Simple `name = value` lines must come **before** any `[section]`. Duplicate keys
 
 ### Tooling notes for Claude
 
+- **Live and trial stay in step (user, 11 Dec 2026).** Every change pushed to `main` here must also go into the
+  trial: repo `vamirtheeswaraa/Indent-SalesApp-trial`, branch `sheet-logic-rebuild`
+  (https://indent-salesapp-trial.streamlit.app), in the same session: cherry-pick the commit(s) (`git cherry-pick -x`),
+  keep the trial's own look / pages and its safety switches (no mails, no dispatch-sheet sync, no alerts), run the
+  tests, push, and reboot the trial app (share.streamlit.io → indent-salesapp-trial ⋮ → Reboot). Master data added
+  to the live sheet (All Cux City, New, Mapping Whole, Customer List, Apple Varity, PO_Item_Map, Delivery_Times,
+  Brand_Master, Grading_Executives) is copied to the trial sheet `1FJ2KZZLNRpJR6kepDfwKGuGxzk7EVCwv0L8dNoCBDFM` too
+  (11 Dec: those tabs were copied whole; the trial's earlier ones are kept as `Old11Dec_<tab>`). Indents, POs and
+  other day data are NOT copied: the trial keeps its own test entries.
+
 - **Auto-redeploy stopped on 23 Nov** (pushes reach GitHub but the app keeps the old code). After every push,
   **reboot from Chrome**: share.streamlit.io (signed in as GitHub user Kathiramirtheeswaraa, user-approved
   24 Nov) → workspace menu top-left → **naveenkumarrangasamy-collab** → indent-salesapp ⋮ → Reboot → Reboot.
