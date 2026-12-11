@@ -1350,3 +1350,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Xavier and Dhanush on Avo Access only for Creators** (11 Dec 6:20 PM, user): their rows are hidden from everyone
   else (Avo Owners included) and only a Creator can change them (`avo.protected_emails`, `may_change`); the "Who gives
   the inputs" box is Creators only.
+
+- **Ops input / Action output: never Xavier or Dhanush** (11 Dec 6:30 PM, user): `avo.can_give(user, "ops")` is false for their
+  e-mails ("Only the ops team can type here."); Creators and everyone else with Avo access can.

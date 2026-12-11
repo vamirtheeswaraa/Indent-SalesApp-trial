@@ -416,7 +416,7 @@ def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str,
     if kind == "ops":
         text, at = (row["Note"], row["Responded At"]) if row else ("", "")
         meta = (f"{avo.nice_stamp(at)} · {common.esc(str(row['Responded By']).split('@')[0])}" if row else "Open")
-        may = True
+        may = avo.can_give(user, "ops")
     else:
         text, at = (row["Input"], row["Given At"]) if row else ("", "")
         meta = avo.nice_stamp(at) if row else "Waiting"
@@ -427,7 +427,9 @@ def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str,
         if not may:
             if kind == "dhanush" and not avo.dhanush_emails():
                 common.html("<div class='av-be'>Set Dhanush's e-mail on Access to enable.</div>")
-            elif kind != "ops":
+            elif kind == "ops":
+                common.html("<div class='av-be'>Only the ops team can type here.</div>")
+            else:
                 common.html(f"<div class='av-be'>Only {title.split(chr(39))[0]} can type here.</div>")
         else:
             ph = ("Change input" if row else "Add input") if kind != "ops" else ("Update" if row else "Add input")
@@ -439,8 +441,9 @@ def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str,
             meta2 = avo.nice_stamp(row.get("Action At", "")) if act else "After ops input"
             common.html(f"<div class='av-sep'></div><div class='av-bh'><span class='t s'>Action output</span>"
                         f"<span>{meta2}</span></div>" + (f"<div class='av-bt'>{common.esc(act)}</div>" if act else ""))
-            _entry("act", "check", "Change" if act else "What was done", f"act_{day}_{k}", "Action output",
-                   lambda v: avo.save_action(day, city, fac, chamber, v, user.email), chamber)
+            if may:
+                _entry("act", "check", "Change" if act else "What was done", f"act_{day}_{k}", "Action output",
+                       lambda v: avo.save_action(day, city, fac, chamber, v, user.email), chamber)
 
 
 def _entry(kind: str, icon: str, placeholder: str, key: str, title: str, save, chamber: str) -> None:

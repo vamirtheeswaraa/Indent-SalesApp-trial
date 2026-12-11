@@ -864,9 +864,11 @@ def may_change(user, email: str) -> bool:
 
 def can_give(user, kind: str) -> bool:
     """11 Dec (user): Xavier's input only Xavier, Dhanush's input only Dhanush (their e-mails on Access), and
-    Creators both. Owners (MT or Avo) give neither."""
+    Creators both. Owners (MT or Avo) give neither. Ops input / action output: everyone but Xavier and Dhanush."""
     if is_creator(user):
         return True
+    if kind in ("ops", "act"):                # 11 Dec 6:30 PM (user): Xavier / Dhanush never type the ops input
+        return _k(getattr(user, "email", "")) not in protected_emails()
     who = dhanush_emails() if kind == "dhanush" else xavier_emails()
     return _k(getattr(user, "email", "")) in {_k(e) for e in who}
 

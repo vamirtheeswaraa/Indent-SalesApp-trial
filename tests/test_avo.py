@@ -131,6 +131,8 @@ def test_who_gives_which_input(local):
     avo.set_setting("dhanush_emails", "dh@x.com", "c@x.com")
     avo._CACHE.clear()
     assert avo.can_give(dh, "dhanush") and not avo.can_give(dh, "xavier")
+    assert not avo.can_give(dh, "ops") and not avo.can_give(xa, "ops")             # never the ops input
+    assert avo.can_give(owner, "ops") and avo.can_give(creator, "ops")
 
 
 def test_access_and_roles(local, monkeypatch):
