@@ -1356,3 +1356,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   e-mails ("Only the ops team can type here."); Creators and everyone else with Avo access can.
 - **Esc closes a full-screen photo** (11 Dec 7:15 PM, user): `avo_page._esc_closes_photo` (a keydown listener on the page,
   replaced on every run).
+
+### 11 Dec 11 PM (user-approved preview, live + trial): open lots first; City + Facility dropdowns
+
+- **Production Detail Process**: the lots are listed **Open** first (Not started, then In process) and **Submitted**
+  below, table order kept inside each part (`processed2._body`, `_rank`). The per-executive header strips are gone;
+  with "All" chosen each card names its executive; the Executive pills still filter.
+- **Production sheet and Batching sheet**: **Dispatch City** and **Facility** are dropdowns side by side
+  (`production._filtered`; Facility only for a city that has facilities, default "All facilities"). A facility shows
+  only the indents placed at it (`config.facility_of`); the label of the downloads carries it. On the Batching
+  sheet the filter is applied to the rows of the page and its downloads (`bs_facility`); the **Batching_Sheet tab is
+  still written with every facility**, and the hourly mail and the BLR dispatch sheet are unchanged.
+- Not done (user: "let's not change the sheet"): column P of "Auto New" stays a number.

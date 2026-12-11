@@ -31,7 +31,10 @@ def _fmt_date(d: str) -> str:
         return d
 
 
-def _filtered(user: User, prefix: str):
+ALL_FAC = "All facilities"
+
+
+def _filtered(user: User, prefix: str, by_facility: bool = True):
     """Shared filters. Returns (lines, summary, label) or None when there is
     nothing to show (a message has been written)."""
     try:
@@ -77,21 +80,35 @@ def _filtered(user: User, prefix: str):
             if pk != ALL_DATES:
                 d = pk
     cities = sorted(current["city"].unique())
+    box = st.columns([1, 1, 2])         # 11 Dec (user): City and Facility as dropdowns
     if not user.sees_all_cities and len(user.cities) == 1:
         city = user.cities[0]               # mapped to one city: no city filter
-        st.markdown(f"<span class='mt-muted'>City</span>&nbsp; <b>{city}</b>", unsafe_allow_html=True)
+        box[0].markdown(f"<span class='mt-muted'>City</span><br><b>{city}</b>", unsafe_allow_html=True)
     else:
         ck = f"{prefix}_city"
         if st.session_state.get(ck) not in ["All cities"] + cities:
             st.session_state[ck] = "All cities"
-        city = st.pills("Dispatch City", ["All cities"] + cities, key=ck) or "All cities"
+        city = box[0].selectbox("Dispatch City", ["All cities"] + cities, key=ck) or "All cities"
+    one = None if city == "All cities" else city
+    facs = config.facilities(one) if one else []
+    fac = ""
+    if facs:                                # only a city that has facilities (Bangalore, Mumbai)
+        fk = f"{prefix}_fac"
+        if st.session_state.get(fk) not in [ALL_FAC] + facs:
+            st.session_state[fk] = ALL_FAC
+        pick = box[1].selectbox("Facility", [ALL_FAC] + facs, key=fk) or ALL_FAC
+        fac = "" if pick == ALL_FAC else pick
+    st.session_state[f"{prefix}_facility"] = fac
     scope = indents.scope_text(user)
-    lines = filter_lines(current, delivery_date=None if d == ALL_DATES else d,
-                         city=None if city == "All cities" else city, allowed_ids=None)
-    st.session_state[f"{prefix}_ctx"] = (current, d, None if city == "All cities" else city)
-    label = "_".join(x for x in ("all-dates" if d == ALL_DATES else d,
-                                 "" if city == "All cities" else city) if x)
-    st.session_state[f"{prefix}_desc"] = f"Delivery: {_fmt_date(d)}   City: {city}   All customers   Scope: {scope}"
+    lines = filter_lines(current, delivery_date=None if d == ALL_DATES else d, city=one, allowed_ids=None)
+    if fac and by_facility and not lines.empty:     # the indents placed at this facility only
+        own = lines["facility"] if "facility" in lines.columns else [""] * len(lines)
+        lines = lines[[config.facility_of(c, f) == fac for c, f in zip(lines["city"], own)]]
+    st.session_state[f"{prefix}_ctx"] = (current, d, one)
+    label = "_".join(x for x in ("all-dates" if d == ALL_DATES else d, one or "", fac) if x)
+    st.session_state[f"{prefix}_desc"] = (f"Delivery: {_fmt_date(d)}   City: {city}"
+                                          + (f"   Facility: {fac}" if fac else "")
+                                          + f"   All customers   Scope: {scope}")
     if lines.empty:
         st.info("No indents for these filters.")
         return None
@@ -534,7 +551,7 @@ def render_batching(user: User) -> None:
     common.show_flash()
     if not _guard(user):
         return
-    res = _filtered(user, "bs")
+    res = _filtered(user, "bs", by_facility=False)   # the tab keeps every facility; the page filters below
     if res is None:
         return
     lines, _, label = res
@@ -552,6 +569,14 @@ def render_batching(user: User) -> None:
         v.insert(0, "Delivery date", day)
         parts.append(transfers.add_city_and_source(add_facility(v, part), part, take))   # 5 Dec: Mumbai
     view = pd.concat(parts, ignore_index=True)
+    full = view
+    fac = st.session_state.get("bs_facility", "")
+    if fac and "Facility" in view.columns:          # 11 Dec: only this facility's rows on the page and downloads
+        view = view[view["Facility"].astype(str) == fac].reset_index(drop=True)
+        if view.empty:
+            st.info(f"No indents placed at {fac} for these filters.")
+            _sync_batching_tab(full.drop(columns=["Delivery date"]), lines)
+            return
     bat = common.numbered(view)
     has_var = bat["Variety"].astype(bool).any()
     has_src = "Take from" in bat.columns
@@ -630,7 +655,7 @@ def render_batching(user: User) -> None:
     c[2].download_button("CSV", lambda: bat.to_csv(index=False).encode("utf-8"), on_click="ignore",
                          file_name=f"batching_{label}.csv",
                          mime="text/csv", icon=":material/download:", width="stretch")
-    _sync_batching_tab(view.drop(columns=["Delivery date"]), lines)
+    _sync_batching_tab(full.drop(columns=["Delivery date"]), lines)
 
 
 def _take_from_editor(bat: pd.DataFrame, lines: pd.DataFrame, user: User) -> None:

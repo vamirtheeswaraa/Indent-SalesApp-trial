@@ -331,28 +331,35 @@ def _body(its: dict, box: dict, lines, day: str, city: str, user: User, closed: 
                         format_func=lambda n: f"{n} · {len(its) if n == ALL else count[n]}") or ALL
     shown = names if pick == ALL else [pick]
     cur = st.session_state.get("p2_open")
-    for name in shown:
-        keys = [k for k, it in its.items() if _ex(it) == name]
-        done = sum(1 for k in keys if box[k]["status"] == "submitted")
-        boxes = sum(pr._f(its[k]["boxes_moved"]) for k in keys)
-        at = _clock(max((its[k].get("last_at", "") for k in keys), default=""))
-        st.markdown(f"<div class='p2-hd'>{name}<span>{'Last given ' + at + ' · ' if at else ''}{len(keys)} SKU"
-                    f"{'' if len(keys) == 1 else 's'} · {boxes:g} boxes · {done} of {len(keys)} submitted</span>"
-                    "</div>", unsafe_allow_html=True)
-        for k in keys:
+
+    def _rank(k: str) -> int:           # 11 Dec: open lots on top (not started, in process), submitted last
+        e = box[k]
+        if e["status"] == "submitted":
+            return 2
+        return 1 if (_plain(e)["lines"] or any(_plain(e)["tbl"].values())) else 0
+
+    keys = [k for k, it in its.items() if _ex(it) in shown]
+    order = sorted(keys, key=_rank)     # stable: the table order is kept inside each part
+    parts = [("Open", [k for k in order if _rank(k) < 2]), ("Submitted", [k for k in order if _rank(k) == 2])]
+    for title, ks in parts:
+        if not ks:
+            continue
+        boxes = sum(pr._f(its[k]["boxes_moved"]) for k in ks)
+        at = _clock(max((its[k].get("last_at", "") for k in ks), default=""))
+        st.markdown(f"<div class='p2-hd'>{title} · {len(ks)}<span>{'Last given ' + at + ' · ' if at else ''}"
+                    f"{boxes:g} boxes · {len(parts[1][1])} of {len(keys)} submitted</span></div>",
+                    unsafe_allow_html=True)
+        for k in ks:
             it, e = its[k], box[k]
             is_open = cur == k
-            started = bool(_plain(e)["lines"] or any(_plain(e)["tbl"].values()))
-            if e["status"] == "submitted":
-                stt, col = "Submitted", "background:#EAF3DE;color:#27500A"
-            elif started:
-                stt, col = "In process", "background:#FAEEDA;color:#633806"
-            else:
-                stt, col = "Not started", "background:#F1F5F9;color:#475569"
+            stt, col = (("Not started", "background:#F1F5F9;color:#475569"),
+                        ("In process", "background:#FAEEDA;color:#633806"),
+                        ("Submitted", "background:#EAF3DE;color:#27500A"))[_rank(k)]
+            who = f"{_ex(it)} · " if pick == ALL else ""
             with st.container(key=f"p2t_{'on' if is_open else 'off'}_{_iid(day, city, k)}"):
                 c = st.columns([4, 1.4, 1], vertical_alignment="center")
                 c[0].markdown(f"<div class='p2-tn'>Table {it['table_no']} · {_name(it)}</div><div class='p2-tx'>"
-                              f"Taken: {_taken(it)}{_short(it, e)}</div>", unsafe_allow_html=True)
+                              f"{who}Taken: {_taken(it)}{_short(it, e)}</div>", unsafe_allow_html=True)
                 c[1].markdown(f"<span class='p2-st' style='{col}'>{stt}</span>", unsafe_allow_html=True)
                 word = "▲ Close" if is_open else ("✎ Edit" if e["status"] == "submitted" else "▼ Open")
                 if c[2].button(word, key=f"p2_tog_{_iid(day, city, k)}", width="stretch", disabled=locked):
