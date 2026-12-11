@@ -585,11 +585,13 @@ def add_facility(view: pd.DataFrame, lines: pd.DataFrame) -> pd.DataFrame:
         return view
     k = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
     fac = lines["facility"] if "facility" in lines.columns else [""] * len(lines)
-    known = {(k(ci), k(c), k(s)): config.facility_of(ci, f)
-             for ci, c, s, f in zip(lines["city"], lines["customer"], lines["store"], fac)}
+    known, by_sku = {}, {}
+    for ci, c, s, n, f in zip(lines["city"], lines["customer"], lines["store"], lines["customer_sku_name"], fac):
+        known[(k(ci), k(c), k(s))] = by_sku[(k(ci), k(c), k(s), k(n))] = config.facility_of(ci, f)
     out = view.copy()
-    vals = [known.get((k(ci), k(c), k(s))) or config.facility_of(ci)
-            for ci, c, s in zip(out["City"], out["Customer"], out["Delivery point"])]
+    # 11 Dec: by SKU first: one store can be served from two facilities the same day (Zepto Bangalore)
+    vals = [by_sku.get((k(ci), k(c), k(s), k(n))) or known.get((k(ci), k(c), k(s))) or config.facility_of(ci)
+            for ci, c, s, n in zip(out["City"], out["Customer"], out["Delivery point"], out["Customer SKU Name"])]
     out.insert(list(out.columns).index("City") + 1, "Facility", vals)
     return out
 

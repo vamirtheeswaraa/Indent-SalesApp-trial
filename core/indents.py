@@ -70,6 +70,9 @@ def find_duplicate(df: pd.DataFrame, header: IndentHeader, exclude_id: str = "")
     if not m.empty and "customer_city" in m.columns:   # 5 Dec: Zepto Mumbai and Zepto Ahmedabad are two indents
         want = _norm(config.customer_city_of(header.city, header.customer_city))
         m = m[[_norm(config.customer_city_of(c, x)) == want for c, x in zip(m["city"], m["customer_city"])]]
+    if not m.empty and "facility" in m.columns and config.facility_split(header.city):   # 11 Dec: per facility
+        want = _norm(config.facility_of(header.city, header.facility))
+        m = m[[_norm(config.facility_of(header.city, x)) == want for x in m["facility"]]]
     if not m.empty and "status" in m.columns:    # 6 Dec (user): once its PO is frozen, a new indent may be placed
         m = m[m["status"].astype(str).str.strip() != "Frozen"]
     return None if m.empty else str(m["indent_id"].iloc[0])

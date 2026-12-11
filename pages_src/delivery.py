@@ -171,8 +171,6 @@ def _duplicate_notice(hdr) -> bool:
 
 def _my_stores(m: Masters, city: str, customer: str) -> list[str]:
     """Stores of this city + customer the user may use (store-limited sales users)."""
-    fac = _facility(city)
-    direct = config.is_direct_facility(fac) and not typed_store(city)   # Spar / Fusion Huskur
     stores = m.stores_for(city, customer) if city and customer else []
     names = {" ".join(x.split()).casefold() for x in config.facilities(city)}
     stores = [x for x in stores if " ".join(x.split()).casefold() not in names]
@@ -182,8 +180,7 @@ def _my_stores(m: Masters, city: str, customer: str) -> list[str]:
     allowed = {x.casefold() for x in (u.get("stores") or [])}
     if u.get("role") not in ("owner", "owner_full") and allowed:
         stores = [x for x in stores if " ".join(x.split()).casefold() in allowed]
-    if direct and customer:     # 8 Dec (user): the facility itself comes first (the default), then the store names
-        stores = [fac] + stores
+    # 11 Dec (user): a facility name is never a Cux delivery point, at Spar / Fusion Huskur too
     new = new_party()
     if new and _same(new["city"], city) and _same(new["customer"], customer) and \
             not any(_same(x, new["store"]) for x in stores):
@@ -347,6 +344,9 @@ def _placed_map(day: str, city: str, customer: str) -> dict[str, tuple[str, str]
     norm = lambda v: " ".join(str(v).split()).casefold()  # noqa: E731
     sub = cur[(cur["delivery_date"].astype(str) == day) & (cur["city"].map(norm) == norm(city))
               & (cur["customer"].map(norm) == norm(customer))]
+    if config.facility_split(city) and "facility" in sub.columns:   # 11 Dec: only this facility's indents
+        mine = norm(_facility(city))
+        sub = sub[[norm(config.facility_of(city, x)) == mine for x in sub["facility"]]]
     out = {}
     for r in sub.drop_duplicates("indent_id").itertuples():
         out[norm(r.store)] = (r.indent_id, r.status)
@@ -533,9 +533,7 @@ def _dropdown_header(m: Masters, ind) -> None:
     if direct and not typed_store(hdr.city) and hdr.store != "" and not hdr.customer:
         state.set_header_field("store", "")
         hdr = state.header()
-    if direct and not typed_store(hdr.city) and hdr.customer and not hdr.store:
-        state.set_header_field("store", hdr.facility)
-        hdr = state.header()
+    # 11 Dec (user): the facility itself is never a delivery point
     customers = _my_customers(m, hdr.city)
     stores, placed = [], {}
     if hdr.customer:

@@ -447,6 +447,15 @@ def facility_of(city: str, value="") -> str:
     return f[0] if f else ""
 
 
+def facility_split(city: str) -> bool:
+    """11 Dec (user, Bangalore): the same store can get one indent per facility on a day (Zepto
+    Yalachanayakanapura from Cheemasandra and from Fusion). Secret `facility_split_cities`."""
+    v = get("facility_split_cities", ["Bangalore"])
+    v = [v] if isinstance(v, str) else list(v or [])
+    c = _ckey(city)
+    return bool(c) and bool(facilities(city)) and any(_ckey(w) and _ckey(w) in c for w in v)
+
+
 def _by_city_word(key: str, default: dict, city: str) -> list[str]:
     """A secret {word of the city: [names]} -> the names for this city ([] when none)."""
     v = get(key, default)

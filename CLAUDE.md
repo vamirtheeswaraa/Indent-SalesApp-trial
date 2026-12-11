@@ -1273,3 +1273,27 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Ops reply is now "Ops input"**: open any time, also before Xavier / Dhanush (`avo.save_response` no longer needs
   an input). Action output under it after a thin line. Summary column "Ops input" (`avo.SUMMARY_COLS`).
 - `ui_tests/avo_check.py`: 37 checks ok 11 Dec 13:25.
+
+### 11 Dec (user, live): Bangalore Zepto template upload; facility is never a delivery point
+
+- **Zepto indent file box** on Create indent (Bangalore · Zepto only, new indents; secret `zepto_template_cities`;
+  `core/zepto_blr.py`, `pages_src/zepto_blr.py`, tests `tests/test_zepto_blr.py` with the two templates in
+  `tests/data/`). Template: top row = date | PO | "ZEPTO INDENT ( CHEEMASANDRA )" / "( FUSION )"; heads
+  CUSTOMER SKU NAME / PRODUCT NAME | CHOLAPPANAHALLI | YALACHANAYAKANAPURA | STOCK AVAILABILITY | PACKED | BUFFER |
+  UOM | GRAMS | packsize | Bloom Sticker | SPEC | Foam. **One indent per store column with a qty** (columns right
+  after the name, matched to the Zepto stores, small spelling slips allowed). **Facility = the top row when
+  readable** (FUSION → PTP_Fusion_Huskur, CHEEMASANDRA → PTP_Cheemchandra; a notice when it differs from the pills),
+  else the facility chosen. Our SKU = name + packsize + UOM ("Kiwi Green", 3, PIECE → "3PC - Kiwi Green"; saved
+  links, then close name, else picked). **Spec** = the SPEC column; blank → must be typed before Submit. GRAMS /
+  Bloom Sticker / Foam prefill the **Remark**; saved as "spec / remark" (10 Dec style). Rows with 0 everywhere and
+  the total row are left out. File date ≠ delivery date chosen → a tick is needed. Time = the store's usual time
+  (Delivery times), else the one picked. All stores are checked before any is saved.
+- **One indent per city + customer + store + date + facility in Bangalore** (`config.facility_split`, secret
+  `facility_split_cities`; `indents.find_duplicate`), so Yalachanayakanapura can have a Cheemasandra and a Fusion
+  indent the same day. The store pills' "placed / PO done" mark counts only the chosen facility's indents. Batching
+  sheet / BLR dispatch sheet take a row's Facility by SKU first (`add_facility`, `dispatch_sync`); the same SKU for
+  the same store from two facilities on one day is still one row (not seen: the two files carry different fruit).
+- **A facility name is never a Cux delivery point** (user; undoes the facility pill of 8 Dec): at PTP_Spar /
+  PTP_Fusion_Huskur only the customer's stores are offered (＋ Add store location for a new one) and nothing is
+  picked by default. Old indents saved with the facility as the store (e.g. Zepto IN-215, IN-234; Reliance IN-246)
+  still open for edit; their data was not changed.

@@ -225,10 +225,14 @@ def build(lines: pd.DataFrame, m, days: list[str], city_set: set[str] | None = N
     for day, part in cur.groupby("delivery_date", sort=True):
         v = with_po(batching(part, m), po_qty, po_ids, [e for e in extras if e["day"] == day])
         v.insert(0, "Delivery date", str(day)[:10])
-        fac = {(_cf(c), _cf(s)): config.facility_of(ci, f) for ci, c, s, f in
-               zip(part["city"], part["customer"], part["store"], part.get("facility", [""] * len(part)))}
-        v["Facility"] = [fac.get((_cf(c), _cf(s))) or config.facility_of(ci)
-                         for ci, c, s in zip(v["City"], v["Customer"], v["Delivery point"])]
+        fac, by_sku = {}, {}
+        for ci, c, s, n, f in zip(part["city"], part["customer"], part["store"], part["customer_sku_name"],
+                                  part.get("facility", [""] * len(part))):
+            fac[(_cf(c), _cf(s))] = by_sku[(_cf(c), _cf(s), _cf(n))] = config.facility_of(ci, f)
+        v["Facility"] = [by_sku.get((_cf(c), _cf(s), _cf(n))) or fac.get((_cf(c), _cf(s)))   # 11 Dec: by SKU first
+                         or config.facility_of(ci)
+                         for ci, c, s, n in zip(v["City"], v["Customer"], v["Delivery point"],
+                                                v["Customer SKU Name"])]
         out += to_rows(v)
     return out
 
