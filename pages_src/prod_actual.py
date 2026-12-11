@@ -426,7 +426,9 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
             if pcs0 or not size:
                 _locked(r2[1], "Pcs/box", pcs0, "pcs", size)
             elif pa.pkey(parent) in pr_piece_only():     # 3 Dec (user): Kiwi is sold in pieces; type the count
-                pcs = int(r2[1].number_input("Pcs/box", min_value=0, step=1, value=None, placeholder="Pieces in a box",
+                dflt = pr_default_pcs(parent)   # 11 Dec (user): Kiwi box = 100 pcs, filled in, can be changed
+                pcs = int(r2[1].number_input("Pcs/box", min_value=0, step=1, value=int(dflt) if dflt else None,
+                                             placeholder="Pieces in a box",
                                              key=f"{k}_pcs_{origin}_{variety}_{size}") or 0)
             else:
                 r2[1].markdown("<div class='pa-l'>Pcs/box</div><div class='pa-ro'>Kg only</div>",
@@ -615,6 +617,11 @@ def _sure(changes: dict, notes: list[str], zero: dict, email: str, nonce: int) -
             apply(False)
         if c2.button("Back", width="stretch", key="pa_sure_back"):
             st.rerun()
+
+
+def pr_default_pcs(parent):
+    from core import processed
+    return processed.default_pcs(parent)
 
 
 def pr_piece_only() -> set:

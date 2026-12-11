@@ -79,6 +79,19 @@ GRAM_PARENTS = {"grapes", "blueberry", "litchi", "longan"}   # never offered pie
 EXTRA_GRAM = {"blueberry": ["125gm"]}                        # the punnet
 PIECE_GRAM = {"orange": ["250gm"]}                           # 27 Nov (user): Orange is also packed in 250 gm
 PIECE_ONLY = {"kiwi": ["1PC", "2PC", "3PC", "6PC"]}           # 3 Dec (user): Kiwi in piece lots, never gram packs
+DEFAULT_PCS = {"kiwi": 100}                                   # 11 Dec (user): a Kiwi box is 100 pieces
+
+
+def default_pcs(parent) -> float | None:
+    """Pieces per box used when a lot has none typed (secret `default_pcs_per_box` {fruit: n}; Kiwi 100)."""
+    from core.prod_actual import pkey
+    v = config.get("default_pcs_per_box", DEFAULT_PCS) or {}
+    try:
+        table = {pkey(k): float(n) for k, n in dict(v).items()}
+    except (TypeError, ValueError):
+        table = dict(DEFAULT_PCS)
+    n = table.get(pkey(parent))
+    return n if n and n > 0 else None
 
 
 def lot_choices(parent: str, piece: bool, indent_packs: list[str]) -> list[str]:

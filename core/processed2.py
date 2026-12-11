@@ -71,6 +71,8 @@ def items(raw: pd.DataFrame) -> dict[str, dict]:
     lots = raw.drop_duplicates("entry_id", keep="last").to_dict("records")
     by: dict[str, list[dict]] = {}
     for r in lots:
+        if not pr._f(r.get("pcs_per_box")) and pr.default_pcs(r.get("parent_sku")):
+            r["pcs_per_box"] = pr.default_pcs(r.get("parent_sku"))   # 11 Dec (user): Kiwi box = 100 pcs
         by.setdefault(item_key(r), []).append(r)
     out = {}
     for key, ms in by.items():

@@ -143,3 +143,19 @@ def test_kiwi_lot_needs_pcs_per_box_11_dec():
     assert "Pcs/box" not in pa.entry_errors({**e, "pcs_per_box": 100})
     assert pr.compute(10, None, 3, "3PC", {"mt_packs": 170})["mt_kg"] == 0
     assert round(pr.compute(10, 100, 3, "3PC", {"mt_packs": 170})["mt_kg"], 3) == 51
+
+
+def test_kiwi_default_100_pcs_per_box():
+    """11 Dec (user): a Kiwi box is 100 pieces: a lot saved without Pcs/box uses 100."""
+    import pandas as pd
+    from core import processed as pr
+    from core import processed2 as p2
+    assert pr.default_pcs("Kiwi") == 100 and pr.default_pcs("Apple") is None
+    raw = pd.DataFrame([{"entry_id": "a", "production_date": "2026-12-11", "city": "PTP Bangalore",
+                         "parent_sku": "Kiwi", "origin": "Iran", "variety": "Green", "brand": "", "size": "33mm",
+                         "box_kg": 10, "pcs_per_box": "", "table_no": "5", "boxes_moved": 3, "executive": "A",
+                         "stock_type": "x"}])
+    it = next(iter(p2.items(raw).values()))
+    assert it["taken_pcs"] == 300
+    t = p2.total(it, [{"pack": "3PC", "mt_packs": 170}], {})
+    assert round(t["mt_kg"], 3) == 51
