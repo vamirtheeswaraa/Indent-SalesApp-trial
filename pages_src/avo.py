@@ -699,6 +699,33 @@ def render_no_access() -> None:
 
 # ------------------------------------------------------------------ Avo Access page (Creators)
 
+def _who_gives(user: User) -> None:
+    """Creators only (11 Dec): the logins that type Xavier's / Dhanush's input."""
+    with st.container(border=True):
+        st.markdown("**Who gives the inputs** · only these logins can type them on Quality view (Creators both; "
+                    "Owners neither)")
+        for kind, label in (("xavier", "Xavier's"), ("dhanush", "Dhanush's")):
+            cur = avo.xavier_emails() if kind == "xavier" else avo.dhanush_emails()
+            a, b = st.columns([4, 1], vertical_alignment="bottom")
+            with a:
+                val = st.text_input(f"{label} e-mail", value=", ".join(cur), key=f"avx_{kind[:2]}",
+                                    placeholder="name@ninjacart.com (several: comma between)")
+            with b:
+                go = st.button("Save", key=f"avx_{kind[:2]}_go", width="stretch")
+            if go:
+                parts = [e.strip().lower() for e in val.replace(";", ",").split(",") if e.strip()]
+                if any("@" not in e for e in parts):
+                    st.error("Type a full e-mail.")
+                else:
+                    try:
+                        avo.set_setting(f"{kind}_emails", ", ".join(parts), user.email)
+                    except avo.AvoError as e:
+                        _err(e)
+                    else:
+                        common.flash("success", f"{label} e-mail saved.")
+                        st.rerun()
+
+
 def render_access(user: User) -> None:
     """10 Dec night (user): typed e-mail (no list), role Owner / Operations, department PTP / PHD / Both,
     one row per person with Edit. Creators and Avo Owners manage it."""
@@ -719,6 +746,9 @@ def render_access(user: User) -> None:
     except avo.AvoError as e:
         _err(e)
         return
+    creator = avo.is_creator(user)
+    if not creator:   # 11 Dec (user): Xavier and Dhanush are shown and changed only to Creators
+        df = df[df["Email"].map(lambda e_: avo.may_change(user, e_))]
     active = df[df["Status"].map(avo._k) != "revoked"]
     t = st.columns(4)
     t[0].markdown(_tile("People", str(len(active)), "active"), unsafe_allow_html=True)
@@ -764,6 +794,9 @@ def render_access(user: User) -> None:
             go = st.form_submit_button("Save changes" if old else "Give access", type="primary")
             st.caption("Owner: everything, incl. Xavier's input, Chambers and this page. "
                        "Operations: log, Sunday change, ops reply; cannot give Xavier's input.")
+        if go and not avo.may_change(user, old.get("Email", "") if old else email):
+            st.error("Only a Creator can change this person.")
+            go = False
         if go:
             who = old.get("Email", "") if old else email
             facs = [w.split(" · ", 1)[1] for w in whs]
@@ -780,29 +813,8 @@ def render_access(user: User) -> None:
                              "app link, their e-mail and PIN privately.")
                 st.rerun()
 
-    with st.container(border=True):
-        st.markdown("**Who gives the inputs** · only these logins can type them on Quality view (Creators both; "
-                    "Owners neither)")
-        for kind, label in (("xavier", "Xavier's"), ("dhanush", "Dhanush's")):
-            cur = avo.xavier_emails() if kind == "xavier" else avo.dhanush_emails()
-            a, b = st.columns([4, 1], vertical_alignment="bottom")
-            with a:
-                val = st.text_input(f"{label} e-mail", value=", ".join(cur), key=f"avx_{kind[:2]}",
-                                    placeholder="name@ninjacart.com (several: comma between)")
-            with b:
-                go = st.button("Save", key=f"avx_{kind[:2]}_go", width="stretch")
-            if go:
-                parts = [e.strip().lower() for e in val.replace(";", ",").split(",") if e.strip()]
-                if any("@" not in e for e in parts):
-                    st.error("Type a full e-mail.")
-                else:
-                    try:
-                        avo.set_setting(f"{kind}_emails", ", ".join(parts), user.email)
-                    except avo.AvoError as e:
-                        _err(e)
-                    else:
-                        common.flash("success", f"{label} e-mail saved.")
-                        st.rerun()
+    if creator:
+        _who_gives(user)
     show = st.segmented_control("Show", ["All"] + avo.DEPT_CHOICES, default="All", key="avx_show") or "All"
     view = df if show == "All" else df[df["Department"] == show]
     if view.empty:

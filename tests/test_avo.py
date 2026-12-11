@@ -224,3 +224,13 @@ def test_owners_have_avo_without_a_row():
     assert avo.can_open(owner) and avo.is_admin(owner) and avo.role_of(owner) == "Owner"
     assert avo.departments_of(owner) == list(avo.DEPARTMENTS)
     assert not avo.can_open(sales)
+
+
+def test_xavier_and_dhanush_only_for_creators(local):
+    from types import SimpleNamespace as U
+    avo.set_setting("dhanush_emails", "dh@x.com", "c@x.com")
+    avo._CACHE.clear()
+    creator, owner = U(role="owner_full", email="c@x.com"), U(role="owner", email="b@x.com")
+    for e in ("dh@x.com", "Xavier@Ninjacart.com"):
+        assert avo.may_change(creator, e) and not avo.may_change(owner, e)
+    assert avo.may_change(owner, "ops@x.com")

@@ -853,6 +853,15 @@ def xavier_emails() -> list[str]:
     return _emails("xavier_emails", XAVIER_DEFAULT)
 
 
+def protected_emails() -> set[str]:
+    """11 Dec (user): Xavier and Dhanush are seen and changed on Avo Access only by Creators."""
+    return {_k(e) for e in xavier_emails() + dhanush_emails()}
+
+
+def may_change(user, email: str) -> bool:
+    return is_creator(user) or _k(email) not in protected_emails()
+
+
 def can_give(user, kind: str) -> bool:
     """11 Dec (user): Xavier's input only Xavier, Dhanush's input only Dhanush (their e-mails on Access), and
     Creators both. Owners (MT or Avo) give neither."""

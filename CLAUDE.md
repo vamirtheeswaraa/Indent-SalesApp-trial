@@ -1347,3 +1347,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Xavier's input only Xavier, Dhanush's input only Dhanush, Creators both; Owners (MT or Avo) neither**
   (`avo.can_give`). Logins per input on Avo Access → "Who gives the inputs" (Avo_Settings `xavier_emails`, default
   xavier@ninjacart.com; `dhanush_emails` = dhanushchandra@ninjacart.com, set 11 Dec). Others see "Only X can type here".
+- **Xavier and Dhanush on Avo Access only for Creators** (11 Dec 6:20 PM, user): their rows are hidden from everyone
+  else (Avo Owners included) and only a Creator can change them (`avo.protected_emails`, `may_change`); the "Who gives
+  the inputs" box is Creators only.
