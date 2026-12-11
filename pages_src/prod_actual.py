@@ -4,12 +4,11 @@ Fruit (parent SKU) is the only header; everything else is picked from short drop
 (Brand can also be typed). Entries collect in a preview list and are saved together."""
 from __future__ import annotations
 
-import uuid
 
 import pandas as pd
 import streamlit as st
 
-from core import config, mapping_sheet, masters
+from core import config, indents, mapping_sheet, masters
 from core import prod_actual as pa
 from core.auth import User
 from core.sheets import SheetError, get_backend
@@ -19,19 +18,16 @@ BLANK = "—"
 TABLES = [str(i) for i in range(1, 11)]
 
 CSS = """<style>
-/* 1 Dec (user-approved design): laptop = plain white form (caps section heads, labels on the left);
-   phone = one card per step, two boxes a row, progress + buttons at the bottom */
-.st-key-pa_card {border:1px solid #E3E8F0; border-radius:22px; padding:22px 24px; background:#FFFFFF;
-  box-shadow:0 10px 30px rgba(40,60,100,.08);}
-.pa-hd {display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:8px; margin-bottom:4px;}
-.pa-hd b {font-size:1.55rem; font-weight:600; letter-spacing:-.01em; color:#0E1726; line-height:1.15;}
-.pa-hd small {display:block; font-size:.86rem; color:#5B6678; font-weight:500; margin-top:3px;}
-.pa-hd span {border:1px solid #E3E8F0; color:#5B6678; border-radius:999px; padding:5px 13px; font-size:.82rem;
-  font-weight:500; white-space:nowrap;}
-.pa-sec {font-size:.8rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#0E1726;
-  text-align:left; margin:14px 0 2px 0; display:flex; align-items:center; gap:10px;}
-.pa-sec .chip {display:none; height:26px; padding:0 10px; border-radius:999px; background:#E8F0FE; color:#174EA6;
-  font-size:.76rem; font-weight:700; align-items:center; white-space:nowrap; letter-spacing:0;}
+/* 3 Dec (user-approved preview): the trial's form layout in live colours, no blue card border */
+.st-key-pa_card {border:0; padding:0; background:#FFFFFF;}
+.pa-hd {font-size:1.08rem; background:#F4F8FE; color:#0C447C; border-radius:12px; padding:10px 14px;
+  display:flex; justify-content:space-between; align-items:center; font-weight:800; flex-wrap:wrap; gap:6px;}
+.pa-hd span {background:#fff; color:#0C447C; border:1px solid #B5D4F4; border-radius:999px; padding:2px 10px;
+  font-size:0.86rem; font-weight:700;}
+.pa-sec {font-size:.82rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:#2C5496;
+  text-align:left; margin:14px 0 2px 2px; display:flex; align-items:center; gap:10px;}
+.pa-sec .chip {display:none; height:24px; padding:0 10px; border-radius:999px; background:#E6F1FB; color:#0C447C;
+  font-size:.76rem; font-weight:700; align-items:center; white-space:nowrap; letter-spacing:0; text-transform:none;}
 .st-key-pa_next {border:2px solid #639922; background:#EAF3DE; border-radius:12px; padding:10px 14px;}
 .pa-next {color:#27500A; font-size:1rem;}
 .pa-lh {font-size:0.93rem; font-weight:800; color:#475569; text-align:center;}
@@ -45,49 +41,53 @@ CSS = """<style>
 .pa-ex {background:#F4F8FE; color:#0C447C; border:1px solid #B5D4F4; border-radius:10px; padding:6px 12px;
   font-weight:800; margin:10px 0 4px 0; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;}
 .pa-ex span {font-weight:700; font-size:0.88rem; color:#185FA5;}
-.st-key-pa_card [data-testid="stWidgetLabel"] p {font-size:.8rem; font-weight:600; color:#5B6678;}
+.st-key-pa_card [class*="_go"] button {background:#1F6B4A; border-color:#1F6B4A; color:#fff; font-weight:800;}
+.st-key-pa_card [data-testid="stWidgetLabel"] p {font-size:.86rem; font-weight:700; color:#475569;}
 .st-key-pa_card [data-baseweb="select"] > div, .st-key-pa_card [data-testid="stNumberInputContainer"],
-.st-key-pa_card [data-testid="stTextInputRootElement"] {border:1px solid #D5DDE8; border-radius:12px; background:#fff;}
+.st-key-pa_card [data-testid="stTextInputRootElement"] {border:1px solid #c9d3e0; border-radius:12px; background:#fff;}
+.st-key-pa_card [data-baseweb="select"] div, .st-key-pa_card input {font-weight:600;}
 .st-key-pa_card button[data-testid="stNumberInputStepUp"],
 .st-key-pa_card button[data-testid="stNumberInputStepDown"] {display:none;}
-.pa-l {font-size:.8rem; font-weight:600; color:#5B6678; text-align:left; margin-bottom:6px;}
-.pa-ro {height:42px; border-radius:12px; background:#F4F7FB; display:flex; align-items:center; justify-content:flex-start;
-  padding:0 12px; gap:6px; font-weight:600; font-size:.86rem; color:#5B6678; cursor:not-allowed;}
-.pa-ro.has {color:#0E1726; font-size:1rem;}
-.pa-ro .sm, .pa-hd-m {display:none;}
-.pa-ro small {font-size:.72rem; color:#5B6678; font-weight:600;}
+.pa-l {font-size:.86rem; font-weight:700; color:#475569; text-align:left; margin-bottom:6px;}
+.pa-ro {height:42px; border-radius:12px; background:#E6F1FB; display:flex; align-items:center; justify-content:flex-start;
+  padding:0 12px; gap:6px; font-weight:800; color:#0C447C; cursor:not-allowed;}
+.pa-ro small {font-size:0.72rem; color:#185FA5; font-weight:700;}
 .pa-ro.miss {background:#FCEBEB; color:#791F1F;}
-.pa-prog b {font-size:.84rem; font-weight:600; color:#0E1726;}
-.pa-prog span {font-size:.8rem; color:#8A4B00; margin-left:8px;}
-.pa-prog .bar {height:6px; border-radius:3px; background:#E3E8F0; margin-top:8px; overflow:hidden;}
-.pa-prog .bar div {height:6px; border-radius:3px; background:#0B63D6;}
-.st-key-pa_foot {border-top:1px solid #E3E8F0; margin-top:14px; padding-top:14px;}
-.pa-sub {font-size:.86rem; color:#174EA6; font-weight:600; text-align:left; margin:6px 0 0 0;}
+.st-key-pa_foot {border-top:1px solid #E3E8F0; margin-top:14px; padding-top:12px;}
+.pa-todo {background:#FAEEDA; color:#633806; border-radius:999px; padding:4px 12px; font-size:0.94rem; font-weight:700;}
+.pa-bar {height:6px; border-radius:3px; background:#E3E8F0; margin-top:10px; overflow:hidden;}
+.pa-bar div {height:6px; border-radius:3px; background:#2563EB;}
+.pa-sub {font-size:0.9rem; color:#185FA5; font-weight:700; text-align:left; margin:6px 0 0 0;}
+.st-key-pa_card [class*="_add"] button {background:#2563EB; border-color:#2563EB; color:#fff;
+  font-weight:800;}
+/* 9 Dec (user): date and city = two dark dropdowns side by side; fruits in one row that scrolls sideways */
+.st-key-pa_top [data-testid="stSelectbox"] [role="group"] {background:#1f2329 !important; border-color:#1f2329 !important;
+ border-radius:999px !important;}
+.st-key-pa_top [data-testid="stSelectbox"] input {color:#fff !important; -webkit-text-fill-color:#fff !important;
+ font-weight:700 !important;}
+.st-key-pa_top [data-testid="stSelectbox"] input::placeholder {color:#c9ccd1 !important; -webkit-text-fill-color:#c9ccd1 !important;}
+.st-key-pa_top [data-testid="stSelectbox"] svg {fill:#fff !important; color:#fff !important;}
+.st-key-pa_fruits div:has(> button) {flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none;
+ padding-bottom:4px;}
+.st-key-pa_fruits div:has(> button)::-webkit-scrollbar {display:none;}
+.st-key-pa_fruits button {flex:0 0 auto !important; white-space:nowrap;}
+[class*="st-key-pa_exdel_"] button {min-height:40px; padding:0 8px; color:#b42318; font-size:18px; line-height:1;}
 @media (max-width: 640px) {
-  .st-key-pa_card {border:0; box-shadow:none; padding:0; background:transparent;}
-  /* 1 Dec 2:40 PM (user: exactly like the phone design) */
-  .stApp:has(.st-key-pa_card) {background:#F7F9FC !important;}
-  .pa-hd {display:none;}
-  .pa-hd-m {display:block; padding:0 4px 2px;}
-  .pa-hd-m b {font-size:1.5rem; font-weight:600; letter-spacing:-.01em; color:#0E1726;}
-  .pa-hd-m i {font-style:normal; font-size:.86rem; color:#5B6678; margin-left:10px;}
-  .pa-hd-m small {display:block; font-size:.8rem; color:#5B6678; margin-top:2px;}
-  .pa-ro .lg {display:none;} .pa-ro .sm {display:inline;}
-  .pa-prog span {display:none;} .pa-prog {padding-bottom:14px;}
-  .st-key-pa_foot [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:.6rem !important;}
-  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important; flex:0 0 auto !important;}
-  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(1) {order:1;}
-  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(3) {order:2;}
-  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div:nth-child(2) {order:3;}
-  .st-key-pa_card [class*="st-key-pa_step_"] {border:1px solid #E3E8F0; border-radius:20px; padding:14px 14px 16px;
-    background:#fff; box-shadow:0 10px 30px rgba(40,60,100,.08); margin-top:10px;}
-  .pa-sec {text-transform:none; letter-spacing:0; font-size:.92rem; font-weight:600; margin:0 0 4px 0;}
+.st-key-pa_card [class*="st-key-pa_exrow"] [data-testid="stHorizontalBlock"] > div:first-child {width:100% !important; min-width:100% !important; flex:1 1 100% !important;}
+.st-key-pa_card [class*="st-key-pa_exrow"] [data-testid="stHorizontalBlock"] > div:last-child {display:none !important;}
+ .st-key-pa_top [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:.5rem !important;}
+ .st-key-pa_top [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:50% !important;
+ flex:1 1 50% !important;}
+ .st-key-pa_top [data-testid="stHorizontalBlock"] > div:nth-child(3) {display:none !important;}
   .pa-sec .chip {display:inline-flex;} .pa-sec .num {display:none;}
+  .pa-sec {text-transform:none; letter-spacing:0; font-size:.95rem; margin:0 0 4px 0;}
+  .st-key-pa_card [class*="st-key-pa_step_"] {border:1px solid #E3E8F0; border-radius:16px; padding:12px 12px 14px;
+    background:#fff; margin-top:10px;}
   .st-key-pa_card [class*="st-key-pa_step_"] [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important; gap:.6rem !important;}
   .st-key-pa_card [class*="st-key-pa_step_"] [data-testid="stHorizontalBlock"] > div {
     min-width:calc(50% - .3rem) !important; width:calc(50% - .3rem) !important; flex:1 1 calc(50% - .3rem) !important;}
-  .st-key-pa_foot {border:1px solid #E3E8F0; border-radius:20px; padding:14px; background:#fff;
-    box-shadow:0 10px 30px rgba(40,60,100,.08);}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:.6rem !important;}
+  .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important;}
 }
 </style>"""
 
@@ -111,11 +111,11 @@ def _typed(label: str, opts: list[str], key: str, hint: str) -> str:
 
 
 def _new_name(city: str, name: str, names: list[str]) -> None:
-    """1 Dec (user): a name typed into the Executive name box that is not on this city's list is saved for
-    the city at once (once per session), as the old '+ Add name' box did."""
+    """A name typed into the Executive name box that is not on this city's list is saved for the city at once
+    (once per session) and shows in the list straight away (9 Dec). Number-only text is never saved."""
     done = st.session_state.setdefault("pa_exec_added", set())
     key = (city.casefold(), name.casefold())
-    if not name or key in done or name.casefold() in {x.casefold() for x in names}:
+    if not name or key in done or name.casefold() in {x.casefold() for x in names} or not pa.valid_name(name):
         return
     u = st.session_state.get("user") or {}
     try:
@@ -124,6 +124,86 @@ def _new_name(city: str, name: str, names: list[str]) -> None:
         st.toast(f"Name not saved: {e}", icon="⚠️")
         return
     done.add(key)
+    c = city.casefold()
+    st.session_state.setdefault("pa_exec_extra", {}).setdefault(c, []).append(name)
+    st.session_state.setdefault("pa_exec_gone", {}).get(c, set()).discard(name.casefold())
+    st.toast(f"Added {name} to {city}", icon="✅")
+
+
+def _exec_names(city: str, names: list[str]) -> list[str]:
+    """The city's names + names added this session − names removed this session."""
+    c = city.casefold()
+    extra = st.session_state.get("pa_exec_extra", {}).get(c, [])
+    gone = st.session_state.get("pa_exec_gone", {}).get(c, set())
+    seen, out = set(), []
+    for n in list(names) + list(extra):
+        if n.casefold() in gone or n.casefold() in seen:
+            continue
+        seen.add(n.casefold())
+        out.append(n)
+    return sorted(out, key=str.casefold)
+
+
+def _on_exec(city: str, names: list[str], ek: str) -> None:
+    name = " ".join(str(st.session_state.get(ek) or "").split())
+    if not name or name.casefold() in {x.casefold() for x in names}:
+        return    # a name already on the list can always be chosen (so an old wrong one can be removed)
+    if not pa.valid_name(name):
+        st.session_state[ek] = None
+        st.session_state["pa_ex_bad"] = name
+        return
+    _new_name(city, name, names)
+
+
+@st.dialog("Remove this name?")
+def _remove_exec(city: str, name: str, ek: str) -> None:
+    st.markdown(f"Remove **{name}** from the {city} executive list? Lots already saved keep the name.")
+    a, b = st.columns(2)
+    if a.button("Remove", type="primary", key="pa_exrm_yes", width="stretch"):
+        try:
+            pa.remove_executive(get_backend(), city, name)
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Not removed: {e}")
+            return
+        c, n = city.casefold(), name.casefold()
+        st.session_state.setdefault("pa_exec_gone", {}).setdefault(c, set()).add(n)
+        extra = st.session_state.setdefault("pa_exec_extra", {})
+        extra[c] = [x for x in extra.get(c, []) if x.casefold() != n]
+        st.session_state.setdefault("pa_exec_added", set()).discard((c, n))
+        st.session_state["pa_ex_clear"] = ek
+        st.toast(f"Removed {name}", icon="🗑️")
+        st.rerun()
+    if b.button("Cancel", key="pa_exrm_no", width="stretch"):
+        st.rerun()
+
+
+def _exec_box(city: str, names: list[str], ek: str, k: str) -> str:
+    """Executive name: choose, or type a new name (added at once); × removes the chosen name (laptop only)."""
+    if st.session_state.get("pa_ex_clear") == ek:
+        st.session_state.pop("pa_ex_clear", None)
+        st.session_state[ek] = None    # set (not pop), so the box really shows empty
+    names = _exec_names(city, names)
+    cur = st.session_state.get(ek)
+    opts = names + ([cur] if cur and cur not in names else [])
+    with st.container(key=f"pa_exrow_{k}"):
+        c = st.columns([5, 1], gap="small", vertical_alignment="bottom")
+        v = c[0].selectbox("Executive name", opts, key=ek, index=None, placeholder="Choose or type new",
+                           accept_new_options=True, on_change=_on_exec, args=(city, names, ek))
+        person = " ".join(str(v or "").split())
+        known = bool(person) and person.casefold() in {x.casefold() for x in names}
+        if c[1].button("×", key=f"pa_exdel_{pa.pkey(city)}", disabled=not known,
+                       help="Remove this name from the city's list"):
+            _remove_exec(city, person, ek)
+    bad = st.session_state.pop("pa_ex_bad", None)
+    if bad:
+        st.caption(f":red[“{bad}” is not a name: type the person's name.]")
+    return person
+
+
+def _sec(n: int, title: str) -> str:
+    """Section head: '1 · TITLE' on a laptop, a 'Step 1' chip + title on a phone (CSS picks one)."""
+    return (f"<div class='pa-sec'><span class='chip'>Step {n}</span><span><span class='num'>{n} · </span>"
+            f"{title}</span></div>")
 
 
 def _fk() -> str:
@@ -131,90 +211,10 @@ def _fk() -> str:
     return f"pa_parent_{st.session_state.get('pa_fruit_n', 0)}"
 
 
-def _pending() -> list[dict]:
-    return st.session_state.setdefault("pa_rows", [])
-
-
-def _preview_df(rows: list[dict]) -> pd.DataFrame:
-    return pd.DataFrame([{"Fruit": r["parent_sku"], "Origin": r["origin"], "Variety": r["variety"],
-                          "Brand name": r["brand"], "Spec size": r["size"], "Box kg": r["box_kg"], "Pcs/box": r["pcs_per_box"] or "",
-                          "Executive": r.get("executive", ""), "Table": r["table_no"],
-                          "Number of boxes": r["boxes_moved"], "Stock": r["stock_type"],
-                          "Kg on table": round(float(r["box_kg"]) * float(r["boxes_moved"]), 2)} for r in rows])
-
-
-@st.dialog("Save these entries?", width="large")
-def _confirm(rows: list[dict], user: User, nxt: str = "") -> None:
-    st.dataframe(common.numbered(_preview_df(rows)).rename(columns={"#": "No"}), hide_index=True,
-                 width="stretch")
-    c1, c2 = st.columns(2)
-    if c1.button("Save", type="primary", icon=":material/save:", width="stretch", key="pa_ok"):
-        try:
-            n = pa.save(get_backend(), [{k: v for k, v in r.items() if k not in ("added_at", "rid")} for r in rows], user.email)
-        except SheetError as e:
-            st.error(f"Not saved. {e}")
-            return
-        st.session_state["pa_rows"] = []
-        st.session_state.pop("pa_just", None)
-        common.flash("success", f"{n} entr{'y' if n == 1 else 'ies'} saved.")
-        if nxt and nxt in common.PAGES:        # Save / Proceed for production
-            st.switch_page(common.PAGES[nxt])
-        st.rerun()
-    if c2.button("Back", width="stretch", key="pa_back"):
-        st.rerun()
-
-
 def _line_name(r: dict) -> str:
     bits = [r.get("parent_sku", ""), r.get("variety", ""), r.get("size", ""), r.get("executive", ""),
             f"table {r.get('table_no', '')}", f"{pa._num(r.get('boxes_moved')) or 0:g} boxes"]
     return " · ".join(str(b) for b in bits if str(b).strip())
-
-
-def _added(rows: list[dict]) -> None:
-    """27 Nov (user): the added lines, per executive, with the table number and the number of boxes
-    editable right on the line (amber boxes) and a ✕ to take the line out. Nothing else to open."""
-    last = _last_times(rows, "executive", "added_at")
-    names = list(dict.fromkeys(str(r.get("executive") or "").strip() for r in rows))
-    with st.container(key="pa_added"):
-        for name in names:
-            mine = [r for r in rows if str(r.get("executive") or "").strip() == name]
-            boxes = sum(pa._num(r.get("boxes_moved")) or 0 for r in mine)
-            at = _clock(last.get(name, ""))
-            st.markdown(f"<div class='pa-ex'>{name}<span>{'Last given ' + at + ' · ' if at else ''}{len(mine)} SKU"
-                        f"{'' if len(mine) == 1 else 's'} · {boxes:g} boxes</span></div>", unsafe_allow_html=True)
-            h = st.columns([4.2, 1.3, 1.3, 0.6])
-            h[0].markdown("<div class='pa-lh' style='text-align:left'>Fruit taken</div>", unsafe_allow_html=True)
-            h[1].markdown("<div class='pa-lh'>Table number ✎</div>", unsafe_allow_html=True)
-            h[2].markdown("<div class='pa-lh'>Number of boxes ✎</div>", unsafe_allow_html=True)
-            for n, r in enumerate(mine, start=1):
-                rid = r.setdefault("rid", uuid.uuid4().hex[:8])
-                c = st.columns([4.2, 1.3, 1.3, 0.6], vertical_alignment="center")
-                what = " · ".join(str(x) for x in (r.get("parent_sku"), r.get("origin"), r.get("variety"),
-                                                   r.get("brand"), r.get("size"),
-                                                   f"{pa._num(r.get('box_kg')) or 0:g} kg box") if x)
-                c[0].markdown(f"<div class='pa-line'><b>{n}.</b> {what}</div>", unsafe_allow_html=True)
-                t0 = str(r.get("table_no") or "")
-                t = c[1].selectbox("Table number", TABLES, index=TABLES.index(t0) if t0 in TABLES else None,
-                                   key=f"pa_rt_{rid}", label_visibility="collapsed")
-                b = c[2].number_input("Number of boxes", min_value=0.0, step=1.0, format="%g",
-                                      value=float(pa._num(r.get("boxes_moved")) or 0), key=f"pa_rb_{rid}",
-                                      label_visibility="collapsed")
-                if t and t != t0:
-                    r["table_no"] = t
-                if b and b != (pa._num(r.get("boxes_moved")) or 0):
-                    r["boxes_moved"] = b
-                if not b:                 # an item cannot be 0: delete it or edit it
-                    z = st.columns([3, 1.2, 1.2], vertical_alignment="center")
-                    z[0].error(f"Line {n}: boxes cannot be 0. Delete the item or edit it?")
-                    if z[1].button("🗑 Delete the item", key=f"pa_rz_{rid}", width="stretch"):
-                        rows.remove(r)
-                        st.rerun()
-                    if z[2].button("✎ Edit the item", key=f"pa_re_{rid}", width="stretch"):
-                        st.session_state.pop(f"pa_rb_{rid}", None)      # back to the last number
-                        st.rerun()
-                if c[3].button("✕", key=f"pa_rx_{rid}", help="Remove this line", width="stretch"):
-                    rows.remove(r)
-                    st.rerun()
 
 
 def _clock(stamp) -> str:
@@ -245,10 +245,36 @@ def _to_top() -> None:
                     "window.parent.scrollTo(0, 0);</script>", height=0)
 
 
+def _day_pick(box):
+    """9 Dec (user): the date as a dropdown (two weeks back .. tomorrow). The day chosen is shared with the
+    other Pre-production pages, as common.day_input does."""
+    from datetime import timedelta
+    today = config.now_ist().date()
+    opts = [today + timedelta(days=d) for d in range(1, -15, -1)]
+    cur = st.session_state.get("pa_day") or st.session_state.get("o2_day") or today
+    if cur not in opts:
+        opts = sorted(set(opts) | {cur}, reverse=True)
+    if st.session_state.get("pa_day") not in opts:
+        st.session_state.pop("pa_day", None)
+    day = box.selectbox("Date", opts, key="pa_day", index=opts.index(cur),
+                        format_func=lambda d: d.strftime("%a %d %b %Y"))
+    st.session_state["o2_day"] = day
+    return day
+
+
+def _facilities(city: str) -> list[str]:
+    """9 Dec (user): Taken from facility = the city's stock facilities when set (Mumbai), else the city's own
+    facilities (Bangalore: Cheemchandra, Spar, Huskur)."""
+    try:
+        return list(config.stock_facilities(city) or config.facilities(city) or [])
+    except Exception:  # noqa: BLE001
+        return []
+
+
+
 def render(user: User, nxt: str = "") -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
-    _to_top()
     common.page_head("Pre-Production Actual", "What goes onto the grading tables: one entry per lot taken out", user)
     try:
         m = masters.load_masters()
@@ -261,12 +287,26 @@ def render(user: User, nxt: str = "") -> None:
         return
 
     cities = [c for c in m.cities() if user.sees_all_cities or user.in_my_cities(c)]
-    top = st.columns([1, 3])
-    day = common.day_input(top[0], "pa_day")
-    city = cities[0] if len(cities) == 1 else ""
-    if len(cities) > 1:       # 27 Nov (user): the city is chosen, never assumed
-        with top[1]:
-            city = st.pills("City", cities, key="pa_city") or ""
+    old = st.session_state.pop("pa_rows", None) or []      # lines added before 7 Dec's change: saved now
+    for r in old:
+        pa.add_later(get_backend(), {k: v for k, v in r.items() if k not in ("added_at", "rid")}, user.email)
+    _body(user, m, saved, brand_tab, exec_tab, parent_tab, cities)
+
+
+@st.fragment
+def _body(user: User, m, saved, brand_tab, exec_tab, parent_tab, cities: list[str]) -> None:
+    """7 Dec (user): the whole entry area is one fragment, so picking a fruit, filling the card and Add
+    redraw only this part; Add saves the line in the background and goes straight to the next fruit."""
+    _to_top()
+    with st.container(key="pa_top"):   # 9 Dec (user): date and city = two dark dropdowns side by side
+        top = st.columns([1, 1, 2])
+        day = _day_pick(top[0])
+        city = cities[0] if len(cities) == 1 else ""
+        if len(cities) > 1:  # 27 Nov (user): the city is chosen, never assumed
+            if st.session_state.get("pa_city") not in cities:
+                st.session_state.pop("pa_city", None)
+            city = top[1].selectbox("Dispatch City", cities, key="pa_city", index=None,
+                                    placeholder="Choose…") or ""
 
     ready = bool(day and city)
     sku = m.sku[m.sku["City"] == city] if city else m.sku
@@ -277,52 +317,51 @@ def render(user: User, nxt: str = "") -> None:
     if not ready:
         st.session_state.pop(_fk(), None)
     just = st.session_state.get("pa_just")
-    if just and ready and _pending() and not st.session_state.get(_fk()):
-        # 27 Nov (user): after Add it must be obvious what comes next
+    if just and ready and not st.session_state.get(_fk()):
+        # 7 Dec (user): Add is saved at once; nothing to confirm, only what comes next
         with st.container(key="pa_next"):
-            b1, b2 = st.columns([3, 1.3], vertical_alignment="center")
-            b1.markdown(f"<div class='pa-next'>✓ Added: {just}<br><b>Next: pick the next fruit below</b>, "
-                        "or save and go to production.</div>", unsafe_allow_html=True)
-            if b2.button("Save / Proceed for production", icon=":material/arrow_forward:", key="pa_go_top",
-                         type="primary", width="stretch"):
-                _confirm(_pending(), user, nxt)
+            st.markdown(f"<div class='pa-next'>✓ Added: {just}<br><b>Pick the next fruit below.</b></div>",
+                        unsafe_allow_html=True)
     elif st.session_state.get(_fk()):
         st.session_state.pop("pa_just", None)
-    parent = st.pills("Pick the next fruit from inventory" if just and _pending() else "Fruit picked from inventory",
-                      parents, key=_fk(), disabled=not ready)
+    with st.container(key="pa_fruits"):   # 9 Dec (user): one row, scrolls sideways
+        parent = st.pills("Pick the next fruit from inventory" if just else "Fruit picked from inventory",
+                          parents, key=_fk(), disabled=not ready)
     if not ready:
         st.caption("Choose the " + " and the ".join(x for x, ok in (("date", day), ("city", city)) if not ok)
                    + " first.")
     elif parent:
-        _entry_card(parent, city, day, parent_tab, saved, brand_tab, exec_tab, user, nxt)
+        _entry_card(parent, city, day, parent_tab, saved, brand_tab, exec_tab, user)
     else:
         st.caption("Pick a fruit to add what goes onto the tables.")
-
-    rows = _pending()
-    if rows:
-        st.markdown(f"#### Added · {len(rows)} to save")
-        _added(rows)
-        if st.button("Save", type="primary", icon=":material/save:", key="pa_save"):
-            _confirm(rows, user)
 
     if ready:
         _saved_today(saved, city, day, exec_tab, user)
 
 
-def _sec(n: int, title: str) -> str:
-    """Section head: '1 · TITLE' on a laptop, a 'Step 1' chip + title on a phone (CSS picks one)."""
-    return (f"<div class='pa-sec'><span class='chip'>Step {n}</span><span><span class='num'>{n} · </span>"
-            f"{title}</span></div>")
+def _usual_source(city: str, day, parent: str) -> str:
+    """5 Dec: the facility the Batching sheet says most lines of this fruit come from (delivery today or
+    tomorrow of this production day); '' when none is set."""
+    from datetime import timedelta
+    from core import transfers
+    try:
+        take = transfers.read_take_from()
+        if not take:
+            return ""
+        lines = indents.current_rows(indents.read_lines())
+    except Exception:  # noqa: BLE001 - only a default
+        return ""
+    days = [day.isoformat(), (day + timedelta(days=1)).isoformat()]
+    return transfers.usual_take_from(take, days, city, parent, lines)
 
 
 def _locked(col, label: str, val, unit: str, size: str) -> None:
     """Box kg / Pcs per box come from the master only (26 Nov, user): shown, never typed."""
     if val:
         body = f"{val:g}<small>{unit}</small> <span title='From the master'>🔒</span>"
-        cls = "pa-ro has"
+        cls = "pa-ro"
     else:
-        body, cls = (("<span class='lg'>Choose a spec size first</span><span class='sm'>Spec size first</span>",
-                      "pa-ro") if not size else ("Not in master", "pa-ro miss"))
+        body, cls = ("Choose a spec size first", "pa-ro") if not size else ("Not in master", "pa-ro miss")
     col.markdown(f"<div class='pa-l'>{label}</div><div class='{cls}'>{body}</div>", unsafe_allow_html=True)
 
 
@@ -332,13 +371,21 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
     k = f"pa_{pa.pkey(parent)}"
     only_box = False      # 27 Nov (user): a blueberry tray has pieces too (12 punnets, 1.5 kg)
     with st.container(key="pa_card"):
-        when = f"{city} · {day.strftime('%d/%m/%Y')}"
-        st.markdown(f"<div class='pa-hd'><div><b>New lot on table</b><small>{parent}</small></div>"
-                    f"<span>{when}</span></div>"
-                    f"<div class='pa-hd-m'><b>{parent}</b><i>New lot on table</i><small>{when}</small></div>",
-                    unsafe_allow_html=True)
+        st.markdown(f"<div class='pa-hd'>{parent} · new lot on table<span>{city} · {day.strftime('%d/%m/%Y')}"
+                    "</span></div>", unsafe_allow_html=True)
         s1 = st.container(key="pa_step_1")
         s1.markdown(_sec(1, "Fruit picked from inventory"), unsafe_allow_html=True)
+        facs = _facilities(city)   # 9 Dec (user): the city's own facilities, as chips; no container no.
+        taken_from = ""
+        if facs:
+            fk = f"{k}_tf"
+            if st.session_state.get(fk) not in facs:
+                st.session_state.pop(fk, None)
+                usual = _usual_source(city, day, parent)
+                if usual in facs:
+                    st.session_state[fk] = usual
+            with s1:
+                taken_from = st.pills("Taken from facility", facs, key=fk) or ""
         r1 = s1.columns(4)
         with r1[0]:
             origin = _pick("Origin", pa.choices(opts, "origin"), f"{k}_o")
@@ -363,14 +410,17 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
         s2 = st.container(key="pa_step_2")
         s2.markdown(_sec(2, "Weight of the box"), unsafe_allow_html=True)
         r2 = s2.columns(1 if only_box else 2)
+        wk = f"{k}_w_{origin}_{variety}_{size}"
         if len(weights) > 1:      # several box weights in the master: the user says which box was taken
-            wk = f"{k}_w_{origin}_{variety}_{size}"
-            w = r2[0].selectbox("Box kg", weights, index=None, placeholder="Choose the box weight", key=wk,
-                                format_func=lambda x: f"{x:g} kg")
+            w = r2[0].selectbox("Box kg", weights, index=None, placeholder="Choose or type the box weight", key=wk,
+                                format_func=lambda x: f"{float(x):g} kg", accept_new_options=True)
+        else:                     # 3 Dec (user): box weight is not locked; the master's weight is only the start
+            w = r2[0].number_input("Box kg", min_value=0.0, step=0.5, format="%g", key=wk,
+                                   value=float(weights[0]) if weights else None, placeholder="Box weight in kg")
+        try:
             box_kg = float(w or 0)
-        else:
-            box_kg = float(weights[0]) if weights else 0.0
-            _locked(r2[0], "Box kg", box_kg, "kg", size)
+        except (TypeError, ValueError):
+            box_kg = 0.0
         pcs = pcs0                # 27 Nov (user): the count is never typed; only the box weight is chosen
         if not only_box:
             if pcs0 or not size:
@@ -383,73 +433,73 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
                                unsafe_allow_html=True)
 
         s3 = st.container(key="pa_step_3")
-        s3.markdown(_sec(3, "Assign to grading executive"), unsafe_allow_html=True)
+        s3.markdown(_sec(3, "Assign box to grading executive"), unsafe_allow_html=True)
         r3 = s3.columns(4)
         names = pa.executives(exec_tab, city)
-        names += [n for n in dict.fromkeys(r.get("executive", "") for r in _pending() if r.get("city") == city)
-                  if n and n.casefold() not in {x.casefold() for x in names}]
         ek = f"pa_ex_{pa.pkey(city)}"
         with r3[0]:    # names of this city only; ＋ Add name onboards a new one for the city at once
-            person = _typed("Executive name", names, ek, "Choose or type new")
-            _new_name(city, person, names)
+            person = _exec_box(city, names, ek, k)
         table = r3[1].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
         with r3[2].container(key=f"pa_box_{k}"):
             boxes = st.number_input("Number of boxes", min_value=0.0, step=1.0, value=None,
-                                    key=f"{k}_n", placeholder="Enter number", format="%g")
+                                    key=f"{k}_n", placeholder="Enter number of box", format="%g")
         stock = r3[3].selectbox("Stock", pa.STOCK_CHOICES, index=0, key=f"{k}_st")
 
         if boxes and box_kg:
-            s3.markdown(f"<div class='pa-sub'>= {boxes * box_kg:g} kg on table "
+            st.markdown(f"<div class='pa-sub'>= {boxes * box_kg:g} kg on table "
                         f"{table or '?'}{f' · {pcs * boxes:g} pcs' if pcs else ''}</div>", unsafe_allow_html=True)
         entry = {"production_date": day.isoformat(), "city": city, "parent_sku": parent, "origin": origin,
                  "variety": variety, "brand": brand, "size": size, "box_kg": box_kg, "pcs_per_box": pcs or "",
-                 "table_no": table or "", "boxes_moved": boxes or 0, "stock_type": stock, "executive": person}
-        missing = [("Box kg (choose the weight)" if len(weights) > 1 else "Box kg (not in master)")
-                   if m == "Box kg" and size else m for m in pa.entry_errors(entry)]
+                 "table_no": table or "", "boxes_moved": boxes or 0, "stock_type": stock, "executive": person,
+                 "taken_from": taken_from, "lot_no": ""}
+        missing = pa.entry_errors(entry)
+        if facs and not taken_from:
+            missing = ["Taken from facility"] + missing
         foot = st.container(key="pa_foot")
-        f1, f2, f3 = foot.columns([2, 1, 1.5], vertical_alignment="center")
+        f1, f2 = foot.columns([2, 1], vertical_alignment="center")
         total = max(5, len(missing))
-        left = (f"<span>Still to fill: {', '.join(missing)}</span>" if missing else "")
-        f1.markdown(f"<div class='pa-prog'><b>{total - len(missing)} of {total} filled</b>{left}"
-                    f"<div class='bar'><div style='width:{max(4, round(100 * (total - len(missing)) / total))}%'></div>"
-                    "</div></div>", unsafe_allow_html=True)
+        done_pct = max(4, round(100 * (total - len(missing)) / total))
+        f1.markdown((f"<span class='pa-todo'>Still to fill: {', '.join(missing)}</span>" if missing else "")
+                    + f"<div class='pa-bar'><div style='width:{done_pct}%'></div></div>", unsafe_allow_html=True)
         # never disabled: a number just typed is taken when the button is clicked (no Enter needed)
-        if f2.button("Add another lot", icon=":material/add:", key=f"{k}_add", width="stretch"):
+        if f2.button("Add", icon=":material/add:", key=f"{k}_add", width="stretch"):
             if missing:
                 st.toast("Still to fill: " + ", ".join(missing), icon="⚠️")
             else:
-                _pending().append({**entry, "added_at": config.now_iso(), "rid": uuid.uuid4().hex[:8]})
+                # 7 Dec (user): Add = saved. The write runs in the background; the page moves on at once.
+                pa.add_later(get_backend(), entry, getattr(user, "email", ""))
                 for x in (f"{k}_n", f"{k}_t"):
                     st.session_state.pop(x, None)
                 # a fresh fruit row for the next SKU (a new key, so no fruit stays highlighted)
                 st.session_state["pa_fruit_n"] = st.session_state.get("pa_fruit_n", 0) + 1
                 st.session_state["pa_top"] = True
                 st.session_state["pa_just"] = _line_name(entry)
-                st.rerun()
-        # 27 Nov (user): save here itself and go on to production (a filled card is included)
-        if f3.button("Save and proceed for production", icon=":material/arrow_forward:", key=f"{k}_go",
-                     width="stretch", type="primary"):
-            todo = _pending() + ([] if missing else [entry])
-            if not todo:
-                st.toast("Nothing to save yet. Still to fill: " + ", ".join(missing), icon="⚠️")
-            else:
-                if not missing:
-                    _pending().append({**entry, "added_at": config.now_iso(), "rid": uuid.uuid4().hex[:8]})
-                    for x in (f"{k}_n", f"{k}_t"):
-                        st.session_state.pop(x, None)
-                _confirm(_pending(), user, nxt)
+                st.rerun(scope="fragment")
 
 
 def _saved_today(saved: pd.DataFrame, city: str, day, exec_tab=None, user=None) -> None:
     """27 Nov (user): ONE table, 'Total Production Items Taken', with the executive name after #.
     Executive name, table and boxes can be corrected right in the table (✎ columns), then Save changes."""
-    if saved is None or saved.empty or "production_date" not in saved.columns or "entry_id" not in saved.columns:
+    ok = not (saved is None or saved.empty or "production_date" not in saved.columns
+              or "entry_id" not in saved.columns)
+    recs = saved[(saved["production_date"].astype(str).str[:10] == day.isoformat())
+                 & (saved["city"].astype(str) == city)].to_dict("records") if ok else []
+    # 7 Dec: lines just added show at once, before the sheet read has them
+    wait = pa.waiting(city, day.isoformat(), {str(r.get("entry_id") or "") for r in recs})
+    failed = [w for w in wait if w["state"] == "failed"]
+    recs += [{**w["entry"], "saved_at": w["at"], "saved_by": w["user"]} for w in wait if w["state"] != "failed"]
+    for w in failed:
+        e = w["entry"]
+        c = st.columns([4, 1, 1], vertical_alignment="center")
+        c[0].error(f"Not saved: {_line_name(e)}. {w['error']}")
+        if c[1].button("Retry", key=f"pa_retry_{e['entry_id']}", width="stretch"):
+            pa.retry(e["entry_id"])
+            st.rerun(scope="fragment")
+        if c[2].button("Remove", key=f"pa_drop_{e['entry_id']}", width="stretch"):
+            pa.forget(e["entry_id"])
+            st.rerun(scope="fragment")
+    if not recs:
         return
-    d = saved[(saved["production_date"].astype(str).str[:10] == day.isoformat())
-              & (saved["city"].astype(str) == city)]
-    if d.empty:
-        return
-    recs = d.to_dict("records")
     ids = [str(r.get("entry_id") or "") for r in recs]
 
     def txt(v):
@@ -461,7 +511,10 @@ def _saved_today(saved: pd.DataFrame, city: str, day, exec_tab=None, user=None) 
     base = pd.DataFrame({
         "No": [str(i) for i in range(1, len(recs) + 1)],        # text = left aligned (user 27 Nov)
         EX: [txt(r.get("executive")) or None for r in recs],
-        "Fruit": [txt(r.get("parent_sku")) for r in recs], "Origin": [txt(r.get("origin")) for r in recs],
+        "Fruit": [txt(r.get("parent_sku")) for r in recs],
+        **({"Taken from": [txt(r.get("taken_from")) for r in recs]}
+           if any(txt(r.get("taken_from")) for r in recs) else {}),
+        "Origin": [txt(r.get("origin")) for r in recs],
         "Variety": [txt(r.get("variety")) for r in recs], "Brand name": [txt(r.get("brand")) for r in recs],
         "Spec size": [txt(r.get("size")) for r in recs],
         "Box kg": [g(r.get("box_kg")) for r in recs], "Pcs/box": [g(r.get("pcs_per_box")) for r in recs],
@@ -538,6 +591,9 @@ def _sure(changes: dict, notes: list[str], zero: dict, email: str, nonce: int) -
     def apply(delete: bool) -> None:
         try:
             backend = get_backend()
+            if not pa.flush(list(changes) + list(zero)):     # a line added seconds ago: wait for its write
+                st.error("That line is still being saved. Try again in a few seconds.")
+                return
             n = pa.update_entries(backend, changes, email) if changes else 0
             d = pa.delete_entries(backend, list(zero)) if delete and zero else 0
         except SheetError as e:
