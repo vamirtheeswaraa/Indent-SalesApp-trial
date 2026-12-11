@@ -397,6 +397,29 @@ def _locked(col, label: str, text: str) -> None:
                  unsafe_allow_html=True)
 
 
+def _pcs_fix(it: dict, iid: str, user: User) -> None:
+    """11 Dec: a piece fruit (Kiwi) saved on Pre-Production Actual without Pcs/box: MT packs can't be turned
+    into kg. Type the count here; it is written onto the saved lot(s) of this table."""
+    with st.container(key=f"p2pcs_{iid}", border=True):
+        st.markdown("<div style='color:#92400E;font-weight:600'>Pieces per box missing for this lot. "
+                    "Type it to get MT kg (it is saved on the lot).</div>", unsafe_allow_html=True)
+        c = st.columns([1.2, 1, 2], vertical_alignment="bottom")
+        n = c[0].number_input("Pcs/box", min_value=0, step=1, value=None, placeholder="Pieces in a box",
+                              key=f"p2_{iid}_pcsfix")
+        if c[1].button("Save Pcs/box", key=f"p2_{iid}_pcsfix_go", type="primary", disabled=not n,
+                       width="stretch"):
+            ids = it.get("entry_ids") or []
+            try:
+                done = pa.update_entries(get_backend(), {eid: {"pcs_per_box": int(n)} for eid in ids}, user.email)
+            except SheetError as err:
+                common.sheet_error(err, "Could not save Pcs/box.")
+                return
+            if done:
+                common.flash("success", f"Saved {int(n)} pcs per box on table {it.get('table_no')}.")
+                st.rerun()
+            st.error("Could not find this lot in the sheet. Edit it on Pre-Production Actual.")
+
+
 def _item(it: dict, e: dict, lines, day: str, city: str, user: User) -> None:
     iid = _iid(day, city, it["key"])
     t = p2.total(it, e["lines"], e["tbl"])
@@ -408,6 +431,11 @@ def _item(it: dict, e: dict, lines, day: str, city: str, user: User) -> None:
                                        f"{pr._f(it['box_kg']):g} kg box",
                                        f"{pr._f(it.get('pcs_per_box')):g} pcs" if piece else ""] if x)
         st.markdown(f"<div class='p2-tx'>{extra}</div>", unsafe_allow_html=True)
+        needs_pcs = (not piece and pr._f(it.get("box_kg")) > 0
+                     and (pa.pkey(it.get("parent_sku")) in pr.PIECE_ONLY
+                          or any(p2.lot_unit(ln["pack"]) == "PC" for ln in e["lines"])))
+        if needs_pcs:
+            _pcs_fix(it, iid, user)
         with st.container(key=f"p2mt_{iid}"):
             st.markdown("<span class='p2-chip' style='background:#2563EB'>1 · MT Ready by customer lot</span>",
                         unsafe_allow_html=True)
@@ -441,8 +469,12 @@ def _item(it: dict, e: dict, lines, day: str, city: str, user: User) -> None:
                 else:
                     _locked(c[2], "MT Ready (packs)", "Choose the lot")
                     _locked(c[3], "MT Ready (kg)", "Choose the lot")
-                c[4].markdown(f"<div class='p2-l'>MT kg</div><div class='p2-k'>{kg:,.1f} kg</div>",
-                              unsafe_allow_html=True)
+                if unit == "PC" and not piece:      # 11 Dec: no pieces per box -> say so, not "0.0 kg"
+                    c[4].markdown("<div class='p2-l'>MT kg</div><div class='p2-k' style='color:#B91C1C'>"
+                                  "Needs Pcs/box</div>", unsafe_allow_html=True)
+                else:
+                    c[4].markdown(f"<div class='p2-l'>MT kg</div><div class='p2-k'>{kg:,.1f} kg</div>",
+                                  unsafe_allow_html=True)
                 if len(e["lines"]) > 1:
                     c[5].markdown("<div class='p2-l'>&nbsp;</div>", unsafe_allow_html=True)
                     if c[5].button("✕", key=f"p2_{ln['id']}_rm", help="Remove this customer lot"):

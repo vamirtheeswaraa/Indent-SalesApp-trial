@@ -83,7 +83,8 @@ def items(raw: pd.DataFrame) -> dict[str, dict]:
                     "executive": _s(f.get("executive")),
                     "last_at": max((str(m.get("saved_at") or "") for m in ms), default=""),
                     "box_kg": round(kg / boxes, 4) if boxes else pr._f(f.get("box_kg")),
-                    "taken_kg": kg, "taken_pcs": pcs, "stock_type": " / ".join(stock)}
+                    "taken_kg": kg, "taken_pcs": pcs, "stock_type": " / ".join(stock),
+                    "entry_ids": [_s(m.get("entry_id")) for m in ms if _s(m.get("entry_id"))]}
     return dict(sorted(out.items(), key=lambda kv: (kv[1]["executive"].casefold(), kv[1]["table_no"].zfill(3),
                                                     _s(kv[1].get("parent_sku")))))
 

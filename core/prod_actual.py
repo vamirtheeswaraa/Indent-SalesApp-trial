@@ -358,6 +358,9 @@ def entry_errors(e: dict) -> list[str]:
         errs.append("Brand name")
     if not _num(e.get("box_kg")):
         errs.append("Box kg")
+    from core.processed import PIECE_ONLY           # 11 Dec: Kiwi is sold in pieces; MT kg needs the count
+    if pkey(e.get("parent_sku")) in PIECE_ONLY and not _num(e.get("pcs_per_box")):
+        errs.append("Pcs/box")
     if not _t(e.get("executive")):
         errs.append("Executive name")
     if not e.get("table_no"):

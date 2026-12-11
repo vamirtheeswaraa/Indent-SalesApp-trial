@@ -130,3 +130,16 @@ def test_submit_needs_95_percent_and_a_comment_below_100():
     assert p2.submit_block({"sum": 0.949}, "note") != "" and p2.submit_block({"sum": 0.95}, "note") == ""
     assert p2.submit_block({"sum": 0.98}, "").startswith("Add a comment") and p2.submit_block({"sum": 0.98}, "wet") == ""
     assert p2.submit_block({"sum": 0.996}, "") == "" and p2.submit_block({"sum": 1.01}, "") == ""
+
+
+def test_kiwi_lot_needs_pcs_per_box_11_dec():
+    """11 Dec (user): a Kiwi lot saved without Pcs/box gave MT kg 0 for 3PC packs. Pre-Production Actual now
+    asks for it; with it, 170 x 3PC from a 10 kg box of 100 pcs = 51 kg."""
+    from core import prod_actual as pa
+    from core import processed as pr
+    e = {"parent_sku": "Kiwi", "size": "33mm", "box_kg": 10, "executive": "A", "table_no": "5",
+         "boxes_moved": 3, "stock_type": pa.STOCK_TYPES[0]}
+    assert "Pcs/box" in pa.entry_errors(e)
+    assert "Pcs/box" not in pa.entry_errors({**e, "pcs_per_box": 100})
+    assert pr.compute(10, None, 3, "3PC", {"mt_packs": 170})["mt_kg"] == 0
+    assert round(pr.compute(10, 100, 3, "3PC", {"mt_packs": 170})["mt_kg"], 3) == 51
