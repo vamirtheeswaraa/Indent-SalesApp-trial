@@ -6,6 +6,8 @@ def test_facilities_and_defaults():
     assert config.facilities("PTP Bangalore") == ["PTP_Cheemchandra", "PTP_Spar", "PTP_Fusion_Huskur"]
     assert config.facilities("PTP Mumbai") == ["PTP_Nishigandha", "PTP_Satyaraj", "PTP_Hiravathi"]   # 5-6 Dec (user)
     assert config.facilities("PTP Hyderabad") == []
+    assert config.facilities("PTP Chennai") == ["PTP_Kern", "PTP_Packhouse"]   # 12 Dec (user): dispatch facilities
+    assert not config.is_direct_facility("PTP_Kern") and config.facility_of("PTP Chennai") == "PTP_Kern"
     assert config.is_direct_facility("PTP_Spar") and config.is_direct_facility("ptp_fusion_huskur")
     assert not config.is_direct_facility("PTP_Cheemchandra") and not config.is_direct_facility("")
     assert config.facility_of("PTP Bangalore", "") == "PTP_Cheemchandra"
