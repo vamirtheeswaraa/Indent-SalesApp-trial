@@ -506,6 +506,18 @@ def typed_city(city) -> bool:
     return not any(str(w).strip().casefold() in str(city).casefold() for w in optional if str(w).strip())
 
 
+REMARK_MUST = ["Chennai"]              # 12 Dec (user): cities where the spec / remark is always a must
+
+
+def _list(key: str, default) -> list:
+    try:
+        v = config.get(key, default)
+    except Exception:  # noqa: BLE001
+        v = default
+    v = default if v is None else v
+    return [v] if isinstance(v, str) else list(v)
+
+
 REMARK_FROM: dict = {}                 # {city word: 'YYYY-MM-DD'}: a must only from that delivery date on
 REMARK_FREE = ["Bangalore"]            # 9 Dec (user): Bangalore need not type it (a typed one is still the spec)
 
@@ -515,9 +527,11 @@ def remark_must(city, delivery_date="") -> bool:
     the cities of secret `remark_not_required_cities` (default Bangalore; 9 Dec, user: the 9 Dec start there is
     off) and of `remark_optional_cities`. A city in secret `remark_required_from` ({city word: 'YYYY-MM-DD'},
     default none) is a must from that delivery date on."""
+    c = str(city).casefold()
+    if any(str(w).strip().casefold() in c for w in _list("remark_required_cities", REMARK_MUST) if str(w).strip()):
+        return True       # 12 Dec (user): Chennai always types the spec, whatever the other settings say
     if not typed_city(city):
         return False
-    c = str(city).casefold()
     try:
         start = config.get("remark_required_from", REMARK_FROM) or {}
         free = config.get("remark_not_required_cities", REMARK_FREE) or []

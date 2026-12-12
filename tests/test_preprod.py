@@ -191,3 +191,11 @@ def test_mumbai_box_skus_are_counted_in_boxes():
     opts = {"NZ": {"country": "NZ", "spec": ["110C"], "box_kg": 18, "unit": "Box"}}
     assert preprod.box_range(15, "box", opts, "Apple") == "≈ 15 Box"
     assert preprod.box_range(804, "punnets", {}, "Blueberry") == "≈ 67 Tray"
+
+
+def test_chennai_spec_always_a_must_12_dec(monkeypatch):
+    from core import preprod, config
+    assert preprod.remark_must("PTP Chennai", "2026-12-13")
+    monkeypatch.setattr(config, "get", lambda k, d=None: ["Chennai"] if k in ("remark_not_required_cities",
+                                                                                "remark_optional_cities") else d)
+    assert preprod.remark_must("PTP Chennai", "2026-12-13")      # settings cannot switch it off
