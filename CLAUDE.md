@@ -1401,7 +1401,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   first, open on load): POs · n chip + **Pending PO · n** (yellow) or **All POs in** (green); row per city: Indents,
   Boxes (ordered qty added up, any unit), Categories (unique Parent SKUs); Total row when >1 city.
 - Its own colours (preview's green + dark tiles), scoped CSS `st-key-dash_bar` / `db-*`, whatever the trial theme.
-  Checked on laptop 1440 px and phone 390 px (no sideways scroll).
+  Checked on laptop 1440 px and phone 390 px (no sideways scroll). 12 Dec 5:15 PM (user): Uploaded POs + Awaiting For PO
+  together fill the big box height, numbers as big as Total Indents (phone: side by side).
 - **12 Dec 5:10 PM (user: "replicate the live data in trial")**: the trial sheet's Indent_Lines, PO_Freeze and
   Change_Log are now copies of live's (whole tabs copied); the trial's own earlier entries are kept as
   `Old12Dec_Indent_Lines` / `Old12Dec_PO_Freeze` / `Old12Dec_Change_Log`. (The 11 Dec rule "indents are not

@@ -156,7 +156,9 @@ CSS = """<style>
 .db-cap{font-size:.85rem;color:#5b6b62;margin:.3rem 0 .6rem}
 .db-tiles{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px;margin-bottom:18px}
 .db-tiles>*,.db-dash>*{min-width:0}
-.db-side{display:grid;gap:10px;align-content:start}
+.db-tiles{align-items:stretch}.db-side{display:grid;gap:10px;grid-template-rows:1fr 1fr}
+.db-side .db-tile{padding:.8rem 1rem;display:flex;flex-direction:column;justify-content:center}
+.db-side .db-tile .v{font-size:2.1rem;line-height:1.15}
 .db-tile{background:#1f2328;color:#f1f4f7;border-radius:14px;padding:.6rem .9rem}
 .db-tile .l{font-size:.8rem;color:#c9d1d9;font-weight:600}
 .db-tile .v{font-size:1.3rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;color:#f1f4f7}
@@ -193,7 +195,8 @@ CSS = """<style>
 .db-card tr:last-child td{border-bottom:0}
 .db-card tr.t td{font-weight:700;border-top:1px solid #d6e2dc}
 .db-empty{padding:14px;border-radius:10px;background:#eef5fb;color:#1d4f7a}
-@media (max-width:640px){.db-tiles{grid-template-columns:1fr}.db-side{grid-template-columns:1fr 1fr}
+@media (max-width:640px){.db-tiles{grid-template-columns:1fr}.db-side{grid-template-columns:1fr 1fr;grid-template-rows:auto}
+  .db-side .db-tile .v{font-size:1.7rem}
   .db-dash{grid-template-columns:1fr}.db-tile.big .v{font-size:1.7rem}.db-tile .row1 .gap{width:10px}
   .db-tile.big{padding:.7rem .6rem}.db-split th,.db-split td{padding:6px 2px}.db-split th{font-size:.74rem}.db-split td{font-size:.86rem}.db-split td:first-child{white-space:normal;font-size:.74rem;width:64px;line-height:1.2}.db-card{padding:.65rem .7rem .4rem}
   .db-card .hd{flex-wrap:wrap}.db-card table{font-size:.84rem}}
