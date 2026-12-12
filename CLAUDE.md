@@ -1368,3 +1368,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   sheet the filter is applied to the rows of the page and its downloads (`bs_facility`); the **Batching_Sheet tab is
   still written with every facility**, and the hourly mail and the BLR dispatch sheet are unchanged.
 - Not done (user: "let's not change the sheet"): column P of "Auto New" stays a number.
+- **12 Dec (user-approved previews): slot by the clock, Excel-like Summary, who types where, safer photos.**
+  Log inputs: Date = today and Time slot set by the clock, both locked (`avo.nearest_slot`: each gap split at its
+  middle; 4:30-10:30 AM = 8:30 AM, 10:30 AM-2:30 PM = 12:30 PM, 2:30-6:30 PM = 4:30 PM, 6:30-10:30 PM = 8:30 PM,
+  10:30 PM-4:30 AM = 12:30 AM); the slot is taken again at Submit; a draft is kept per chamber and moves to the next
+  slot with a notice, an earlier day's draft is cleared (`_carry_draft`). Summary = one `st.data_editor` grid
+  (Facility, Chamber, each input + its "at" time); type + Enter saves with its stamp (`_summary_saved`); grey columns
+  are locked; earlier days read only. `avo.can_give(user, kind, city, facility)`: Xavier / Dhanush their own column,
+  Creators all, ops input + action output = Owners (every city) and Operations only in their Avo Access cities /
+  warehouses (none set = every city), never Xavier or Dhanush; Quality view uses the same rule. Camera (`avocam`):
+  the shrunk photo stays in the phone's localStorage until the app has it and is sent again every 4 s (a phone that
+  drops the connection while the camera is open no longer loses it); the file box is not rebuilt while the camera is
+  open; no time limit on a photo (an old one is only amber).

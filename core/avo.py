@@ -375,11 +375,18 @@ def monitoring_day(at: datetime | None = None) -> date:
 
 
 def nearest_slot(at: datetime | None = None) -> str:
+    """The slot a reading goes to, by the clock only (12 Dec, user: no picking). Each gap is split at its middle:
+    4:30-10:30 AM = 8:30 AM, 10:30 AM-2:30 PM = 12:30 PM, 2:30-6:30 PM = 4:30 PM, 6:30-10:30 PM = 8:30 PM,
+    10:30 PM-4:30 AM = 12:30 AM (of the day before after midnight, see monitoring_day)."""
     at = at or now()
     h = at.hour + at.minute / 60
     if h < DAY_STARTS:
         h += 24
-    return min(SLOTS, key=lambda s: abs(SLOT_HOURS[s] - h))
+    hours = [SLOT_HOURS[s] for s in SLOTS]
+    for s, a, b in zip(SLOTS, hours, hours[1:]):
+        if h < (a + b) / 2:               # the half-way time starts the next slot (10:30 AM → 12:30 PM)
+            return s
+    return SLOTS[-1]
 
 
 WINDOW_BEFORE, WINDOW_AFTER = 15, 30   # minutes around a slot; shown only (green / amber), nothing is blocked
@@ -862,15 +869,23 @@ def may_change(user, email: str) -> bool:
     return is_creator(user) or _k(email) not in protected_emails()
 
 
-def can_give(user, kind: str) -> bool:
-    """11 Dec (user): Xavier's input only Xavier, Dhanush's input only Dhanush (their e-mails on Access), and
-    Creators both. Owners (MT or Avo) give neither. Ops input / action output: everyone but Xavier and Dhanush."""
+def can_give(user, kind: str, city: str | None = None, facility: str | None = None) -> bool:
+    """Who types what (12 Dec, user): Xavier's input only Xavier, Dhanush's only Dhanush (their e-mails on Access),
+    Creators everything. Ops input / action output: never Xavier or Dhanush; Owners (MT or Avo) in every city;
+    Operations only in their own cities / warehouses on Avo Access (none set = every city)."""
     if is_creator(user):
         return True
-    if kind in ("ops", "act"):                # 11 Dec 6:30 PM (user): Xavier / Dhanush never type the ops input
-        return _k(getattr(user, "email", "")) not in protected_emails()
+    me = _k(getattr(user, "email", ""))
+    if kind in ("ops", "act"):
+        if me in protected_emails():
+            return False
+        if role_of(user) == "Owner" or not city:
+            return True
+        if not user_cities(user, [city]):
+            return False
+        return not facility or bool(user_facilities(user, city, [facility]))
     who = dhanush_emails() if kind == "dhanush" else xavier_emails()
-    return _k(getattr(user, "email", "")) in {_k(e) for e in who}
+    return me in {_k(e) for e in who}
 
 
 def _latest(tab: str, day: date, city: str, kind: str | None = None) -> pd.DataFrame:

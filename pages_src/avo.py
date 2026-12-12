@@ -220,7 +220,8 @@ def _photo_button(pkey: str, label: str, hint: str, btn_label: str = "") -> bool
     """Camera button: opens the phone's BACK camera at once (a 'gallery' link under it). The photo is shrunk on
     the phone and saved here the moment it arrives; no window, no extra tap. True when a photo is held."""
     has = pkey in _photo_store()
-    val = _cam(key=f"avcam_{pkey}", has=has, label=btn_label, default=None)
+    val = _cam(key=f"avcam_{pkey}", has=has, label=btn_label, pk=f"{st.session_state.get('av_me', '')}|{pkey}",
+               default=None)
     seen = _mine().setdefault("seen", set())
     if isinstance(val, dict) and val.get("id") and val["id"] not in seen:
         seen.add(val["id"])
@@ -253,9 +254,26 @@ def _save_val(vkey: str, wkey: str) -> None:
 
 # ------------------------------------------------------------------ Log inputs
 
+def _carry_draft(base: str, day: date, slot: str) -> None:
+    """A draft belongs to the day + slot it was started in. When the clock moves to the next slot the draft goes
+    with it (the photos keep their own times); from an earlier day it is cleared (12 Dec, user)."""
+    owner = _mine().setdefault("draft_of", {})
+    was = owner.get(base)
+    if was and was[0] != str(day):
+        for key, *_ in avo.FIELDS:
+            _drop_photo(f"{base}:{key}")
+            _mine()["vals"].pop(f"{base}:{key}", None)
+        st.info("Yesterday's unsent draft was cleared.")
+    elif was and was[1] != slot and any(f"{base}:{k}" in _photo_store() or f"{base}:{k}" in _mine()["vals"]
+                                        for k, *_ in avo.FIELDS):
+        st.info(f"The {was[1]} slot has closed. What you entered goes to the {slot} slot.")
+    owner[base] = (str(day), slot)
+
+
 def _log(user: User, dept: str, day: date, city: str, fac: str, chamber: str, slot: str) -> None:
     nonce = _mine()["nonce"]
-    base = f"{day}:{fac}:{chamber}:{slot}"
+    base = f"r:{fac}:{chamber}"           # one draft per chamber; the clock decides its day + slot at Submit
+    _carry_draft(base, day, slot)
     values = {}
     for key, label, _, _ in avo.FIELDS:
         pk, vk = f"{base}:{key}", f"{base}:{key}"
@@ -279,10 +297,11 @@ def _log(user: User, dept: str, day: date, city: str, fac: str, chamber: str, sl
     taken = {k: _photo_meta()[pk][0] for k, pk in keys.items() if pk in _photo_meta()}
     left = len(avo.FIELDS) - len(files)
     kept = len(files) + sum(1 for k in keys.values() if k in _mine()["vals"])
-    st.caption(f"{day:%a %d %b} · probe the fruit, don't cut it"
+    st.caption(f"{day:%a %d %b} · {slot} slot · probe the fruit, don't cut it"
                + (" · draft kept until you submit (also after a refresh)" if kept else ""))
     if st.button("Submit reading" if not left else f"Submit · {left} photo{'s' if left > 1 else ''} left",
                  type="primary", width="stretch", disabled=bool(left), key=f"avl_go_{base}_{nonce}"):
+        day, slot = avo.monitoring_day(), avo.nearest_slot()        # the clock at the moment of Submit
         try:
             with st.spinner("Saving…"):
                 avo.save_reading(day=day, slot=slot, city=city, facility=fac, chamber=chamber, values=values,
@@ -416,7 +435,7 @@ def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str,
     if kind == "ops":
         text, at = (row["Note"], row["Responded At"]) if row else ("", "")
         meta = (f"{avo.nice_stamp(at)} · {common.esc(str(row['Responded By']).split('@')[0])}" if row else "Open")
-        may = avo.can_give(user, "ops")
+        may = avo.can_give(user, "ops", city, fac)
     else:
         text, at = (row["Input"], row["Given At"]) if row else ("", "")
         meta = avo.nice_stamp(at) if row else "Waiting"
@@ -428,7 +447,7 @@ def _note_box(user: User, kind: str, title: str, day: date, city: str, fac: str,
             if kind == "dhanush" and not avo.dhanush_emails():
                 common.html("<div class='av-be'>Set Dhanush's e-mail on Access to enable.</div>")
             elif kind == "ops":
-                common.html("<div class='av-be'>Only the ops team can type here.</div>")
+                common.html("<div class='av-be'>Only the ops team of this city can type here.</div>")
             else:
                 common.html(f"<div class='av-be'>Only {title.split(chr(39))[0]} can type here.</div>")
         else:
@@ -469,28 +488,69 @@ def _entry(kind: str, icon: str, placeholder: str, key: str, title: str, save, c
 
 # ------------------------------------------------------------------ Consolidated summary (manager)
 
+EDIT_COLS = {"Xavier's input": "xavier", "Dhanush's input": "dhanush", "Ops input": "ops", "Action output": "act"}
+
+
 def _summary(user: User) -> None:
-    """11 Dec (user-approved preview): no tiles; narrow Facility / Chamber (full name pops up on hover / tap);
-    each input cell = date · time stamp above the text (only the ops reply names who); text wraps."""
+    """12 Dec (user-approved preview): an Excel-like grid. Click a cell, type, press Enter: it is saved with its
+    date · time stamp. Each person types only in their own columns (avo.can_give); the rest is grey."""
     ch = avo.chambers()
     day, city, facs = _filters(user, ch, "avm", facility=False)
     if not city:
         return
     sm = avo.summary(day, city, ch)
-    sm = sm[sm["Facility"].isin(facs)]
-    e = common.esc
-    head = "".join(f"<th>{e(c)}</th>" for c in avo.SUMMARY_COLS)
-    body = ""
-    for _, r in sm.iterrows():
-        body += "<tr>" + "".join(f"<td class='nm' tabindex='0' title='{e(r[c])}'><span class='t'>{e(r[c])}</span>"
-                                 f"<span class='tip'>{e(r[c])}</span></td>" for c in ("Facility", "Chamber"))
-        for c, sc in avo.STAMP_COLS.items():
-            body += "<td>" + (f"<span class='ts'>{e(r[sc])}</span>" if r[sc] else "") + f"{e(r[c])}</td>"
-        body += "</tr>"
-    common.html("<div class='av-scroll'><table class='av-sum'><colgroup><col style='width:12%'>"
-                "<col style='width:10%'>" + "<col style='width:19.5%'>" * 4 + f"</colgroup><tr>{head}</tr>{body}"
-                "</table></div>")
-    st.caption("Decisions and follow-through only: no temperatures or photos here.")
+    sm = sm[sm["Facility"].isin(facs)].reset_index(drop=True)
+    cols = []
+    for c, sc in avo.STAMP_COLS.items():
+        cols += [c, sc]
+    view = sm[["Facility", "Chamber"] + cols].copy()
+    for sc in avo.STAMP_COLS.values():            # the date is the one picked above: show the time (· who)
+        view[sc] = view[sc].astype(str).str.replace(r"^\d{1,2} \w{3} · ", "", regex=True)
+    today = day == avo.monitoring_day()           # earlier days are read only (12 Dec, user)
+    mine = {c: today and avo.can_give(user, k, city) for c, k in EDIT_COLS.items()}
+    cfg = {"Facility": st.column_config.TextColumn("Facility", width="small", disabled=True),
+           "Chamber": st.column_config.TextColumn("Chamber", width="small", disabled=True)}
+    for c, sc in avo.STAMP_COLS.items():
+        cfg[c] = st.column_config.TextColumn(c, width="medium", disabled=not mine[c], max_chars=500)
+        cfg[sc] = st.column_config.TextColumn("at", width="small", disabled=True)
+    key = f"avsum_{day}_{city}_{st.session_state.get('avsum_n', 0)}"
+    st.data_editor(view, column_config=cfg, hide_index=True, num_rows="fixed", width="stretch", key=key,
+                   on_change=_summary_saved, args=(user, key, view, day, city))
+    yours = [c for c, ok in mine.items() if ok]
+    st.caption(("You can type in: " + ", ".join(yours) + ". Click a cell, type, press Enter."
+                if yours else "Read only for you.")
+               + ("" if today else " · An earlier day is read only."))
+
+
+def _summary_saved(user: User, key: str, view, day: date, city: str) -> None:
+    """Save every changed cell of the grid (Enter in a cell), each with its own stamp."""
+    edits = (st.session_state.get(key) or {}).get("edited_rows", {})
+    done, errs = 0, []
+    for i, change in edits.items():
+        r = view.iloc[int(i)]
+        for c, v in change.items():
+            kind = EDIT_COLS.get(c)
+            text = " ".join(str(v or "").split())
+            if not kind or text == " ".join(str(r[c] or "").split()):
+                continue
+            if day != avo.monitoring_day() or not avo.can_give(user, kind, city, r["Facility"]):
+                errs.append(f"{r['Chamber']}: you can't type in {c}.")
+                continue
+            try:
+                if kind == "ops":
+                    avo.save_response(day, city, r["Facility"], r["Chamber"], text, user.email, avo.department_of(user))
+                elif kind == "act":
+                    avo.save_action(day, city, r["Facility"], r["Chamber"], text, user.email)
+                else:
+                    avo.save_input(day, city, r["Facility"], r["Chamber"], text, user.email, kind)
+                done += 1
+            except avo.AvoError as e:
+                errs.append(f"{r['Chamber']} · {c}: {e}")
+    st.session_state["avsum_n"] = st.session_state.get("avsum_n", 0) + 1     # fresh grid from the sheet
+    if errs:
+        common.flash("error", " ".join(errs))
+    elif done:
+        common.flash("success", f"Saved · {done} entr{'y' if done == 1 else 'ies'}")
 
 
 # ------------------------------------------------------------------ Sunday
@@ -628,9 +688,9 @@ def render_log(user: User) -> None:
     md = avo.monitoring_day()
     with st.container(key="avtwo_avl_r2"):
         a, b = st.columns(2)
-        with a:
-            day = st.date_input("Date", md, min_value=md - timedelta(days=1), max_value=md, key="avl_day",
-                                format="DD/MM/YYYY")
+        with a:                       # 12 Dec (user): today only, set by the clock
+            day = md
+            st.text_input("Date", f"{md:%a %d %b %Y}", disabled=True, key=f"avl_day_{md}")
         with b:
             city = _pick("City", list(dict.fromkeys(c for c, _ in places)), "avl_city")
     facs = [f for c, f in places if c == city]
@@ -641,9 +701,9 @@ def render_log(user: User) -> None:
         if part == "Readings":
             with cols[1]:
                 chamber = _pick("Chamber", avo.chamber_names(city, fac, ch) if fac else [], f"avl_ch_{city}_{fac}")
-            with cols[2]:
-                slot = st.selectbox("Time slot", avo.SLOTS, index=avo.SLOTS.index(avo.nearest_slot()),
-                                    key="avl_slot")
+            with cols[2]:                 # 12 Dec (user): the slot is set by the clock, never picked
+                slot = avo.nearest_slot()
+                st.text_input("Time slot", slot, disabled=True, key=f"avl_slot_{md}_{slot}")
         else:
             sun = avo.last_sunday()
             with cols[1]:

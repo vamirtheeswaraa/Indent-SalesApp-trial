@@ -137,6 +137,11 @@ def main() -> None:
         check(abs(y["Date"] - y["City"]) < 5 and abs(y["Facility"] - y["Chamber"]) < 5
               and abs(y["Chamber"] - y["Time slot"]) < 5 and y["Facility"] > y["Date"] + 20,
               "Log inputs: Date + City in one row, Facility + Chamber + Time slot in the next")
+        from core import avo as _avo
+        slot_box = page.get_by_label("Time slot", exact=True).first
+        check(slot_box.is_disabled() and slot_box.input_value() == _avo.nearest_slot()
+              and page.get_by_label("Date", exact=True).first.is_disabled(),
+              f"date and time slot are set by the clock and locked ({_avo.nearest_slot()})")
         boxes = page.locator('[class*="st-key-avrow"] input')
         check(boxes.count() == nf, f"{nf} readings incl. Pulp 4")
         for i in range(boxes.count()):
@@ -233,6 +238,8 @@ def main() -> None:
         part(page, "Sunday change")
         for i in range(4):
             add_photo(page, '[class*="st-key-avfruit"]', i, pic)
+        page.get_by_text("Avocado Chamber 1 · 4 of 4").first.wait_for(timeout=20000)
+        settle(page, 1.5)
         page.get_by_role("button", name=re.compile(r"^Save Avocado Chamber 1")).click()
         settle(page, 3)
         sun = rows("Avo_Sunday")
@@ -243,15 +250,19 @@ def main() -> None:
         sign_in(page, EMAIL, PIN)
         page.goto(BASE + "/avo-summary")
         settle(page, 2)
-        txt = page.locator("table.av-sum").first.inner_text() if page.locator("table.av-sum").count() else ""
         check(errors(page) == 0 and page.locator(".av-tile").count() == 0, "Summary opens, no tiles")
-        check("Followed" not in txt and "set to 15C" in txt and "dosed 2 h" in txt and "pulp rising" in txt,
-              "Summary: inputs, ops reply and action output; no Followed column")
-        check(page.locator("table.av-sum .ts").filter(has_text="avo-dummy").count() == 1,
-              "only the ops reply stamp names who")
-        page.locator("table.av-sum td.nm").first.hover()
-        page.wait_for_timeout(300)
-        check(page.locator("table.av-sum td.nm .tip").first.is_visible(), "hover on a facility shows its full name")
+        check(page.locator('[data-testid="stDataFrame"]').count() == 1, "Summary is one Excel-like grid")
+        check(page.get_by_text("You can type in: Xavier's input, Dhanush's input, Ops input, Action output").count() == 1,
+              "a Creator can type in every column")
+        shot(page, "6_summary")
+        sign_out(page)
+        sign_in(page, DUMMY, DUMMY_PIN, avo=True)
+        page.goto(BASE + "/avo-summary")
+        settle(page, 2)
+        check(page.get_by_text("You can type in: Ops input, Action output").count() == 1,
+              "an ops person types only the ops input and action output")
+        sign_out(page)
+        sign_in(page, EMAIL, PIN)
         shot(page, "6_summary")
 
         print("6 · Phone size")

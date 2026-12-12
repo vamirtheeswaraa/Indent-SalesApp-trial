@@ -40,6 +40,21 @@
       img.src = url;
     });
   }
+  // 12 Dec: the photo stays on the phone until the app says it has it (args.has). A phone that drops the app's
+  // connection while the camera is open (a minute or more) would otherwise lose it; it is sent again on its own.
+  const SK = () => "avocam:" + (args.pk || "");
+  const pending = () => { try { return JSON.parse(localStorage.getItem(SK()) || "null"); } catch (e) { return null; } };
+  const keep = v => { try { localStorage.setItem(SK(), JSON.stringify(v)); } catch (e) {} };
+  const forget = () => { try { localStorage.removeItem(SK()); } catch (e) {} };
+  let tries = 0;
+  function send(v){ tries += 1; post("streamlit:setComponentValue", {value: Object.assign({}, v, {n: tries}), dataType: "json"}); }
+  function resend(){
+    const v = pending();
+    if (!v) return;
+    if (args.has || Date.now() - v.at > 12 * 3600 * 1000) { forget(); return; }
+    send(v);
+  }
+  setInterval(() => { if (!args.has && pending()) resend(); }, 4000);
   async function picked(ev, src){
     const f = ev.target.files && ev.target.files[0];
     ev.target.value = "";
@@ -48,15 +63,20 @@
     try {
       const b64 = await shrink(f);
       const taken = src === "camera" ? Date.now() : (f.lastModified || Date.now());
-      post("streamlit:setComponentValue", {value: {id: Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-            b64, taken, src}, dataType: "json"});
+      const v = {id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), b64, taken, src, at: Date.now()};
+      keep(v);
+      send(v);
     } catch (e) {
       post("streamlit:setComponentValue", {value: {id: String(Date.now()), error: String(e.message || e)}, dataType: "json"});
     }
     busy = false; draw();
   }
+  let drawn = "";
   function draw(){
     const has = !!args.has, txt = args.label || "";
+    const sig = [has, txt, busy, args.gallery].join("|");
+    if (sig === drawn) { height(); return; }       // keep the same file box while the camera is open
+    drawn = sig;
     root.innerHTML =
       '<label class="cam' + (has ? " has" : "") + (busy ? " busy" : "") + '">' + (has ? OK : CAM) +
       (busy ? "…" : txt) + '<input id="cam" type="file" accept="image/*" capture="environment"></label>' +
@@ -68,7 +88,10 @@
   window.addEventListener("message", ev => {
     const d = ev.data || {};
     if (d.type !== "streamlit:render") return;
+    const first = !args.pk;
     args = d.args || {};
+    if (args.has) forget();
+    else if (first) resend();
     draw();
   });
   post("streamlit:componentReady", {apiVersion: 1});

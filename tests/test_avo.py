@@ -47,6 +47,9 @@ def test_slots_and_day():
     assert avo.nearest_slot(datetime(2026, 12, 10, 8, 10)) == "8:30 AM"
     assert avo.nearest_slot(datetime(2026, 12, 10, 16, 50)) == "4:30 PM"
     assert avo.nearest_slot(datetime(2026, 12, 11, 0, 40)) == "12:30 AM"
+    for hm, slot in (((10, 29), "8:30 AM"), ((10, 30), "12:30 PM"), ((14, 30), "4:30 PM"), ((18, 30), "8:30 PM"),
+                     ((22, 30), "12:30 AM"), ((4, 29), "12:30 AM"), ((4, 30), "8:30 AM")):
+        assert avo.nearest_slot(datetime(2026, 12, 12, *hm)) == slot, hm
     assert avo.monitoring_day(datetime(2026, 12, 11, 0, 40)) == date(2026, 12, 10)
     assert avo.monitoring_day(datetime(2026, 12, 11, 9, 0)) == date(2026, 12, 11)
     assert avo.last_sunday(datetime(2026, 12, 10, 9)) == date(2026, 12, 6)
@@ -133,6 +136,24 @@ def test_who_gives_which_input(local):
     assert avo.can_give(dh, "dhanush") and not avo.can_give(dh, "xavier")
     assert not avo.can_give(dh, "ops") and not avo.can_give(xa, "ops")             # never the ops input
     assert avo.can_give(owner, "ops") and avo.can_give(creator, "ops")
+    assert avo.can_give(owner, "ops", "PTP Mumbai")                                # Owners: every city
+
+
+def test_ops_only_in_their_city(local, monkeypatch):
+    from core import config
+    monkeypatch.setattr(config, "pin_pepper", lambda: "pep")
+    class U:
+        def __init__(self, email, role):
+            self.email, self.role = email, role
+    avo.save_person(email="blr@x.com", name="B", role="Operations", department="PTP", cities=["PTP Bangalore"],
+                    status="active", pin="4321", by="c@x.com")
+    avo.save_person(email="any@x.com", name="A", role="Operations", department="PTP", cities=[],
+                    status="active", pin="4321", by="c@x.com")
+    avo._CACHE.clear()
+    blr, anyc = U("blr@x.com", "avo"), U("any@x.com", "avo")
+    assert avo.can_give(blr, "ops", "PTP Bangalore") and avo.can_give(blr, "act", "PTP Bangalore")
+    assert not avo.can_give(blr, "ops", "PTP Mumbai") and not avo.can_give(blr, "xavier", "PTP Bangalore")
+    assert avo.can_give(anyc, "ops", "PTP Mumbai")                                 # no city set = every city
 
 
 def test_access_and_roles(local, monkeypatch):
