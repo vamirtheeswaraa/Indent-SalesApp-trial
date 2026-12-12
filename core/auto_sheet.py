@@ -269,7 +269,7 @@ def _new_formulas(r: int, n: int = 1) -> list[str]:
     """AF .. AP of row r: the Mumbai sheet's own formulas. K (AI) adds up the item's n customer-lot rows."""
     e = r + n - 1
     k = f"=(U{r}*T{r})+V{r}" if n == 1 else f"=SUMPRODUCT(U{r}:U{e},T{r}:T{e})+SUM(V{r}:V{e})"
-    return [f"=N{r}*I{r}", f"=(W{r}*I{r})+X{r}+(Y{r}*R{r})", f"=AF{r}-AG{r}", k,
+    return [f"=N{r}*I{r}+IFERROR(O{r}*I{r}/J{r},0)", f"=(W{r}*I{r})+X{r}+(Y{r}*R{r})", f"=AF{r}-AG{r}", k,
             f"=(Z{r}*I{r})+AA{r}+(AB{r}*R{r})", f"=AC{r}+(AD{r}*R{r})", f"=AH{r}-(AI{r}+AJ{r}+AK{r})",
             f"=AI{r}/AH{r}", f"=AJ{r}/AH{r}", f"=AK{r}/AH{r}", f"=AM{r}+AN{r}+AO{r}"]
 
@@ -294,7 +294,9 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
         lot = [_date(day), facility_name(it.get("taken_from")), _date(day), sheet_name(it.get("parent_sku", "")),
                it.get("origin", ""), p2._s(it.get("variety")) or "-", it.get("brand", ""), it.get("size", ""),
                _blank_or(a), _blank_or(pcs), it.get("executive", ""), _blank_or(it.get("table_no")),
-               it.get("stock_type", ""), _blank_or(b), ""]
+               it.get("stock_type", ""),
+               _blank_or(round(it.get("full_boxes"), 4) if it.get("loose_pcs") else b),   # N: whole boxes (B1)
+               _blank_or(it.get("loose_pcs"))]                                 # O: Returns in pieces (B2)
         s = done.get(f"{day}|{city}|{key}")
         lines = [p2.clean_line(ln) for ln in (s["lines"] if s else [])] or [None]
         tbl = (s or {}).get("tbl") or {}
@@ -302,7 +304,7 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
             r = start + len(out)
             row = lot + [""] * (NEW_COLS - len(lot))
             if i:
-                row[13] = ""                      # boxes moved only once per item
+                row[13] = row[14] = ""            # boxes / pieces moved only once per item
             if ln is not None:
                 n, unit = cux_lot(ln.get("pack", ""), a)
                 row[15:22] = [n, unit, f"=IFERROR(I{r}/J{r},\"\")", 1, f"=IF(Q{r}=\"KG\",P{r}*S{r},P{r}*R{r})",

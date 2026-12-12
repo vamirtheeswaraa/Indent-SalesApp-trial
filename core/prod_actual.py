@@ -110,8 +110,8 @@ def option_rows(parent: str, parent_tab: pd.DataFrame | None, saved: pd.DataFram
     k, rows = pkey(parent), []
     if brand_tab is not None and not brand_tab.empty:
         for r in brand_tab[brand_tab["Parent SKU"].map(pkey) == k].to_dict("records"):
-            rows.append({"origin": country(r.get("Origin")), "variety": _t(r.get("Variety")), "brand": _t(r.get("Brand")),
-                         "size": clean_size(r.get("Size")), "box_kg": None, "pcs": None})
+            rows.append({"origin": country(r.get("Origin")), "variety": "", "brand": _t(r.get("Brand")),
+                         "size": "", "box_kg": None, "pcs": None, "src": "brand"})   # 12 Dec: fruit + origin
     for p, o, v, b, s, kg, pcs in SEED:
         if pkey(p) == k:   # brands now come from the Brand_Master tab (26 Nov), seeded with these
             rows.append({"origin": o, "variety": v, "brand": "", "size": s, "box_kg": kg, "pcs": pcs})
@@ -120,23 +120,46 @@ def option_rows(parent: str, parent_tab: pd.DataFrame | None, saved: pd.DataFram
             for s in [x.strip() for x in str(r.get("spec") or "").split(",") if x.strip()] or [""]:
                 size = clean_size(s if not re.fullmatch(r"\d+", s) else f"{s}C")
                 rows.append({"origin": country(r.get("country")), "variety": _t(r.get("grade")), "brand": "",
-                             "size": size, "box_kg": _num(r.get("box_kg")), "pcs": count_of(size)})
+                             "size": size, "box_kg": _num(r.get("box_kg")), "pcs": count_of(size), "src": "map"})
     if saved is not None and not saved.empty:
         for r in saved[saved["parent_sku"].map(pkey) == k].to_dict("records"):
             rows.append({"origin": country(r.get("origin")), "variety": _t(r.get("variety")),
                          "brand": _t(r.get("brand")), "size": clean_size(r.get("size")),
                          "box_kg": _num(r.get("box_kg")), "pcs": _num(r.get("pcs_per_box"))})
-    df = pd.DataFrame(rows, columns=COLS)
+    df = pd.DataFrame(rows, columns=COLS + ["src"])
+    df["src"] = df["src"].fillna("")
     for c in ("origin", "variety", "brand", "size"):
         df[c] = df[c].map(_t)
     df["origin"] = df["origin"].map(country)
     from core.mapping_sheet import plain_variety       # 3 Dec (user): NZ grades only for Gala
     df["variety"] = [plain_variety(o, v) for o, v in zip(df["origin"], df["variety"])]
+    df = mapped_only(df)
     if k in TRAY:      # 27 Nov (user): a blueberry tray is always 12 punnets = 1.5 kg ("12 pcs tray" in the master)
         kg, pcs = TRAY[k]
         df["box_kg"] = [kg if not _num(x) else x for x in df["box_kg"]]
         df["pcs"] = [pcs if not _num(x) else x for x in df["pcs"]]
     return _graded_only(df)
+
+
+def mapped_only(df: pd.DataFrame) -> pd.DataFrame:
+    """12 Dec (user): when the New Mapping Parent tab has this fruit, Origin and Variety come only from it
+    (Avocado: Kenya, Tanzania · Hass). Other rows (old lots, the team seed) are kept only when their origin and
+    variety are mapped; brand rows only need a mapped origin (or none). No mapping for the fruit: all kept."""
+    m = df[df["src"] == "map"]
+    if m.empty:
+        return df.drop(columns="src")
+    pairs = {(o.casefold(), v.casefold()) for o, v in zip(m["origin"], m["variety"])}
+    origins = {o for o, _ in pairs}
+    keep = []
+    for r in df.to_dict("records"):
+        o, v = r["origin"].casefold(), r["variety"].casefold()
+        if r["src"] == "map":
+            keep.append(True)
+        elif r["src"] == "brand":
+            keep.append(not o or o in origins)
+        else:
+            keep.append(o in origins and (not v or (o, v) in pairs))
+    return df[keep].drop(columns="src").reset_index(drop=True)
 
 
 TRAY = {"blueberry": (1.5, 12)}
@@ -208,7 +231,7 @@ def brands(df: pd.DataFrame, origin: str = "", variety: str = "", size: str = ""
     """Brands of this SKU (fruit + origin + variety + size). A brand row fits when each of its columns
     equals the pick or is blank (blank = any); brands that name the pick exactly come first."""
     rows = df[df["brand"] != ""]
-    picked = {"origin": origin, "variety": variety, "size": clean_size(size)}
+    picked = {"origin": origin}      # 12 Dec (user): a brand belongs to its fruit + origin, any variety / size
     scored = []
     for r in rows.to_dict("records"):
         score, ok = 0, True
@@ -407,6 +430,13 @@ def _run_jobs() -> None:
                     x["state"], x["error"] = new
             if new[0] == "saved":
                 _after_save(items[0]["backend"], [x["entry"] for x in items], user, stamp, strict=False)
+
+
+def pcs_to_boxes(n_pcs, pcs_per_box) -> float:
+    """12 Dec (user): Returns typed in pieces are saved as part boxes (pieces / pcs per box), so kg, the sum
+    check and every report work as for boxes; the pieces typed are kept in `loose_pcs`."""
+    n, per = _num(n_pcs), _num(pcs_per_box)
+    return round(n / per, 6) if n and per else 0.0
 
 
 def add_later(backend, entry: dict, user: str) -> str:

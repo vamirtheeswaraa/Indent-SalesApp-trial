@@ -71,7 +71,7 @@ TABS: dict[str, list[str]] = {
     BRAND_MASTER: ["Parent SKU", "Origin", "Variety", "Size", "Brand", "Added by", "Added at"],
     PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",
                       "variety", "brand", "size", "box_kg", "pcs_per_box", "table_no", "boxes_moved",
-                      "stock_type", "executive", "taken_from", "lot_no"],
+                      "stock_type", "executive", "taken_from", "lot_no", "loose_pcs"],
     GRADING_EXECUTIVES: ["City", "Name", "Added by", "Added at"],
     # Input tabs (maintained by the team). Only used when the sheet has no
     # "All Cux City" tab (see core/importer.py). "Variety" pre-selects the
@@ -120,7 +120,7 @@ TABS: dict[str, list[str]] = {
     BRAND_MASTER: ["Parent SKU", "Origin", "Variety", "Size", "Brand", "Added by", "Added at"],
     PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",
                       "variety", "brand", "size", "box_kg", "pcs_per_box", "table_no", "boxes_moved",
-                      "stock_type", "executive"],
+                      "stock_type", "executive", "taken_from", "lot_no", "loose_pcs"],
     GRADING_EXECUTIVES: ["City", "Name", "Added by", "Added at"],
     DAY_DISPATCH: ["dispatch_id", "saved_at", "saved_by", "delivery_date", "city", "indent_id", "customer",
                    "store", "customer_sku_name", "parent_sku", "variety", "lot", "lot_size", "pool_key", "unit",

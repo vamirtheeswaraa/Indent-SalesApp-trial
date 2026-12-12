@@ -80,12 +80,16 @@ def items(raw: pd.DataFrame) -> dict[str, dict]:
         kg = sum(pr._f(m.get("box_kg")) * pr._f(m.get("boxes_moved")) for m in ms)
         pcs = sum(pr._f(m.get("pcs_per_box")) * pr._f(m.get("boxes_moved")) for m in ms)
         stock = list(dict.fromkeys(_s(m.get("stock_type")) for m in ms if _s(m.get("stock_type"))))
+        loose = sum(pr._f(m.get("loose_pcs")) for m in ms)       # 12 Dec: Returns typed in pieces
+        full = sum(max(0.0, pr._f(m.get("boxes_moved")) - (pr._f(m.get("loose_pcs")) / pr._f(m.get("pcs_per_box"))
+                                                         if pr._f(m.get("pcs_per_box")) else 0)) for m in ms)
         f = ms[0]
         out[key] = {**f, "key": key, "table_no": _s(f.get("table_no")), "boxes_moved": boxes,
                     "executive": _s(f.get("executive")),
                     "last_at": max((str(m.get("saved_at") or "") for m in ms), default=""),
                     "box_kg": round(kg / boxes, 4) if boxes else pr._f(f.get("box_kg")),
                     "taken_kg": kg, "taken_pcs": pcs, "stock_type": " / ".join(stock),
+                    "loose_pcs": loose, "full_boxes": full,
                     "entry_ids": [_s(m.get("entry_id")) for m in ms if _s(m.get("entry_id"))]}
     return dict(sorted(out.items(), key=lambda kv: (kv[1]["executive"].casefold(), kv[1]["table_no"].zfill(3),
                                                     _s(kv[1].get("parent_sku")))))
