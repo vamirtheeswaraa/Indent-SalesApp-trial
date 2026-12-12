@@ -35,17 +35,17 @@ def _on_range() -> None:
     today = config.now_ist().date()
     pick = st.session_state.get("dash_rng")
     if pick == TODAY:
-        st.session_state["dash_d"] = (today, today)
+        st.session_state["dash_from"] = st.session_state["dash_to"] = today
     elif pick == WEEK:
-        st.session_state["dash_d"] = _week(today)
+        st.session_state["dash_from"], st.session_state["dash_to"] = _week(today)
 
 
 def _on_dates() -> None:
     today = config.now_ist().date()
-    d = st.session_state.get("dash_d") or ()
-    if len(d) == 2 and d[0] == d[1] == today:
+    d = (st.session_state.get("dash_from"), st.session_state.get("dash_to"))
+    if d[0] == d[1] == today:
         st.session_state["dash_rng"] = TODAY
-    elif len(d) == 2 and tuple(d) == _week(today):
+    elif d == _week(today):
         st.session_state["dash_rng"] = WEEK
     else:
         st.session_state["dash_rng"] = None
@@ -67,23 +67,24 @@ def _page(user: User) -> None:
     summ = indents.visible_to(indents.summary(df), user)
     today = config.now_ist().date()
     cities = sorted(set(summ["city"].astype(str)), key=dashboard.rank) if not summ.empty else []
-    if "dash_d" not in st.session_state:
-        st.session_state["dash_d"] = _week(today)
+    if "dash_from" not in st.session_state:   # 12 Dec (user): two date boxes, From and To
+        st.session_state["dash_from"], st.session_state["dash_to"] = _week(today)
         st.session_state["dash_rng"] = WEEK
 
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown(f"<div class='db-ttl'>Dashboard<span>{escape(indents.scope_text(user))}</span></div>",
                 unsafe_allow_html=True)
     with st.container(key="dash_bar"):
-        c = st.columns([1.55, 2.0, 1.45, 1.35], vertical_alignment="bottom", gap="small")
+        c = st.columns([1.55, 1.05, 1.05, 1.45, 1.35], vertical_alignment="bottom", gap="small")
         c[0].segmented_control("Delivery dates", [TODAY, WEEK], key="dash_rng", on_change=_on_range)
-        c[1].date_input("From – to", key="dash_d", format="DD-MM-YYYY", on_change=_on_dates)
-        city = c[2].selectbox("City", [ALL] + cities, key="dash_city") if len(cities) > 1 else None
-        if c[3].button("Create indent", icon=":material/add_circle:", type="primary", width="stretch",
+        c[1].date_input("From", key="dash_from", format="DD-MM-YYYY", on_change=_on_dates)
+        c[2].date_input("To", key="dash_to", format="DD-MM-YYYY", on_change=_on_dates)
+        city = c[3].selectbox("City", [ALL] + cities, key="dash_city") if len(cities) > 1 else None
+        if c[4].button("Create indent", icon=":material/add_circle:", type="primary", width="stretch",
                        key="dash_new"):
             st.switch_page(common.PAGES["indent"])
-    d = st.session_state.get("dash_d") or _week(today)
-    a, b = (d[0], d[1]) if len(d) == 2 else (d[0], d[0])
+    a = st.session_state.get("dash_from") or _week(today)[0]
+    b = st.session_state.get("dash_to") or a
     if a > b:
         a, b = b, a
     rows = dashboard.in_range(summ, a.isoformat(), b.isoformat(), None if city in (None, ALL) else city)
