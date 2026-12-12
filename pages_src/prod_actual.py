@@ -72,9 +72,22 @@ CSS = """<style>
 .st-key-pa_fruits div:has(> button)::-webkit-scrollbar {display:none;}
 .st-key-pa_fruits button {flex:0 0 auto !important; white-space:nowrap;}
 [class*="st-key-pa_exdel_"] button {min-height:40px; padding:0 8px; color:#b42318; font-size:18px; line-height:1;}
+/* 12 Dec (user): "+ New" next to Brand name / Executive name, green tick to add */
+[class*="st-key-pa_nwb_"] button {min-height:40px; padding:0 10px; background:#e3f4e8 !important; color:#1e7a3c !important;
+ border:1px solid #bfe3c9 !important; font-weight:700; white-space:nowrap;}
+[class*="st-key-pa_nwok_"] button {min-height:40px; padding:0 10px; background:#1e7a3c !important; color:#fff !important;
+ border-color:#1e7a3c !important; font-weight:800;}
+[class*="st-key-pa_nwx_"] button {min-height:40px; padding:0 10px;}
+.pa-lbl {font-size:14px; font-weight:600; margin:0 0 4px 0; line-height:1.6; color:inherit;}
+[class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:.4rem !important;}
+[class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] > div {min-width:0 !important;}
+[class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] > div:first-child {flex:1 1 auto !important; width:auto !important;}
+[class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] > div:not(:first-child) {flex:0 0 auto !important; width:auto !important;}
 @media (max-width: 640px) {
-.st-key-pa_card [class*="st-key-pa_exrow"] [data-testid="stHorizontalBlock"] > div:first-child {width:100% !important; min-width:100% !important; flex:1 1 100% !important;}
-.st-key-pa_card [class*="st-key-pa_exrow"] [data-testid="stHorizontalBlock"] > div:last-child {display:none !important;}
+[class*="st-key-pa_exdel_"] {display:none !important;}
+.st-key-pa_card [data-testid="stHorizontalBlock"] > div:has([class*="st-key-pa_nwrow_"]) {flex:1 1 100% !important;
+ width:100% !important; min-width:100% !important; order:9;}
+[class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] > div:has([class*="st-key-pa_exdel_"]) {display:none !important;}
  .st-key-pa_top [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; gap:.5rem !important;}
  .st-key-pa_top [data-testid="stHorizontalBlock"] > div {min-width:0 !important; width:50% !important;
  flex:1 1 50% !important;}
@@ -88,6 +101,14 @@ CSS = """<style>
     min-width:calc(50% - .3rem) !important; width:calc(50% - .3rem) !important; flex:1 1 calc(50% - .3rem) !important;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] {flex-direction:column !important; gap:.6rem !important;}
   .st-key-pa_foot [data-testid="stHorizontalBlock"] > div {width:100% !important; min-width:100% !important;}
+  .st-key-pa_card [class*="st-key-pa_step_"] [data-testid="stHorizontalBlock"] > div:has([class*="st-key-pa_nwrow_"]) {
+    min-width:100% !important; width:100% !important; flex:1 1 100% !important; order:9;}
+  .st-key-pa_card [class*="st-key-pa_step_"] [class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] {
+    flex-wrap:nowrap !important; gap:.4rem !important;}
+  .st-key-pa_card [class*="st-key-pa_step_"] [class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] > div {
+    min-width:0 !important; width:auto !important; flex:0 0 auto !important;}
+  .st-key-pa_card [class*="st-key-pa_step_"] [class*="st-key-pa_nwrow_"] [data-testid="stHorizontalBlock"] > div:first-child {
+    flex:1 1 auto !important;}
 }
 </style>"""
 
@@ -101,13 +122,78 @@ def _pick(label: str, opts: list[str], key: str, blank: bool = True, fmt=None) -
     return "" if v in (None, BLANK) else v
 
 
+def _type_new(key: str, hint: str):
+    """The typing row of "+ New": text box + green tick + x. Returns the name on the tick, False on x, else None."""
+    c = st.columns([5, 1, 1], gap="small", vertical_alignment="bottom")
+    t = c[0].text_input(hint, key=f"{key}_nwtxt", placeholder=hint, label_visibility="collapsed")
+    with c[1].container(key=f"pa_nwok_{key}"):
+        ok = st.button("✓", key=f"{key}_nwok", help="Add")
+    with c[2].container(key=f"pa_nwx_{key}"):
+        no = st.button("✕", key=f"{key}_nwx", help="Cancel")
+    if no:
+        return False
+    if ok:
+        v = " ".join(str(t or "").split())
+        if not v:
+            st.toast("Type the name first", icon="⚠️")
+            return None
+        return v
+    return None
+
+
+def _brand_box(opts: list[str], key: str, where: str) -> str:
+    """12 Dec (user): Brand name = pick from the list, or "+ New" -> type -> green tick. The list never adds by itself."""
+    mode, newk = f"{key}_nwmode", f"{key}_nwval"
+    added = st.session_state.get(newk)
+    if added and added.casefold() not in {o.casefold() for o in opts}:
+        opts = opts + [added]
+    st.markdown("<div class='pa-lbl'>Brand name</div>", unsafe_allow_html=True)
+    with st.container(key=f"pa_nwrow_{key}"):
+        if st.session_state.get(mode):
+            v = _type_new(key, "Type the new brand")
+            if v is False:
+                st.session_state[mode] = False
+                st.rerun()
+            if v:
+                same = next((o for o in opts if o.casefold() == v.casefold()), None)
+                st.session_state[newk] = None if same else v
+                st.session_state[key] = same or v
+                st.session_state[mode] = False
+                st.session_state.pop(f"{key}_nwtxt", None)
+                st.rerun()
+            return ""
+        if st.session_state.get(key) not in opts:
+            st.session_state.pop(key, None)
+        c = st.columns([5, 1], gap="small", vertical_alignment="bottom")
+        b = c[0].selectbox("Brand name", opts, key=key, index=None, placeholder="Pick a brand",
+                           label_visibility="collapsed")
+        with c[1].container(key=f"pa_nwb_{key}"):
+            if st.button("＋ New", key=f"{key}_nwbtn"):
+                st.session_state[mode] = True
+                st.rerun()
+    b = " ".join(str(b or "").split())
+    if b and added and b.casefold() == added.casefold():
+        st.markdown(_NEW_TICK.format(f"New brand · added for {where} · saved with this lot"), unsafe_allow_html=True)
+    return b
+
+
 def _typed(label: str, opts: list[str], key: str, hint: str) -> str:
     """A dropdown the user can also type a new value into (same box, Enter adds it)."""
     cur = st.session_state.get(key)
     if cur and cur not in opts:
         opts = opts + [cur]
     v = st.selectbox(label, opts, key=key, index=None, placeholder=hint, accept_new_options=True)
-    return " ".join(str(v or "").split())
+    v = " ".join(str(v or "").split())
+    if v and v.casefold() not in {str(x).casefold() for x in opts if x != cur}:
+        st.markdown(_NEW_TICK.format(f"New {label.split()[0].lower()} · saved with this lot"),
+                    unsafe_allow_html=True)
+    return v
+
+
+# 12 Dec (user): a small green tick tells the team a typed name is new and will be added
+_NEW_TICK = ("<div style='font-size:12px;color:#1e7a3c;margin:-6px 0 4px'>"
+             "<span style='display:inline-block;width:15px;height:15px;line-height:15px;text-align:center;"
+             "border-radius:50%;background:#e3f4e8;margin-right:4px'>✓</span>{}</div>")
 
 
 def _new_name(city: str, name: str, names: list[str]) -> None:
@@ -185,19 +271,60 @@ def _exec_box(city: str, names: list[str], ek: str, k: str) -> str:
     names = _exec_names(city, names)
     cur = st.session_state.get(ek)
     opts = names + ([cur] if cur and cur not in names else [])
-    with st.container(key=f"pa_exrow_{k}"):
-        c = st.columns([5, 1], gap="small", vertical_alignment="bottom")
-        v = c[0].selectbox("Executive name", opts, key=ek, index=None, placeholder="Choose or type new",
-                           accept_new_options=True, on_change=_on_exec, args=(city, names, ek))
-        person = " ".join(str(v or "").split())
-        known = bool(person) and person.casefold() in {x.casefold() for x in names}
-        if c[1].button("×", key=f"pa_exdel_{pa.pkey(city)}", disabled=not known,
-                       help="Remove this name from the city's list"):
-            _remove_exec(city, person, ek)
+    mode = f"{ek}_nwmode"
+    person = ""
+    st.markdown("<div class='pa-lbl'>Executive name</div>", unsafe_allow_html=True)
+    with st.container(key=f"pa_nwrow_{k}_ex"):
+        if st.session_state.get(mode):      # 12 Dec (user): "+ New" -> type -> green tick adds it for the city
+            v = _type_new(f"{k}_ex", "Type the person's name")
+            if v is False:
+                st.session_state[mode] = False
+                st.rerun()
+            if v:
+                same = next((x for x in names if x.casefold() == v.casefold()), None)
+                if not same and not pa.valid_name(v):
+                    st.session_state["pa_ex_bad"] = v
+                else:
+                    if not same:
+                        _new_name(city, v, names)
+                    st.session_state[ek] = same or v
+                    st.session_state[mode] = False
+                    st.session_state.pop(f"{k}_ex_nwtxt", None)
+                    st.rerun()
+        else:
+            c = st.columns([5, 1, 1], gap="small", vertical_alignment="bottom")
+            v = c[0].selectbox("Executive name", opts, key=ek, index=None, placeholder="Pick a name",
+                               label_visibility="collapsed")
+            person = " ".join(str(v or "").split())
+            with c[1].container(key=f"pa_nwb_{k}_ex"):
+                if st.button("＋ New", key=f"{k}_ex_nwbtn"):
+                    st.session_state[mode] = True
+                    st.rerun()
+            known = bool(person) and person.casefold() in {x.casefold() for x in names}
+            if c[2].button("×", key=f"pa_exdel_{pa.pkey(city)}", disabled=not known,
+                           help="Remove this name from the city's list"):
+                _remove_exec(city, person, ek)
+    if person and person.casefold() in {x.casefold() for x in st.session_state.get("pa_exec_extra", {})
+                                          .get(city.casefold(), [])}:
+        st.markdown(_NEW_TICK.format(f"New name · added to {city}"), unsafe_allow_html=True)
     bad = st.session_state.pop("pa_ex_bad", None)
     if bad:
         st.caption(f":red[“{bad}” is not a name: type the person's name.]")
     return person
+
+
+def _loose_box(r: dict) -> float:
+    """The part of a saved line that was typed as loose pieces (Returns, 12 Dec), in boxes."""
+    per = pa._num(r.get("pcs_per_box"))
+    return (pa._num(r.get("loose_pcs")) or 0) / per if per else 0.0
+
+
+def _whole(r: dict) -> float:
+    return max(0.0, (pa._num(r.get("boxes_moved")) or 0) - _loose_box(r))
+
+
+def _whole_extra(r: dict) -> float:
+    return _loose_box(r)
 
 
 def _sec(n: int, title: str) -> str:
@@ -402,7 +529,7 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
             size = _pick("Spec size", list(sw), f"{k}_s", blank=False, fmt=_spec)
         with r1[3]:   # brands per SKU (fruit + origin + variety + size) from the Brand_Master tab
             b_opts = pa.brands(opts, origin, variety, size)
-            brand = _typed("Brand name", b_opts, f"{k}_b", "Choose or type new")
+            brand = _brand_box(b_opts, f"{k}_b", " · ".join(x for x in (parent, origin) if x))
 
         _, pcs0 = pa.defaults(opts, origin=origin, variety=variety, size=size) if size else (None, None)
         weights = pa.box_weights(opts, origin=origin, variety=variety, size=size) if size else []
@@ -436,25 +563,42 @@ def _entry_card(parent: str, city: str, day, parent_tab, saved, brand_tab=None, 
 
         s3 = st.container(key="pa_step_3")
         s3.markdown(_sec(3, "Assign box to grading executive"), unsafe_allow_html=True)
-        r3 = s3.columns(4)
+        # 12 Dec (user): Stock first; Returns can be boxes, loose pieces or both (pieces need Pcs/box)
+        sk = f"{k}_st"
+        if st.session_state.get(sk) not in pa.STOCK_CHOICES:
+            st.session_state.pop(sk, None)
+        loose_ok = st.session_state.get(sk, pa.STOCK_CHOICES[0]) == "Returns" and bool(pcs)
+        r3 = s3.columns([1, 2, 0.9, 1, 1] if loose_ok else [1, 2, 1, 1])
+        stock = r3[0].selectbox("Stock", pa.STOCK_CHOICES, index=0, key=sk)
         names = pa.executives(exec_tab, city)
         ek = f"pa_ex_{pa.pkey(city)}"
-        with r3[0]:    # names of this city only; ＋ Add name onboards a new one for the city at once
+        with r3[1]:    # names of this city only; a new name typed here is added for the city at once
             person = _exec_box(city, names, ek, k)
-        table = r3[1].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
-        with r3[2].container(key=f"pa_box_{k}"):
-            boxes = st.number_input("Number of boxes", min_value=0.0, step=1.0, value=None,
+        table = r3[2].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
+        with r3[3].container(key=f"pa_box_{k}"):
+            n_box = st.number_input("Number of boxes", min_value=0.0, step=1.0, value=None,
                                     key=f"{k}_n", placeholder="Enter number of box", format="%g")
-        stock = r3[3].selectbox("Stock", pa.STOCK_CHOICES, index=0, key=f"{k}_st")
+        n_pcs = None
+        if loose_ok:
+            with r3[4].container(key=f"pa_pcs_{k}"):
+                n_pcs = st.number_input("+ Loose pieces", min_value=0, step=1, value=None,
+                                        key=f"{k}_np", placeholder="Pieces")
+        boxes = (n_box or 0) + pa.pcs_to_boxes(n_pcs, pcs)
 
-        if boxes and box_kg:
+        if loose_ok and n_pcs and box_kg:
+            whole = f"{n_box:g} boxes + " if n_box else ""
+            st.markdown(f"<div class='pa-sub'>= {whole}{n_pcs:g} pcs = {boxes * pcs:g} pcs ≈ "
+                        f"{boxes * box_kg:.2f} kg on table {table or '?'}</div>", unsafe_allow_html=True)
+        elif boxes and box_kg:
             st.markdown(f"<div class='pa-sub'>= {boxes * box_kg:g} kg on table "
                         f"{table or '?'}{f' · {pcs * boxes:g} pcs' if pcs else ''}</div>", unsafe_allow_html=True)
         entry = {"production_date": day.isoformat(), "city": city, "parent_sku": parent, "origin": origin,
                  "variety": variety, "brand": brand, "size": size, "box_kg": box_kg, "pcs_per_box": pcs or "",
                  "table_no": table or "", "boxes_moved": boxes or 0, "stock_type": stock, "executive": person,
-                 "taken_from": taken_from, "lot_no": ""}
+                 "taken_from": taken_from, "lot_no": "", "loose_pcs": n_pcs or ""}
         missing = pa.entry_errors(entry)
+        if loose_ok:
+            missing = ["Number of boxes or pieces" if m == "Number of boxes" else m for m in missing]
         if facs and not taken_from:
             missing = ["Taken from facility"] + missing
         foot = st.container(key="pa_foot")
@@ -521,7 +665,8 @@ def _saved_today(saved: pd.DataFrame, city: str, day, exec_tab=None, user=None) 
         "Spec size": [txt(r.get("size")) for r in recs],
         "Box kg": [g(r.get("box_kg")) for r in recs], "Pcs/box": [g(r.get("pcs_per_box")) for r in recs],
         TB: [txt(r.get("table_no")) or None for r in recs],
-        BX: [g(r.get("boxes_moved")) or "0" for r in recs],
+        BX: [g(_whole(r)) or "0" for r in recs],
+        **({"Loose pcs": [g(r.get("loose_pcs")) for r in recs]} if any(g(r.get("loose_pcs")) for r in recs) else {}),
         "Stock": [txt(r.get("stock_type")) for r in recs],
         "Given at": [_clock(r.get("saved_at")) for r in recs], "By": [txt(r.get("saved_by")).split("@")[0] for r in recs],
         "Kg on table": [f"{round((pa._num(r.get('box_kg')) or 0) * (pa._num(r.get('boxes_moved')) or 0), 2):g}"
@@ -539,7 +684,7 @@ def _saved_today(saved: pd.DataFrame, city: str, day, exec_tab=None, user=None) 
                        TB: st.column_config.SelectboxColumn(TB, options=TABLES, required=True),
                        BX: st.column_config.TextColumn(BX, validate=r"^\s*\d+(\.\d+)?\s*$", max_chars=8)})
     st.caption("To correct a saved line, change its **Executive name**, **Table** or **Boxes** in the table "
-               "(the ✎ columns), then press Save changes. A new name is added with ＋ Add name in the card above.")
+               "(the ✎ columns), then press Save changes. A new name is added with ＋ New in the card above.")
     changes, bad, zero, notes = {}, [], {}, []
     for k, eid in enumerate(ids):
         ch, what = {}, []
@@ -552,7 +697,7 @@ def _saved_today(saved: pd.DataFrame, city: str, day, exec_tab=None, user=None) 
         b = pa._num(out[BX].iloc[k]) or 0
         b0 = pa._num(base[BX].iloc[k]) or 0
         if b != b0:
-            ch["boxes_moved"] = b
+            ch["boxes_moved"] = round(b + (_whole_extra(recs[k]) if k < len(recs) else 0), 6)
             what.append(f"Boxes {b0:g} → {b:g}")
         if not ch:
             continue

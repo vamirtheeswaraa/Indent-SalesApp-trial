@@ -20,8 +20,9 @@ def test_options_seed_parent_tab_and_saved_brand():
     brand_tab = pd.DataFrame(pa.brand_rows_from_seed())
     df = pa.option_rows("Apple", parent_tab, saved, brand_tab)
     assert "NZ" in pa.choices(df, "origin")
-    assert pa.brands(df, "NZ", "Gala", "30C") == ["Envy"]
-    assert pa.brands(df, "NZ", "Gala", "100C") == ["Kiwi Crunch"]
+    # 12 Dec (user): a brand belongs to its fruit + origin, at any variety / size
+    assert sorted(pa.brands(df, "NZ", "Gala", "30C")) == ["Envy", "Kiwi Crunch"]
+    assert sorted(pa.brands(df, "NZ", "Gala", "100C")) == ["Envy", "Kiwi Crunch"]
     assert pa.brands(df, "Italy", "Gala", "90C") == []
     assert "90C" in pa.choices(df, "size", origin="NZ", variety="Gala")
     kg, pcs = pa.defaults(df, origin="NZ", variety="Gala", size="90C")
@@ -161,3 +162,20 @@ def test_add_later_keeps_a_failed_line_for_retry(monkeypatch):
     b.ok = True
     pa.retry(eid)
     assert pa.flush([eid], 10) and b.rows[0]["entry_id"] == eid
+
+
+def test_origin_and_variety_only_from_the_mapping_12_dec():
+    parent_tab = pd.DataFrame([{"parent": "Avocado", "grade": "Hass", "country": c, "spec": "18, 20, 22",
+                                "lot": "4 kg", "box_kg": 4.0} for c in ("Kenya", "Tanzania")])
+    saved = pd.DataFrame([{"parent_sku": "Avocado", "origin": "Peru", "variety": "Fuerte", "brand": "Odd",
+                           "size": "20C", "box_kg": "4", "pcs_per_box": "20"},
+                          {"parent_sku": "Avocado", "origin": "Kenya", "variety": "Hass", "brand": "Avolife",
+                           "size": "18C", "box_kg": "4", "pcs_per_box": "18"}])
+    brand_tab = pd.DataFrame([{"Parent SKU": "Avocado", "Origin": "Tanzania", "Variety": "", "Size": "22C",
+                               "Brand": "Westfalia"},
+                              {"Parent SKU": "Apple", "Origin": "Kenya", "Variety": "", "Size": "", "Brand": "Polka"}])
+    df = pa.option_rows("Avocado", parent_tab, saved, brand_tab)
+    assert sorted(pa.choices(df, "origin")) == ["Kenya", "Tanzania"]
+    assert pa.choices(df, "variety", origin="Kenya") == ["Hass"]
+    assert pa.brands(df, "Tanzania", "Hass", "18C") == ["Westfalia"]     # any size
+    assert pa.brands(df, "Kenya", "Hass", "22C") == ["Avolife"]          # not Apple's Polka

@@ -42,6 +42,6 @@ def test_messages_only_names_and_diffs_with_threshold():
     assert kinds["diff"]["lines"] == ["1Pc - Imported Avocado  -50", "1Kg - Nectr gala apple Large  -13",
                                       "1Tray - Mandarin  -25"]
     assert kinds["new"]["lines"] == ["250gm - Imported Red Globe Grapes  +40"]
-    assert kinds["spec"]["lines"] == ["1Pc - Imported Avocado"]
+    assert "spec" not in kinds          # 12 Dec (user): no "Spec not mapped" alert
     # multi-PO customers: no differences per PO (they come at End of POs)
     assert "diff" not in {m["kind"] for m in alerts.messages(_hdr(), rows, [], with_diffs=False)}

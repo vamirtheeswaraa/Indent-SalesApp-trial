@@ -93,6 +93,12 @@ def _where(header) -> str:
     return cust if not store or store.casefold() == cust.casefold() else f"{cust} · {store}"
 
 
+def alert_kinds() -> list[str]:
+    """Which alerts go out (secret `alert_kinds`). 12 Dec (user): no "Spec not mapped" any more."""
+    v = config.get("alert_kinds", ["diff", "new"])
+    return [str(x).strip().lower() for x in (v if isinstance(v, (list, tuple)) else [v])]
+
+
 def messages(header, rows: list[dict], spec_missing: list[str], with_diffs: bool = True) -> list[dict]:
     """rows = indents.po_vs_indent(...). Only names and differences go in the text."""
     where, out = _where(header), []
@@ -105,7 +111,7 @@ def messages(header, rows: list[dict], spec_missing: list[str], with_diffs: bool
     if new:
         out.append({"kind": "new", "title": f"New SKU in PO · {where}", "tags": ["package"], "priority": 4,
                     "lines": [f"{r['customer_sku_name']}  {_signed(r['po_qty'])}" for r in new]})
-    if spec_missing:
+    if spec_missing and "spec" in alert_kinds():    # 12 Dec (user): off; only PO increase / decrease
         out.append({"kind": "spec", "title": f"Spec not mapped · {where}", "tags": ["straight_ruler"],
                     "priority": 3, "lines": list(dict.fromkeys(spec_missing))})
     return out

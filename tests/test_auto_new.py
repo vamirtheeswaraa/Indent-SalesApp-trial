@@ -40,7 +40,7 @@ def test_row_in_the_mumbai_columns():
     assert r[8:14] == [10, 110, "Sainath", 2, "Unused Vendor Lot", 4]
     assert r[15:17] == [2, "Pcs"] and r[19] == '=IF(Q2="KG",P2*S2,P2*R2)' and r[20] == 147
     assert r[23] == 3.2 and r[26] == 8.5 and r[28] == 1.5
-    assert r[31] == "=N2*I2" and r[34] == "=(U2*T2)+V2" and r[41] == "=AM2+AN2+AO2"
+    assert r[31] == "=N2*I2+IFERROR(O2*I2/J2,0)" and r[34] == "=(U2*T2)+V2" and r[41] == "=AM2+AN2+AO2"
     assert a.new_rows(lots, saved, "Mumbai") == []
 
 
@@ -54,3 +54,21 @@ def test_two_customer_lots_and_a_box_lot():
     assert len(rows) == 2 and rows[0][1] == "R Cold NG PH" and rows[0][5] == "-"
     assert rows[0][15:17] == [0.25, "KG"] and rows[1][15:17] == [9, "KG"]
     assert rows[0][34] == "=SUMPRODUCT(U2:U3,T2:T3)+SUM(V2:V3)" and rows[1][31] == "" and rows[1][13] == ""
+
+
+def test_returns_in_pieces_12_dec():
+    """12 Dec (user): Returns typed in pieces -> part boxes in the app, pieces in column O, N blank."""
+    from core import prod_actual as pa, processed2 as p2
+    assert pa.pcs_to_boxes(55, 110) == 0.5 and pa.pcs_to_boxes(None, 110) == 0.0 and pa.pcs_to_boxes(5, None) == 0.0
+    lots = pd.DataFrame([_lot(stock_type="Returns", boxes_moved=str(pa.pcs_to_boxes(55, 110)), loose_pcs="55")])
+    it = next(iter(p2.items(lots).values()))
+    assert it["taken_kg"] == 5 and it["taken_pcs"] == 55 and it["loose_pcs"] == 55
+    r = a.new_rows(lots, pd.DataFrame(), "Bangalore")[0]
+    assert r[12] == "Returns" and r[13] == "" and r[14] == 55
+
+
+def test_returns_boxes_and_pieces_together_12_dec():
+    from core import prod_actual as pa
+    lots = pd.DataFrame([_lot(stock_type="Returns", boxes_moved=str(2 + pa.pcs_to_boxes(55, 110)), loose_pcs="55")])
+    r = a.new_rows(lots, pd.DataFrame(), "Bangalore")[0]
+    assert r[13] == 2 and r[14] == 55
