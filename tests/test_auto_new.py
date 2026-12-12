@@ -72,3 +72,12 @@ def test_returns_boxes_and_pieces_together_12_dec():
     lots = pd.DataFrame([_lot(stock_type="Returns", boxes_moved=str(2 + pa.pcs_to_boxes(55, 110)), loose_pcs="55")])
     r = a.new_rows(lots, pd.DataFrame(), "Bangalore")[0]
     assert r[13] == 2 and r[14] == 55
+
+
+def test_chennai_written_like_mumbai():
+    t = a.new_targets()
+    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"}
+    assert t["Mumbai"]["tab"] == "Auto" and "Bangalore" in t
+    assert a.facility_name("PTP_Kern") == "Kern"
+    assert a.facility_name("PTP_Packhouse") == "Packhouse"
+    assert a.facility_name("R Cold") == "R Cold NG PH"

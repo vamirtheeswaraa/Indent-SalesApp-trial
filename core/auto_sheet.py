@@ -207,8 +207,11 @@ NEW_HEAD = [
 NEW_COLS = len(NEW_HEAD)          # 43: A .. AQ
 NEW_LAST = "AQ"
 NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "tab": "Auto New"},
-               "Mumbai": {"id": "1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "tab": "Auto"}}
-NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati"}   # as the Mumbai sheet
+               "Mumbai": {"id": "1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "tab": "Auto"},
+               # 12 Dec (user): Chennai the Mumbai way, into "Auto" of 03CHN_Production Actual Master
+               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"}}
+NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati",   # as the Mumbai sheet
+                "ptp_kern": "Kern", "ptp_packhouse": "Packhouse"}                              # as the Chennai sheet
 
 
 def new_targets() -> dict:
