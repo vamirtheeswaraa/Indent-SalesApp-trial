@@ -1,7 +1,9 @@
-"""7 Dec (user, Mumbai only): one Zepto indent file with a qty column per store (MH-1, MH-2 …) makes one
+"""7 Dec (user, Mumbai; Chennai from 12 Dec): one Zepto indent file with a qty column per store (MH-1, MH-2 …) makes one
 indent per store in one go. Each item gets one remark (the day's spec), shared by every store.
 
 Zepto Mumbai file: Article Name | UOM | … | MH-1 | MH-2 | Total Indent | EAN | … | Supply Type | Supply Date.
+Zepto Chennai file (12 Dec): Product Code | EAN | Product Name | UOM | Pack Date | MH1 | Inward Type |
+MH3 | Inward Type | MH4 | Inward Type (MH1 / MH3 / MH4 -> Zepto MH1 / MH3 / MH4).
 Lines are matched to our Zepto SKU names: saved link (PO_Item_Map, by EAN or name) → our style
 ('Kiwi Green - 3 PIECE' → '3PC - Kiwi Green') → close name; anything else is picked by hand."""
 from __future__ import annotations
@@ -117,7 +119,7 @@ def match(names: list[str], codes: list[str], ours: list[str], links: dict[str, 
 
 def applies(hdr: IndentHeader) -> bool:
     city = " ".join(str(hdr.city or "").split()).casefold()
-    words = config.get("multi_store_file_cities", ["Mumbai"])
+    words = config.get("multi_store_file_cities", ["Mumbai", "Chennai"])   # Chennai: user 12 Dec
     words = [words] if isinstance(words, str) else list(words or [])
     return bool(city) and any(str(w).casefold() in city for w in words) \
         and str(hdr.customer or "").strip().casefold().startswith("zepto")
@@ -128,7 +130,7 @@ def active() -> bool:
 
 
 def render(m: Masters, user) -> None:
-    """The box on Create indent (Mumbai · Zepto, new indents only)."""
+    """The box on Create indent (Mumbai / Chennai · Zepto, new indents only)."""
     hdr = state.header()
     if not applies(hdr) or state.get()["mode"] != "new":
         st.session_state.pop(KEY, None)

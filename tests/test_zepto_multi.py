@@ -39,3 +39,37 @@ def test_reads_zepto_csv_download():
     assert f.names == ["Apple Granny Smith - 2 PIECE", "Kiwi Green - 3 PIECE"]
     assert f.codes == ["40022287", "40022003"]
     assert f.qty == {"MH-1": [35, 10], "MH-2": [0, 5]}
+
+
+def _chennai_file() -> bytes:
+    """12 Dec (user): the Zepto Chennai template (made here; same heads as the team's file)."""
+    import io
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Product Code", "EAN", "Product Name", "UOM", "Pack Date", "MH1", "Inward Type", "MH3",
+               "Inward Type", "MH4", "Inward Type"])
+    ws.append(["a", 11083044, "Kiwi Green", "3 Piece", "13-12-2026", 14, "Cross Dock", 7, "Cross dock", 18, "x"])
+    ws.append(["b", 31015044, "Avocado Hass Imported", "1U", "13-12-2026", 36, "Cross Dock", 86, "x", 0, "x"])
+    ws.append(["c", 40023198, "Baby Orange (Mandarin)", "3pcs", "13-12-2026", 138, "x", 138, "x", 0, "x"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_chennai_template_one_indent_per_mh_store():
+    f = z.read(_chennai_file())
+    assert list(f.qty) == ["MH1", "MH3", "MH4"] and len(f.names) == 3
+    assert f.qty["MH1"] == [14, 36, 138] and f.qty["MH3"] == [7, 86, 138] and f.qty["MH4"] == [18, 0, 0]
+    stores = ["Zepto MH1", "Zepto MH3", "Zepto MH4"]
+    assert [z.store_of(c, stores) for c in f.qty] == stores
+    ours = ["3Pc - Kiwi Green", "1Pc - Avocado Hass Imported (160 - 200 g)", "3Pc - Baby Orange (Mandarin)"]
+    assert z.match(f.names, f.codes, ours, {"40023198": "3Pc - Baby Orange (Mandarin)"}) == ours
+
+
+def test_store_file_box_only_mumbai_and_chennai_zepto():
+    from core.models import IndentHeader
+    h = lambda city, cust="Zepto": IndentHeader("2026-12-13", city, cust, "", "10:00")  # noqa: E731
+    assert z.applies(h("PTP Chennai")) and z.applies(h("PTP Mumbai"))
+    assert not z.applies(h("PTP Bangalore")) and not z.applies(h("PTP Hyderabad"))
+    assert not z.applies(h("PTP Chennai", "Swiggy"))
