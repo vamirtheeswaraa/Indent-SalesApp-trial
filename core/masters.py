@@ -31,6 +31,9 @@ def _key(s: str) -> str:
     return " ".join(str(s or "").split()).casefold()
 
 
+HIDDEN_CITIES = ["PTP Nashik", "PTP Trichy"]   # 12 Dec (user): removed from the app
+
+
 @dataclass
 class Masters:
     sku: pd.DataFrame
@@ -77,8 +80,11 @@ class Masters:
                   & (df["Customer SKU Name"] != "")]
 
     def cities(self) -> list[str]:
-        """Cities in the order they appear in the sheet (stores first)."""
-        return _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+        """Cities in the order they appear in the sheet (stores first). 12 Dec (user): cities in secret
+        `hidden_cities` (default PTP Nashik, PTP Trichy) are left out everywhere; their sheet rows stay."""
+        hidden = {_key(c) for c in (config.get("hidden_cities", HIDDEN_CITIES) or [])}
+        return [c for c in _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+                if _key(c) not in hidden]
 
     def customers(self, city: str) -> list[str]:
         """Customers mapped for the city in the sheet (Customer List first,
