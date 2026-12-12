@@ -1,0 +1,200 @@
+"""Dashboard (12 Dec, user-approved preview): the first page of the Indents menu; Home is out of the menu.
+
+Read only, apart from the Create indent button. Filters in one row: Today / Last 7 days (yesterday and the
+6 days before it; today is left out), the From - to dates, City (All cities) and Create indent. Then
+Total Indents + Total POs with the city split (Indents, Cux delivery points), the Uploaded POs and
+Awaiting For PO tiles, and one box per customer (open on load) with a row per city: Indents, Boxes,
+Categories. Its own colours (the preview's green / dark tiles), whatever the app's theme.
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+from html import escape
+
+import streamlit as st
+
+from core import config, dashboard, indents
+from core.auth import User
+from core.models import fmt_num
+from core.sheets import SheetError
+from pages_src import common
+
+ALL = "All cities"
+TODAY, WEEK = "Today", "Last 7 days"
+
+
+def render(user: User) -> None:
+    _page(user)
+
+
+def _week(today: date) -> tuple[date, date]:
+    return today - timedelta(days=7), today - timedelta(days=1)
+
+
+def _on_range() -> None:
+    today = config.now_ist().date()
+    pick = st.session_state.get("dash_rng")
+    if pick == TODAY:
+        st.session_state["dash_d"] = (today, today)
+    elif pick == WEEK:
+        st.session_state["dash_d"] = _week(today)
+
+
+def _on_dates() -> None:
+    today = config.now_ist().date()
+    d = st.session_state.get("dash_d") or ()
+    if len(d) == 2 and d[0] == d[1] == today:
+        st.session_state["dash_rng"] = TODAY
+    elif len(d) == 2 and tuple(d) == _week(today):
+        st.session_state["dash_rng"] = WEEK
+    else:
+        st.session_state["dash_rng"] = None
+
+
+def _span(a: date, b: date) -> str:
+    return f"{a:%a %d %b}" if a == b else f"{a:%d %b} – {b:%d %b}"
+
+
+@st.fragment
+def _page(user: User) -> None:
+    common.show_flash()
+    try:
+        df = indents.read_lines()
+        po = indents.read_po_freeze()
+    except SheetError as e:
+        common.sheet_error(e, "Data could not be loaded.")
+        return
+    summ = indents.visible_to(indents.summary(df), user)
+    today = config.now_ist().date()
+    cities = sorted(set(summ["city"].astype(str)), key=dashboard.rank) if not summ.empty else []
+    if "dash_d" not in st.session_state:
+        st.session_state["dash_d"] = _week(today)
+        st.session_state["dash_rng"] = WEEK
+
+    st.markdown(CSS, unsafe_allow_html=True)
+    st.markdown(f"<div class='db-ttl'>Dashboard<span>{escape(indents.scope_text(user))}</span></div>",
+                unsafe_allow_html=True)
+    with st.container(key="dash_bar"):
+        c = st.columns([1.55, 2.0, 1.45, 1.35], vertical_alignment="bottom", gap="small")
+        c[0].segmented_control("Delivery dates", [TODAY, WEEK], key="dash_rng", on_change=_on_range)
+        c[1].date_input("From – to", key="dash_d", format="DD-MM-YYYY", on_change=_on_dates)
+        city = c[2].selectbox("City", [ALL] + cities, key="dash_city") if len(cities) > 1 else None
+        if c[3].button("Create indent", icon=":material/add_circle:", type="primary", width="stretch",
+                       key="dash_new"):
+            st.switch_page(common.PAGES["indent"])
+    d = st.session_state.get("dash_d") or _week(today)
+    a, b = (d[0], d[1]) if len(d) == 2 else (d[0], d[0])
+    if a > b:
+        a, b = b, a
+    rows = dashboard.in_range(summ, a.isoformat(), b.isoformat(), None if city in (None, ALL) else city)
+    data = dashboard.build(rows, indents.current_rows(df) if not df.empty else df, po)
+    st.markdown(f"<div class='db-cap'>Delivery {_span(a, b)}"
+                + (f" · {escape(city)}" if city and city != ALL else "") + "</div>", unsafe_allow_html=True)
+    st.markdown(_body(data, a, b), unsafe_allow_html=True)
+
+
+def _tile(label: str, value, sub: str, tone: str) -> str:
+    return (f"<div class='db-tile {tone}'><div class='l'>{escape(label)}</div><div class='v'>{value}</div>"
+            f"<div class='s'>{escape(sub)}</div></div>")
+
+
+def _body(data: dict, a: date, b: date) -> str:
+    head = "".join(f"<th title='{escape(c['city'])}'>{escape(c['short'])}</th>" for c in data["cities"])
+    ind = "".join(f"<td>{c['indents']}</td>" for c in data["cities"])
+    pts = "".join(f"<td>{c['points']}</td>" for c in data["cities"])
+    split = (f"<table class='db-split'><thead><tr><th></th>{head}<th class='tc'>Total</th></tr></thead><tbody>"
+             f"<tr><td>Indents</td>{ind}<td class='tc'>{data['indents']}</td></tr>"
+             f"<tr><td>Cux delivery points</td>{pts}<td class='tc'>{data.get('points', 0)}</td></tr>"
+             "</tbody></table>") if data["cities"] else ""
+    w = data["waiting"]
+    tiles = ("<div class='db-tiles'><div class='db-tile big'><div class='row1'>"
+             f"<span class='l'>Total Indents</span><span class='v'>{data['indents']}</span><span class='gap'></span>"
+             f"<span class='l'>Total POs</span><span class='v po'>{data['pos']}</span></div>"
+             f"<div class='db-scroll'>{split}</div></div><div class='db-side'>"
+             + _tile("Uploaded POs", data["pos"], "PO files / freezes", "good")
+             + _tile("Awaiting For PO", w, "indents, no PO yet", "warn" if w else "")
+             + "</div></div>")
+    if not data["blocks"]:
+        return tiles + f"<div class='db-empty'>No indents for {_span(a, b)}.</div>"
+    return tiles + "<div class='db-dash'>" + "".join(_card(blk) for blk in data["blocks"]) + "</div>"
+
+
+def _card(blk: dict) -> str:
+    def line(name, title, r, cls=""):
+        return (f"<tr class='{cls}'><td title='{escape(title)}'>{escape(name)}</td><td>{r['indents']}</td>"
+                f"<td>{fmt_num(r['boxes'])}</td><td>{r['categories']}</td></tr>")
+    body = "".join(line(r["short"], r["city"], r) for r in blk["cities"])
+    if len(blk["cities"]) > 1:
+        body += line("Total", "", blk, "t")
+    chip = (f"<span class='chip w'>Pending PO · {blk['waiting']}</span>" if blk["waiting"]
+            else "<span class='chip ok'>All POs in</span>")
+    return (f"<div class='db-card'><div class='hd'><b>{escape(blk['customer'])}</b><span class='chips'>"
+            f"<span class='chip'>POs · {blk['pos']}</span>{chip}</span></div>"
+            "<table><thead><tr><th>City</th><th>Indents</th><th>Boxes</th><th>Categories</th></tr></thead>"
+            f"<tbody>{body}</tbody></table></div>")
+
+
+# the preview's own colours, scoped to this page (st-key-dash_bar + db-* classes)
+CSS = """<style>
+.db-ttl{font-size:1.5rem;font-weight:700;line-height:1.1;color:#1f2a24;margin:.2rem 0 .5rem}
+.db-ttl span{display:block;font-size:.8rem;font-weight:400;color:#5b6b62;margin-top:3px}
+.st-key-dash_bar label p{color:#5b6b62 !important;font-size:.8rem !important}
+.st-key-dash_bar [role="radiogroup"]{flex-wrap:nowrap !important;display:inline-flex !important;gap:0 !important;overflow:visible !important;background:none !important;border:0 !important;padding:0 !important;box-shadow:none !important}
+.st-key-dash_bar button[data-variant="segmented_control"]{white-space:nowrap !important;border:1px solid #d6e2dc !important;margin:0 !important;box-shadow:none !important;background:#fff !important;color:#1f2a24 !important;
+  border-color:#d6e2dc !important;border-radius:0 !important;min-height:40px}
+.st-key-dash_bar button[data-variant="segmented_control"]:first-child{border-radius:9px 0 0 9px !important}
+.st-key-dash_bar button[data-variant="segmented_control"]:last-child{border-radius:0 9px 9px 0 !important}
+.st-key-dash_bar button[data-variant="segmented_control"][aria-checked="true"]{background:#e3f4e8 !important;
+  color:#1c6b49 !important;font-weight:700}
+.st-key-dash_bar button[data-variant="segmented_control"]:hover{background:#eef5f1 !important;color:#1c6b49 !important}
+.st-key-dash_bar [data-baseweb="input"],.st-key-dash_bar [data-baseweb="select"]>div{background:#f3f7f5 !important;
+  border-color:#d6e2dc !important;border-radius:9px !important}
+.st-key-dash_bar [data-testid="stBaseButton-primary"]{background:#1c6b49 !important;border:0 !important;
+  border-radius:9px !important;color:#fff !important;min-height:40px}
+.st-key-dash_bar [data-testid="stBaseButton-primary"]:hover{background:#17593d !important}
+.st-key-dash_bar [data-testid="stBaseButton-primary"] *{color:#fff !important}
+.db-cap{font-size:.85rem;color:#5b6b62;margin:.3rem 0 .6rem}
+.db-tiles{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:10px;margin-bottom:18px}
+.db-tiles>*,.db-dash>*{min-width:0}
+.db-side{display:grid;gap:10px;align-content:start}
+.db-tile{background:#1f2328;color:#f1f4f7;border-radius:14px;padding:.6rem .9rem}
+.db-tile .l{font-size:.8rem;color:#c9d1d9;font-weight:600}
+.db-tile .v{font-size:1.3rem;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;color:#f1f4f7}
+.db-tile .s{font-size:.78rem;color:#9da7b1}
+.db-tile.good .v{color:#3fb950}.db-tile.warn .v{color:#e3b341}
+.db-tile.big{padding:.8rem 1rem}
+.db-tile.big .v{font-size:2.1rem;color:#6cb6ff}.db-tile.big .v.po{color:#3fb950}
+.db-tile .row1{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;padding-bottom:.5rem;border-bottom:1px solid #3a4048}
+.db-tile .row1 .l{font-size:.95rem}.db-tile .row1 .gap{width:28px}
+.db-scroll{overflow-x:auto}
+.db-split{width:100%;border-collapse:collapse;margin-top:.3rem}
+.db-split th,.db-split td{text-align:center;padding:8px 10px;border:0}
+.db-split th{color:#6cb6ff;font-size:.9rem;font-weight:700;border-bottom:1px solid #3a4048;background:none}
+.db-split td{color:#f1f4f7;font-size:1.05rem;font-weight:600;border-bottom:1px solid #2c3238;
+  font-variant-numeric:tabular-nums}
+.db-split tr:last-child td{border-bottom:0}
+.db-split td:first-child{text-align:left;color:#c9d1d9;font-size:.85rem;white-space:nowrap}
+.db-split .tc{color:#6cb6ff;border-left:1px solid #3a4048}
+.db-dash{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.db-card{border:1px solid #d6e2dc;border-radius:14px;padding:.75rem .9rem .5rem;background:#fff;
+  box-shadow:0 1px 2px rgba(16,40,28,.06)}
+.db-card .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:.4rem}
+.db-card .hd b{font-size:1.04rem;color:#1f2a24}
+.db-card .chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.db-card .chip{font-size:.74rem;font-weight:600;padding:2px 8px;border-radius:999px;background:#eef3f0;
+  color:#3b4a42;white-space:nowrap}
+.db-card .chip.w{background:#fff4d6;color:#8a6100}.db-card .chip.ok{background:#e3f4e8;color:#1c6b49}
+.db-card table{width:100%;border-collapse:collapse;font-size:.88rem;margin:0}
+.db-card th{text-align:right;font-weight:600;color:#5b6b62;font-size:.76rem;border:0;
+  border-bottom:1px solid #e4ece8;padding:4px 6px;background:none}
+.db-card td{text-align:right;padding:5px 6px;border:0;border-bottom:1px solid #f0f4f2;color:#1f2a24;
+  font-variant-numeric:tabular-nums}
+.db-card th:first-child,.db-card td:first-child{text-align:left}
+.db-card tr:last-child td{border-bottom:0}
+.db-card tr.t td{font-weight:700;border-top:1px solid #d6e2dc}
+.db-empty{padding:14px;border-radius:10px;background:#eef5fb;color:#1d4f7a}
+@media (max-width:640px){.db-tiles{grid-template-columns:1fr}.db-side{grid-template-columns:1fr 1fr}
+  .db-dash{grid-template-columns:1fr}.db-tile.big .v{font-size:1.7rem}.db-tile .row1 .gap{width:10px}
+  .db-tile.big{padding:.7rem .6rem}.db-split th,.db-split td{padding:6px 2px}.db-split th{font-size:.74rem}.db-split td{font-size:.86rem}.db-split td:first-child{white-space:normal;font-size:.74rem;width:64px;line-height:1.2}.db-card{padding:.65rem .7rem .4rem}
+  .db-card .hd{flex-wrap:wrap}.db-card table{font-size:.84rem}}
+</style>"""

@@ -60,6 +60,7 @@ if _config.trial_copy():
                 "padding:4px 10px;font-size:0.85rem'>🧪 <b>TRIAL COPY</b> · separate sheet · "
                 "no e-mails · no dispatch-sheet sync</div>", unsafe_allow_html=True)
 
+from pages_src import dashboard as dashboard_page  # noqa: E402   (12 Dec: Dashboard, Home out of the menu)
 from pages_src import access, common, home, indent, login, my_indents, po_upload, production, tracker  # noqa: E402
 from pages_src import prod_actual  # noqa: E402   (25 Nov: Pre-Production Actual, trial)
 from pages_src import day_dispatch  # noqa: E402   (27 Nov: Dispatch + Returns at the end of the day, trial)
@@ -107,7 +108,7 @@ def _views_once() -> bool:
 _views_once()
 # every address the app has ever had: signed out they show the sign-in form, signed in an
 # address this user has no page for goes to his first page (no "Page not found", 21 Nov)
-GATE_PATHS = ("home", "indent", "bulk-indents", "delivery-times", "upload-po", "tracker", "indents", "production",
+GATE_PATHS = ("dashboard", "home", "indent", "bulk-indents", "delivery-times", "upload-po", "tracker", "indents", "production",
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
               "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary",
@@ -147,6 +148,7 @@ makes_indents = _role != "warehouse"
 sees_production = _role in ("owner", "owner_full", "warehouse")
 
 pages = {
+    "dashboard": st.Page(lambda: dashboard_page.render(user), title="Dashboard", icon="📊", url_path="dashboard"),
     "home": st.Page(lambda: home.render(user), title="Home", icon="🏠", url_path="home"),
     "indent": st.Page(lambda: indent.render(user), title="Create indent", icon="📝", url_path="indent"),
     "my_indents": st.Page(lambda: my_indents.render(user), title="All indents" if user.is_owner else "My indents",
@@ -190,7 +192,8 @@ common.PAGES.update(pages)
 # Sales: indents + PO.  Warehouse: production, batching, hourly tracker.  Owner: everything.
 sections = {}
 if makes_indents:
-    sections["Indents"] = [pages["home"], pages["indent"], pages["my_indents"], pages["po"]]
+    # 12 Dec (user): Dashboard first; Home out of the menu (its address goes to the landing page)
+    sections["Indents"] = [pages["dashboard"], pages["indent"], pages["my_indents"], pages["po"]]
 if sees_production:   # owner and warehouse; sales do not get production or the hourly tracker
     sections["Production"] = [pages["production"], pages["batching"], pages["tracker"]]
     sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
@@ -199,8 +202,8 @@ if "avo" in pages:
     sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
-landing = pages["home"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["home"]))
-URLS = {"home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
+landing = pages["dashboard"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["dashboard"]))
+URLS = {"dashboard": "dashboard", "home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
         "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",

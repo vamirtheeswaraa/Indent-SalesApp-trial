@@ -1385,3 +1385,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   each, full facility / chamber name on hover; time on top of each cell, **only the ops input names who**; click your
   cell, type, Enter saves (Shift+Enter new line, Esc cancels); cells you cannot type in are plain; Action output only
   after an Ops input; earlier days read only. **Facility filter** (All / one facility). The "at" columns are gone.
+
+### 12 Dec (TRIAL; user-approved preview "Dashboard page preview" v8): Dashboard page, Home out of the menu
+
+- **Dashboard** (`/dashboard`, `pages_src/dashboard.py`, numbers `core/dashboard.py`, tests `tests/test_dashboard.py`) is
+  the first page of the Indents menu and the landing page for everyone who makes indents. **Home is out of the menu**
+  (code kept; `/home` goes to the landing page).
+- One row: **Today / Last 7 days** (yesterday and the 6 days before; today left out; default) + **From – to** dates
+  (typing dates un-picks the buttons) + **City** (All cities; only when >1 city) + green **Create indent**.
+  Dates = delivery dates.
+- Dark box: **Total Indents** and **Total POs** on one line, then a city table: columns = cities in the team's order
+  BLR, MUM, CHN, HYD, DEL, PUN, AMD, CBE (others after, A-Z; `dashboard.ORDER / SHORT`) + Total; rows **Indents**,
+  **Cux delivery points** (distinct customer + store). Right: **Uploaded POs** (every PO row, End of POs rows left
+  out; a freeze counts) and **Awaiting For PO** (indents Submitted / Locked). Then one box per customer (most indents
+  first, open on load): POs · n chip + **Pending PO · n** (yellow) or **All POs in** (green); row per city: Indents,
+  Boxes (ordered qty added up, any unit), Categories (unique Parent SKUs); Total row when >1 city.
+- Its own colours (preview's green + dark tiles), scoped CSS `st-key-dash_bar` / `db-*`, whatever the trial theme.
+  Checked on laptop 1440 px and phone 390 px (no sideways scroll).
