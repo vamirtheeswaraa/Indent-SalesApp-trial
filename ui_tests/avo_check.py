@@ -251,15 +251,31 @@ def main() -> None:
         page.goto(BASE + "/avo-summary")
         settle(page, 2)
         check(errors(page) == 0 and page.locator(".av-tile").count() == 0, "Summary opens, no tiles")
-        check(page.locator('[data-testid="stDataFrame"]').count() == 1, "Summary is one Excel-like grid")
-        check(page.get_by_text("You can type in: Xavier's input, Dhanush's input, Ops input, Action output").count() == 1,
-              "a Creator can type in every column")
+        fr = page.frame_locator('iframe[title*="avo_sum"]')
+        txt = fr.locator("table").inner_text()
+        check("Followed" not in txt and "set to 15C" in txt and "dosed 2 h" in txt and "pulp rising" in txt,
+              "Summary table: inputs, ops input and action output in their cells")
+        stamps = [fr.locator(".ts").nth(i).inner_text() for i in range(fr.locator(".ts").count())]
+        check(sum("avo-dummy" in t for t in stamps) == 1 and all("·" not in t for t in stamps if "avo-dummy" not in t),
+              "time on top of each cell; only the ops input names who")
+        fr.locator("td.nm").first.hover()
+        page.wait_for_timeout(300)
+        check(fr.locator("td.nm .tip").first.is_visible(), "hover on a facility shows its full name")
+        empty = fr.locator("tbody tr").nth(1).locator("td.ed .tx").first
+        empty.click()
+        page.keyboard.type("GRID TEST: keep as is")
+        page.keyboard.press("Enter")
+        settle(page, 3)
+        check(any("GRID TEST" in r["Input"] for r in rows("Avo_Inputs")),
+              "typing in a cell + Enter saves it")
+        check(page.get_by_text(re.compile("You can type in: Xavier's input, Dhanush's input, Ops input, Action output"))
+              .count() == 1, "a Creator can type in every column")
         shot(page, "6_summary")
         sign_out(page)
         sign_in(page, DUMMY, DUMMY_PIN, avo=True)
         page.goto(BASE + "/avo-summary")
         settle(page, 2)
-        check(page.get_by_text("You can type in: Ops input, Action output").count() == 1,
+        check(page.get_by_text(re.compile("You can type in: Ops input, Action output")).count() == 1,
               "an ops person types only the ops input and action output")
         sign_out(page)
         sign_in(page, EMAIL, PIN)

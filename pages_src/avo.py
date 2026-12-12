@@ -7,6 +7,7 @@ Photos: each reading's camera button opens a small window: Take photo (camera) o
 from __future__ import annotations
 
 import base64
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -489,68 +490,71 @@ def _entry(kind: str, icon: str, placeholder: str, key: str, title: str, save, c
 # ------------------------------------------------------------------ Consolidated summary (manager)
 
 EDIT_COLS = {"Xavier's input": "xavier", "Dhanush's input": "dhanush", "Ops input": "ops", "Action output": "act"}
+_sum = components.declare_component("avo_sum", path=str(Path(__file__).parent / "avosum"))
+
+
+def _time_only(stamp: str) -> str:
+    """'12 Dec · 10:02 AM · kotijits' → '10:02 AM · kotijits' (the date is the one picked above)."""
+    return re.sub(r"^\d{1,2} \w{3} · ", "", str(stamp or ""))
 
 
 def _summary(user: User) -> None:
-    """12 Dec (user-approved preview): an Excel-like grid. Click a cell, type, press Enter: it is saved with its
-    date · time stamp. Each person types only in their own columns (avo.can_give); the rest is grey."""
+    """12 Dec (user-approved preview): the earlier table (Facility 12 %, Chamber 10 %, four inputs 19.5 % each, full
+    name on hover) with typing inside the cell: click your cell, type, Enter saves (Shift+Enter = new line). Time on
+    top of each cell; the ops input also names who. Facility filter. Who types where: avo.can_give."""
     ch = avo.chambers()
-    day, city, facs = _filters(user, ch, "avm", facility=False)
+    day, city, facs = _filters(user, ch, "avm", facility=True)
     if not city:
         return
     sm = avo.summary(day, city, ch)
     sm = sm[sm["Facility"].isin(facs)].reset_index(drop=True)
-    cols = []
-    for c, sc in avo.STAMP_COLS.items():
-        cols += [c, sc]
-    view = sm[["Facility", "Chamber"] + cols].copy()
-    for sc in avo.STAMP_COLS.values():            # the date is the one picked above: show the time (· who)
-        view[sc] = view[sc].astype(str).str.replace(r"^\d{1,2} \w{3} · ", "", regex=True)
-    today = day == avo.monitoring_day()           # earlier days are read only (12 Dec, user)
-    mine = {c: today and avo.can_give(user, k, city) for c, k in EDIT_COLS.items()}
-    cfg = {"Facility": st.column_config.TextColumn("Facility", width="small", disabled=True),
-           "Chamber": st.column_config.TextColumn("Chamber", width="small", disabled=True)}
-    for c, sc in avo.STAMP_COLS.items():
-        cfg[c] = st.column_config.TextColumn(c, width="medium", disabled=not mine[c], max_chars=500)
-        cfg[sc] = st.column_config.TextColumn("at", width="small", disabled=True)
-    key = f"avsum_{day}_{city}_{st.session_state.get('avsum_n', 0)}"
-    st.data_editor(view, column_config=cfg, hide_index=True, num_rows="fixed", width="stretch", key=key,
-                   on_change=_summary_saved, args=(user, key, view, day, city))
-    yours = [c for c, ok in mine.items() if ok]
-    st.caption(("You can type in: " + ", ".join(yours) + ". Click a cell, type, press Enter."
-                if yours else "Read only for you.")
-               + ("" if today else " · An earlier day is read only."))
+    today = day == avo.monitoring_day()                 # earlier days are read only
+    rows = []
+    for _, r in sm.iterrows():
+        cells = []
+        for c, sc in avo.STAMP_COLS.items():
+            kind = EDIT_COLS[c]
+            ok = today and avo.can_give(user, kind, city, r["Facility"])
+            if kind == "act" and not str(r["Ops input"] or "").strip():
+                ok = False                              # the action output follows an ops input
+            ts = _time_only(r[sc])
+            if kind != "ops":
+                ts = ts.split(" · ")[0]                 # only the ops input names who (user, 12 Dec)
+            cells.append({"ts": ts, "text": str(r[c] or ""), "ok": ok})
+        rows.append({"facility": r["Facility"], "chamber": r["Chamber"], "cells": cells})
+    val = _sum(rows=rows, key=f"avsum_{day}_{city}", default=None)
+    seen = _mine().setdefault("seen", set())
+    if isinstance(val, dict) and val.get("id") and val["id"] not in seen:
+        seen.add(val["id"])
+        _summary_save(user, rows, sm, val, day, city)
+    mine = [c for c, k in EDIT_COLS.items() if today and avo.can_give(user, k, city)]
+    st.caption(("Click your cell, type, press Enter to save (Shift+Enter = new line). You can type in: "
+                + ", ".join(mine) + "." if mine else "Read only for you.")
+               + ("" if today else " An earlier day is read only."))
 
 
-def _summary_saved(user: User, key: str, view, day: date, city: str) -> None:
-    """Save every changed cell of the grid (Enter in a cell), each with its own stamp."""
-    edits = (st.session_state.get(key) or {}).get("edited_rows", {})
-    done, errs = 0, []
-    for i, change in edits.items():
-        r = view.iloc[int(i)]
-        for c, v in change.items():
-            kind = EDIT_COLS.get(c)
-            text = " ".join(str(v or "").split())
-            if not kind or text == " ".join(str(r[c] or "").split()):
-                continue
-            if day != avo.monitoring_day() or not avo.can_give(user, kind, city, r["Facility"]):
-                errs.append(f"{r['Chamber']}: you can't type in {c}.")
-                continue
-            try:
-                if kind == "ops":
-                    avo.save_response(day, city, r["Facility"], r["Chamber"], text, user.email, avo.department_of(user))
-                elif kind == "act":
-                    avo.save_action(day, city, r["Facility"], r["Chamber"], text, user.email)
-                else:
-                    avo.save_input(day, city, r["Facility"], r["Chamber"], text, user.email, kind)
-                done += 1
-            except avo.AvoError as e:
-                errs.append(f"{r['Chamber']} · {c}: {e}")
-    st.session_state["avsum_n"] = st.session_state.get("avsum_n", 0) + 1     # fresh grid from the sheet
-    if errs:
-        common.flash("error", " ".join(errs))
-    elif done:
-        common.flash("success", f"Saved · {done} entr{'y' if done == 1 else 'ies'}")
+def _summary_save(user: User, rows: list, sm, val: dict, day: date, city: str) -> None:
+    try:
+        r = sm.iloc[int(val["row"])]
+        c = list(EDIT_COLS)[int(val["col"])]
+    except (KeyError, ValueError, IndexError):
+        return
+    kind, text = EDIT_COLS[c], " ".join(str(val.get("text") or "").split())
+    if day != avo.monitoring_day() or not avo.can_give(user, kind, city, r["Facility"]):
+        _err(avo.AvoError(f"You can't type in {c} here."))
+        return
+    try:
+        if kind == "ops":
+            avo.save_response(day, city, r["Facility"], r["Chamber"], text, user.email, avo.department_of(user))
+        elif kind == "act":
+            avo.save_action(day, city, r["Facility"], r["Chamber"], text, user.email)
+        else:
+            avo.save_input(day, city, r["Facility"], r["Chamber"], text, user.email, kind)
+    except avo.AvoError as e:
+        _err(e)
+        return
+    common.flash("success", f"Saved · {r['Chamber']} · {c}")
+    st.rerun()
 
 
 # ------------------------------------------------------------------ Sunday

@@ -1380,3 +1380,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the shrunk photo stays in the phone's localStorage until the app has it and is sent again every 4 s (a phone that
   drops the connection while the camera is open no longer loses it); the file box is not rebuilt while the camera is
   open; no time limit on a photo (an old one is only amber).
+- **12 Dec 12:30 PM (user-approved preview): Summary = the earlier table, typing inside the cell** (component
+  `pages_src/avosum/index.html`, `avo_page._summary` / `_summary_save`): Facility 12 %, Chamber 10 %, four inputs 19.5 %
+  each, full facility / chamber name on hover; time on top of each cell, **only the ops input names who**; click your
+  cell, type, Enter saves (Shift+Enter new line, Esc cancels); cells you cannot type in are plain; Action output only
+  after an Ops input; earlier days read only. **Facility filter** (All / one facility). The "at" columns are gone.
