@@ -73,3 +73,10 @@ def test_store_file_box_only_mumbai_and_chennai_zepto():
     assert z.applies(h("PTP Chennai")) and z.applies(h("PTP Mumbai"))
     assert not z.applies(h("PTP Bangalore")) and not z.applies(h("PTP Hyderabad"))
     assert not z.applies(h("PTP Chennai", "Swiggy"))
+
+
+def test_blank_cells_are_empty_not_nan():
+    import math
+    assert z._txt(float("nan")) == "" and z._txt(None) == "" and z._txt("None") == ""
+    assert z._txt("  2Pc - Snacky Apple ") == "2Pc - Snacky Apple"
+    assert not math.isnan(0.0)

@@ -45,6 +45,17 @@ def _num(v) -> float:
         return 0.0
 
 
+def _txt(v) -> str:
+    """A table cell as text; blank / None / NaN -> ''."""
+    try:
+        if v is None or pd.isna(v):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    t = " ".join(str(v).split())
+    return "" if t.casefold() in ("nan", "none") else t
+
+
 def read(data: bytes) -> StoreFile | None:
     """None when the file is not a store-wise Zepto file (no 'MH-n' columns)."""
     try:
@@ -212,9 +223,9 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
         return
     errs, per_store = [], {where[c]: [] for c in used if where[c]}
     for i in range(len(out)):
-        sku = str(out["Our SKU name ✎"].iloc[i] or "").strip()
-        rem = clean_remark(out["Cux expected quality / variety / spec ✎"].iloc[i])
-        var = str(out["Variety ✎"].iloc[i] or "").strip()
+        sku = _txt(out["Our SKU name ✎"].iloc[i])      # 13 Dec: a blank cell is NaN, never the text 'nan'
+        rem = clean_remark(_txt(out["Cux expected quality / variety / spec ✎"].iloc[i]))
+        var = _txt(out["Variety ✎"].iloc[i])
         if not sku:
             errs.append(f"#{i + 1}: pick our SKU")
             continue
