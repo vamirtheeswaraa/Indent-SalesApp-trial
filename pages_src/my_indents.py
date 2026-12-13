@@ -181,7 +181,7 @@ def _panel(df: pd.DataFrame, indent_id: str, user: User) -> None:
         elif cancelled:
             st.info("This indent was deleted (Cancelled). It is kept here for history only.")
         else:
-            can_replace = has_po and user.is_owner and not indents.is_multi_po(h.customer)
+            can_replace = has_po and user.can_fix_po and not indents.is_multi_po(h.customer)
             can_add = has_po and indents.can_add_po(h.customer, cur.status, info)
             b = st.columns(3)
             if (not has_po or can_replace or can_add) and b[0].button(
@@ -445,7 +445,7 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                                                indents.po_info(indents.read_po_freeze(), indent_id), indent_id)
         if c[1].button("Replace PO" if can_replace else "Add PO" if can_add else "Upload PO",
                        icon=":material/upload_file:", disabled=has_po and not (can_replace or can_add),
-                       help="Owner: upload the PO again; the new one replaces the old" if can_replace
+                       help="Upload the PO again; the new one replaces the old" if can_replace
                        else "This customer sends several POs: add the next one" if can_add
                        else "Upload the customer's PO (PDF)" if not has_po else "PO already uploaded"):
             indent_actions.ask("po", indent_id)
@@ -458,9 +458,9 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                 "End of POs", icon=":material/done_all:", key=f"endpo_{indent_id}",
                 help="No more POs for this indent: freeze it and show the differences"):
             indent_actions.ask("end", indent_id)
-        if user.is_owner and indents.owner_can_delete(cur.header.delivery_date):
+        if user.can_delete_indent and indents.owner_can_delete(cur.header.delivery_date):
             if c[2].button("Delete", icon=":material/delete:", key=f"own_del_{indent_id}",
-                           help="Owner: delete this indent (allowed until 2 days after the delivery date, "
+                           help="Delete this indent (allowed until 2 days after the delivery date, "
                                 "also after the cutoff and after a PO)"):
                 indent_actions.ask("delete", indent_id)
         if user.is_owner:

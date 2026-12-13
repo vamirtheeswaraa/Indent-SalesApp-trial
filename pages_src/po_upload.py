@@ -187,7 +187,7 @@ def _po_edit(r, pos: list | None, lines: pd.DataFrame, user, on: bool = False) -
             st.rerun()
         else:
             st.info("Nothing changed.")
-    if not (indents.po_window(r.indent_id) and getattr(user, "is_owner", False)):
+    if not (indents.po_window(r.indent_id) and getattr(user, "can_fix_po", False)):
         return
     # 7 Dec (user, Mumbai): after the freeze an owner can replace or remove a wrong PO (reason needed)
     at = str(p.get("confirmed_at", ""))

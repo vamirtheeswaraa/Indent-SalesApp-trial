@@ -121,7 +121,7 @@ def _po_dialog(indent_id: str, user: User) -> None:
     multi = indents.is_multi_po(cur.header.customer, indent_id)
     info = indents.po_info(indents.read_po_freeze(), indent_id) if multi else None
     need_no = window and config.po_number_needed(cur.header.city, cur.header.customer)
-    swap = st.session_state.get("po_replace", {}).get(indent_id) if window and user.is_owner else None
+    swap = st.session_state.get("po_replace", {}).get(indent_id) if window and user.can_fix_po else None
     old_po = {}
     if swap:
         old_po = next((x for x in indents.po_parts(indents.read_po_freeze(), indent_id) if x["at"] == str(swap).strip()),
@@ -985,7 +985,7 @@ def _delete_dialog(indent_id: str, user: User) -> None:
     if b[0].button("Yes, delete", icon=":material/delete:", type="primary", width="stretch"):
         try:
             with st.spinner("Deleting…"):
-                indents.cancel(indent_id, cur.version, user.email, owner=user.is_owner)
+                indents.cancel(indent_id, cur.version, user.email, owner=user.can_delete_indent)
         except SheetError as e:
             st.error(f"Not deleted. {e}")
             return
