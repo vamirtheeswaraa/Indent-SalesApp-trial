@@ -71,8 +71,8 @@ def targets() -> list[dict]:
          "gid": int(config.get("dispatch_sheet_gid_chennai", 339596934) or 0),
          "tab": str(config.get("dispatch_sheet_tab_chennai", "Auto03-CHN_MTDispatch-Live")).strip(),
          "cities": ["PTP Chennai"],
-         "from": str(config.get("dispatch_sync_from_chennai", "2026-11-23")).strip()[:10],
-         "all_days": True},     # 14 Dec (user): every Chennai entry from the first one, not only the last days
+         "from": str(config.get("dispatch_sync_from_chennai", "2026-12-13")).strip()[:10],
+         "all_days": True},     # 14 Dec (user): every Chennai entry from the first real one (13 Dec), not only the last days
     ]
 
 
