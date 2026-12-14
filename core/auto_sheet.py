@@ -268,11 +268,27 @@ def _date(day: str) -> str:
     return f"=DATE({int(y)},{int(m)},{int(d)})" if y.isdigit() and m.isdigit() and d.isdigit() else str(day)
 
 
+def _moved(boxes: float, loose: float, whole: float, box_kg: float, pcs_box: float, first) -> tuple:
+    """N (B1) and O (B2) as the Mumbai Manual reads them (14 Dec, user: use Manual's formulas). Manual's
+    H = IF(N=0, IF(Q="pcs", O*R, O*P*S), N*I): with boxes, O is not counted; without boxes O is pieces for a Pcs
+    lot and customer lots for a kg lot. So: boxes only -> N; returns in loose pieces only -> O (pieces, or the
+    pieces' kg / the lot's kg for a kg lot); boxes + loose pieces -> N = every box incl. the part box the pieces
+    make (kg stays right), O = the pieces, for reading only."""
+    if not loose:
+        return _blank_or(boxes), ""
+    if whole:
+        return _blank_or(round(boxes, 4)), _blank_or(loose)
+    n, unit = first
+    if str(unit).upper() == "KG" and isinstance(n, (int, float)) and n and box_kg and pcs_box:
+        return "", round(loose * box_kg / pcs_box / n, 4)
+    return "", _blank_or(loose)
+
+
 def _new_formulas(r: int, n: int = 1) -> list[str]:
     """AF .. AP of row r: the Mumbai sheet's own formulas. K (AI) adds up the item's n customer-lot rows."""
     e = r + n - 1
     k = f"=(U{r}*T{r})+V{r}" if n == 1 else f"=SUMPRODUCT(U{r}:U{e},T{r}:T{e})+SUM(V{r}:V{e})"
-    return [f"=N{r}*I{r}+IFERROR(O{r}*I{r}/J{r},0)", f"=(W{r}*I{r})+X{r}+(Y{r}*R{r})", f"=AF{r}-AG{r}", k,
+    return [f"=IF(N{r}=0,IF(Q{r}=\"pcs\",O{r}*R{r},O{r}*P{r}*S{r}),N{r}*I{r})", f"=(W{r}*I{r})+X{r}+(Y{r}*R{r})", f"=AF{r}-AG{r}", k,
             f"=(Z{r}*I{r})+AA{r}+(AB{r}*R{r})", f"=AC{r}+(AD{r}*R{r})", f"=AH{r}-(AI{r}+AJ{r}+AK{r})",
             f"=AI{r}/AH{r}", f"=AJ{r}/AH{r}", f"=AK{r}/AH{r}", f"=AM{r}+AN{r}+AO{r}"]
 
@@ -297,11 +313,11 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
         lot = [_date(day), facility_name(it.get("taken_from")), _date(day), sheet_name(it.get("parent_sku", "")),
                it.get("origin", ""), p2._s(it.get("variety")) or "-", it.get("brand", ""), it.get("size", ""),
                _blank_or(a), _blank_or(pcs), it.get("executive", ""), _blank_or(it.get("table_no")),
-               it.get("stock_type", ""),
-               _blank_or(round(it.get("full_boxes"), 4) if it.get("loose_pcs") else b),   # N: whole boxes (B1)
-               _blank_or(it.get("loose_pcs"))]                                 # O: Returns in pieces (B2)
+               it.get("stock_type", "")]
         s = done.get(f"{day}|{city}|{key}")
         lines = [p2.clean_line(ln) for ln in (s["lines"] if s else [])] or [None]
+        first = cux_lot(lines[0].get("pack", ""), a) if lines[0] is not None else ("", "")
+        lot += list(_moved(b, pr._f(it.get("loose_pcs")), pr._f(it.get("full_boxes")), a, pcs, first))
         tbl = (s or {}).get("tbl") or {}
         for i, ln in enumerate(lines):
             r = start + len(out)

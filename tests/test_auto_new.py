@@ -40,7 +40,7 @@ def test_row_in_the_mumbai_columns():
     assert r[8:14] == [10, 110, "Sainath", 2, "Unused Vendor Lot", 4]
     assert r[15:17] == [2, "Pcs"] and r[19] == '=IF(Q2="KG",P2*S2,P2*R2)' and r[20] == 147
     assert r[23] == 3.2 and r[26] == 8.5 and r[28] == 1.5
-    assert r[31] == "=N2*I2+IFERROR(O2*I2/J2,0)" and r[34] == "=(U2*T2)+V2" and r[41] == "=AM2+AN2+AO2"
+    assert r[31] == '=IF(N2=0,IF(Q2="pcs",O2*R2,O2*P2*S2),N2*I2)' and r[34] == "=(U2*T2)+V2" and r[41] == "=AM2+AN2+AO2"
     assert a.new_rows(lots, saved, "Mumbai") == []
 
 
@@ -71,7 +71,7 @@ def test_returns_boxes_and_pieces_together_12_dec():
     from core import prod_actual as pa
     lots = pd.DataFrame([_lot(stock_type="Returns", boxes_moved=str(2 + pa.pcs_to_boxes(55, 110)), loose_pcs="55")])
     r = a.new_rows(lots, pd.DataFrame(), "Bangalore")[0]
-    assert r[13] == 2 and r[14] == 55
+    assert r[13] == 2.5 and r[14] == 55      # 14 Dec: N = every box (Manual counts N only), O = pieces
 
 
 def test_chennai_written_like_mumbai():
@@ -81,3 +81,10 @@ def test_chennai_written_like_mumbai():
     assert a.facility_name("PTP_Kern") == "Kern"
     assert a.facility_name("PTP_Packhouse") == "Packhouse"
     assert a.facility_name("R Cold") == "R Cold NG PH"
+
+
+def test_moved_as_mumbai_manual_reads_it_14_dec():
+    assert a._moved(3, 0, 0, 10, 100, (2, "Pcs")) == (3, "")
+    assert a._moved(0.5, 50, 0, 10, 100, (2, "Pcs")) == ("", 50)          # pieces: O * kg per piece
+    assert a._moved(0.5, 50, 0, 10, 100, (0.25, "KG")) == ("", 20.0)      # 5 kg = 20 lots of 250 g
+    assert a._moved(2.5, 50, 2, 10, 100, (1, "KG")) == (2.5, 50)          # both: N carries the kg
