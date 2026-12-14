@@ -88,3 +88,9 @@ def test_moved_as_mumbai_manual_reads_it_14_dec():
     assert a._moved(0.5, 50, 0, 10, 100, (2, "Pcs")) == ("", 50)          # pieces: O * kg per piece
     assert a._moved(0.5, 50, 0, 10, 100, (0.25, "KG")) == ("", 20.0)      # 5 kg = 20 lots of 250 g
     assert a._moved(2.5, 50, 2, 10, 100, (1, "KG")) == (2.5, 50)          # both: N carries the kg
+
+
+def test_unprocessed_lot_still_has_formulas_14_dec():
+    r = a.new_rows(pd.DataFrame([_lot()]), pd.DataFrame(), "Bangalore")[0]
+    assert r[17].startswith("=IFERROR(I2/J2") and r[19].startswith("=IF(Q2") and r[31].startswith("=IF(N2=0")
+    assert r[41] == "=AM2+AN2+AO2"

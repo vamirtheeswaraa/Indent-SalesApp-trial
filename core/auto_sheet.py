@@ -324,13 +324,15 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
             row = lot + [""] * (NEW_COLS - len(lot))
             if i:
                 row[13] = row[14] = ""            # boxes / pieces moved only once per item
+            row[17:20] = [f"=IFERROR(I{r}/J{r},\"\")", 1, f"=IF(Q{r}=\"KG\",P{r}*S{r},P{r}*R{r})"]
             if ln is not None:
                 n, unit = cux_lot(ln.get("pack", ""), a)
                 row[15:22] = [n, unit, f"=IFERROR(I{r}/J{r},\"\")", 1, f"=IF(Q{r}=\"KG\",P{r}*S{r},P{r}*R{r})",
                               _n(ln.get("mt_packs")), _blank_or(ln.get("mt_loose_kg"))]
-            if s is not None and i == 0:          # the table's left-over / GT / dump and the item formulas
-                row[22:30] = [_blank_or(tbl.get(f)) for f in p2.TABLE_FIELDS]
+            if i == 0:     # 14 Dec (user): the formulas on every lot, processed or not, as in Manual
                 row[31:42] = _new_formulas(r, len(lines))
+            if s is not None and i == 0:          # the table's left-over / GT / dump
+                row[22:30] = [_blank_or(tbl.get(f)) for f in p2.TABLE_FIELDS]
                 row[42] = s.get("comment", "")
             out.append(row)
     return out
