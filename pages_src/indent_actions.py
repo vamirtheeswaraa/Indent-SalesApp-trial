@@ -728,12 +728,12 @@ NEW_PO_PAGE = "upload-po-new"
 
 
 def new_window() -> bool:
-    """14 Dec (user): the PO window with the PO names matched to the indent's items is tried on its own page,
-    **Upload PO new**; the Upload PO page (and the PO window opened from any other page) stays as it was.
-    Secret `po_new_everywhere = true` uses it on every page (the trial app does)."""
+    """14 Dec (user): the PO window with the PO names matched to the indent's items. Tried for a few hours on its own
+    page "Upload PO new"; 14 Dec 10:20 PM (user) it is THE Upload PO window on every page (the old one is gone).
+    Secret `po_new_everywhere = false` brings the old window back."""
     if st.session_state.get(PAGE) == NEW_PO_PAGE:
         return True
-    return bool(config.get("po_new_everywhere", config.trial_copy()))
+    return bool(config.get("po_new_everywhere", True))
 
 
 WAY_FILE, WAY_HAND = "Upload File", "Type by hand"

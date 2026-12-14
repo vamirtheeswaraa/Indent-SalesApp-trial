@@ -1467,3 +1467,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (`/upload-po-new`) with this window; live's own Upload PO is unchanged. The trial has the same page, and here the
   new window is used on **every** page (`indent_actions.new_window`: `po_new_everywhere` defaults to `trial_copy`).
   Also new: an indent item already complete from the earlier POs gets no guess (`match_lines(done=)`).
+- **14 Dec 10:20 PM (user): the new window IS Upload PO now.** The separate "Upload PO new" page is gone from the
+  menu (its address goes to the landing page); the one **Upload PO** page, and the PO window opened from Home /
+  All indents / anywhere, use the matched-names window (`indent_actions.new_window`: secret `po_new_everywhere`,
+  default **true**; set it false to bring the old window back).

@@ -154,8 +154,6 @@ pages = {
     "my_indents": st.Page(lambda: my_indents.render(user), title="All indents" if user.is_owner else "My indents",
                           icon="📋", url_path="indents"),
     "po": st.Page(lambda: po_upload.render(user), title="Upload PO", icon="📤", url_path="upload-po"),
-    "po_new": st.Page(lambda: po_upload.render(user, new=True), title="Upload PO new", icon="🆕",
-                      url_path="upload-po-new"),
     "tracker": st.Page(lambda: tracker.render(user), title="Hourly tracker", icon="⏱️", url_path="tracker"),
     "production": st.Page(lambda: production.render(user), title="Production sheet", icon="🏭",
                           url_path="production"),
@@ -195,7 +193,7 @@ common.PAGES.update(pages)
 sections = {}
 if makes_indents:
     # 12 Dec (user): Dashboard first; Home out of the menu (its address goes to the landing page)
-    sections["Indents"] = [pages["dashboard"], pages["indent"], pages["my_indents"], pages["po"], pages["po_new"]]
+    sections["Indents"] = [pages["dashboard"], pages["indent"], pages["my_indents"], pages["po"]]
 if sees_production:   # owner and warehouse; sales do not get production or the hourly tracker
     sections["Production"] = [pages["production"], pages["batching"], pages["tracker"]]
     sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
@@ -205,7 +203,7 @@ if "avo" in pages:
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
 landing = pages["dashboard"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["dashboard"]))
-URLS = {"dashboard": "dashboard", "home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po", "po_new": "upload-po-new",
+URLS = {"dashboard": "dashboard", "home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
         "times": "delivery-times",
         "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
