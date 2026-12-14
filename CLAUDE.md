@@ -1422,3 +1422,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Categories, PO tag, Total row); it stays while the cursor is on it and opens upwards near the page end. Click
   an indent -> that indent big, on the Dashboard itself (items, lot size, qty, spec used, boxes). Esc / click
   outside / X closes it back to the list; filters are untouched (no rerun).
+- **14 Dec 4 PM (user)**: Dashboard: the mapping lookups are kept 10 minutes (`dashboard._map_store`; Last 7 days
+  took ~20 s on every run). **Kiwi: a box is 100 pcs whatever the size** (`processed.default_pcs`), so a typed
+  "36C" that matches the mapping's "36mm" still gives boxes (Chennai Zepto showed "+6 no spec"); a name with
+  "(Pack of 3)" and lot Pack counts as 3 pcs a pack (Flipkart Chennai kiwi).
+- **14 Dec 4 PM (user): the "Allow PO alerts" prompt comes at most twice a day on one device**, every day until
+  alerts are allowed (`push_ui.ASKS_A_DAY`; the count is kept in the browser, localStorage `mt_alert_asked`, by
+  the push component: `tally` on the dialog's button, `asked` returned by the check). Before, every refresh
+  asked again. Its text no longer lists "no spec mapped" (that alert is off since 12 Dec).

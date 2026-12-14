@@ -66,7 +66,7 @@ def test_boxes_piece_pack_uses_the_average_count():
 
 
 def test_boxes_typed_spec_wins_and_a_part_box_is_a_whole_box():
-    b, spec = dashboard.line_boxes("2PC - Kiwi Sungold", "Pcs", "Kiwi", 93, "33C/36C / 225 g",
+    b, spec = dashboard.line_boxes("2PC - Apple Gala", "Pcs", "Apple", 93, "33C/36C / 225 g",
                                    _opts(["27", "30"]), "PTP Bangalore")
     assert (b, spec) == (6, "33C / 36C")          # 186 pcs / 34.5 = 5.4 -> 6
     # a weight range is not a count
@@ -85,7 +85,7 @@ def test_boxes_kg_gram_blueberry_and_box_lines():
 
 def test_build_lists_each_indent_with_its_boxes_and_lines():
     lines = pd.DataFrame([
-        {"indent_id": "IN-2", "parent_sku": "Kiwi", "qty": 93, "customer_sku_name": "2PC - Kiwi Sungold",
+        {"indent_id": "IN-2", "parent_sku": "Orange", "qty": 93, "customer_sku_name": "2PC - Orange Imported",
          "lot": "Pcs", "lot_size": "2 Pcs", "remarks": "33C/36C", "city": "PTP Bangalore"},
         {"indent_id": "IN-3", "parent_sku": "Mandarin", "qty": 10, "customer_sku_name": "5Pc - Mandarin",
          "lot": "Pcs", "lot_size": "5 Pcs", "remarks": "", "city": "PTP Bangalore"}])
@@ -95,5 +95,13 @@ def test_build_lists_each_indent_with_its_boxes_and_lines():
     assert (z["boxes"], z["nospec"], z["categories"]) == (6, 1, 2)
     assert [(i["id"], i["boxes"], i["nospec"], i["categories"], i["waiting"], i["pos"]) for i in z["list"]] == [
         ("IN-2", 6, 0, 1, True, 0), ("IN-3", 0, 1, 1, False, 1)]
-    assert z["list"][0]["lines"][0] == {"name": "2PC - Kiwi Sungold", "variety": "", "lot": "2 Pcs", "qty": 93.0,
+    assert z["list"][0]["lines"][0] == {"name": "2PC - Orange Imported", "variety": "", "lot": "2 Pcs", "qty": 93.0,
                                         "spec": "33C / 36C", "boxes": 6}
+
+
+def test_boxes_kiwi_box_is_100_pieces_and_pack_of_n_is_pieces():
+    # Chennai, 14 Dec: '36C' typed on Kiwi matched the mapping's '36mm' and gave no box
+    b, spec = dashboard.line_boxes("3Pc - Kiwi Green", "Pcs", "Kiwi", 150, "36C/ I KIWI PACKED",
+                                   _opts(["33mm", "36mm"]), "PTP Chennai")
+    assert (b, spec) == (5, "36mm · 100 pcs box")        # 450 pcs / 100
+    assert dashboard.line_boxes("Kiwi Green (Pack of 3) - FK - Grade A", "Pack", "Kiwi", 70, "36C")[0] == 3

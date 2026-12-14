@@ -14,9 +14,8 @@ _push = components.declare_component("mt_push", path=str(Path(__file__).parent /
 ALERT_WHY = (
     "From today the **warehouse and owners** get an alert on their phone or laptop the moment a PO is "
     "uploaded and:\n"
-    "- a quantity differs from the indent (**20 units or 10 %** or more),\n"
-    "- the PO has a **SKU that is not on the indent**, or\n"
-    "- an item on the PO has **no spec mapped**.\n\n"
+    "- a quantity differs from the indent (**20 units or 10 %** or more), or\n"
+    "- the PO has a **SKU that is not on the indent**.\n\n"
     "Each alert shows only the SKU name and the difference, so you can act before batching.")
 ALERT_HOW = ("Tap **Allow alerts on this device**, then **Allow** when the browser asks. That's all; do it once "
              "on each phone / laptop you use. iPhone: first Share → **Add to Home Screen** and open the app "
@@ -48,13 +47,16 @@ def _store(user: auth.User, res) -> None:
         pass
 
 
-def button(user: auth.User, key: str, label: str = "Allow alerts on this device") -> dict | None:
+ASKS_A_DAY = 2      # 14 Dec (user): a device without alerts is asked at most twice a day, every day until allowed
+
+
+def button(user: auth.User, key: str, label: str = "Allow alerts on this device", tally: bool = False) -> dict | None:
     try:
         vapid = _key()
     except Exception as e:  # noqa: BLE001
         st.caption(f"Alerts are not available right now: {e}")
         return None
-    res = _push(mode="button", vapid=vapid, label=label, key=key, default=None)
+    res = _push(mode="button", vapid=vapid, label=label, key=key, default=None, tally=tally)
     _store(user, res)
     return res
 
@@ -68,16 +70,19 @@ def check(user: auth.User) -> None:
     res = _push(mode="check", vapid=vapid, key="push_check", default=None)
     if isinstance(res, dict):
         st.session_state["push_state"] = res.get("state")
+        st.session_state["push_asked"] = int(res.get("asked") or 0)
         _store(user, res)
 
 
 def prompt(user: auth.User) -> None:
-    """Once per sign-in: when this device does not have alerts yet, ask with the reason. The dialog is drawn
-    on every run until it is closed (another rerun would otherwise remove it)."""
+    """Once per sign-in / refresh and at most ASKS_A_DAY times a day on one device (the count is kept in the
+    browser): when this device does not have alerts yet, ask with the reason. Not allowed today -> asked again
+    the next day. The dialog is drawn on every run until it is closed (another rerun would otherwise remove it)."""
     if not for_alerts(user):
         return
     ss = st.session_state
-    if not ss.get("alert_prompted") and ss.get("push_state") == "off":
+    if (not ss.get("alert_prompted") and ss.get("push_state") == "off"
+            and int(ss.get("push_asked") or 0) < ASKS_A_DAY):
         ss["alert_prompted"] = True
         ss["alert_dialog_open"] = True
     if ss.get("alert_dialog_open"):
@@ -91,7 +96,7 @@ def _closed() -> None:
 def _dialog_body(user: auth.User) -> None:
     st.markdown(ALERT_WHY)
     st.markdown(ALERT_HOW)
-    res = button(user, key="push_dlg")
+    res = button(user, key="push_dlg", tally=True)
     on = isinstance(res, dict) and res.get("state") == "on"
     c = st.columns(2)
     if on and c[0].button("Send test alert", width="stretch", key="push_dlg_test"):
@@ -112,7 +117,7 @@ except TypeError:
 
 def sidebar_box(user: auth.User) -> None:
     with st.expander("🔔 PO alerts on this device"):
-        st.caption("An alert when a PO comes in with a difference, a new SKU or no spec mapped.")
+        st.caption("An alert when a PO comes in with a difference or a new SKU.")
         res = button(user, key="push_side")
         if isinstance(res, dict) and res.get("state") == "on":
             if st.button("Send test alert", width="stretch", key="push_side_test"):

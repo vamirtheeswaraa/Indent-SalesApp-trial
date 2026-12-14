@@ -101,14 +101,23 @@ def line_boxes(name, lot, parent, qty, remark="", opts=None, city="") -> tuple[i
     o = preprod.with_remark(opts or {}, remark, unit, preprod.typed_city(city), preprod.spec_first_city(city))
     if unit == "packs":
         kg = preprod.pack_kg_of(name)
-        if not kg:
+        of = re.search(r"pack\s+of\s+(\d+)", str(name), flags=re.I)     # 'Kiwi Green (Pack of 3) - FK'
+        if kg:
+            need, unit = need * kg, "kg"
+        elif of:
+            need, unit = need * int(of.group(1)), "pcs"
+        else:
             return None, ""
-        need, unit = need * kg, "kg"
     if unit == "kg":
         kgs = sorted({float(v["box_kg"]) for v in o.values() if v.get("box_kg")})
         if not kgs:
             return None, ""
         return up(need / (sum(kgs) / len(kgs))), " / ".join(fmt(k) for k in kgs) + " kg box"
+    from core import processed
+    fixed = processed.default_pcs(parent)       # Kiwi: a box is 100 pcs whatever the size (user 11 Dec)
+    if fixed:
+        sizes = list(dict.fromkeys(preprod.spec_label(x) for v in o.values() for x in v.get("spec", [])))
+        return up(need / fixed), (" / ".join(sizes) + " · " if sizes else "") + f"{fmt(fixed)} pcs box"
     per_box, labels = [], []
     for v in o.values():
         for s in v.get("spec", []):
