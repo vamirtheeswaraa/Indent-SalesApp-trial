@@ -53,3 +53,11 @@ def test_chennai_has_its_own_ops_sheet():
     c = t["PTP Chennai"]
     assert c["id"] == "1VsNX9K8JtMGpixbbUIoQwdABUtyiTVQ3pnxeSLZk4j4" and c["gid"] == 339596934
     assert c["from"] == "2026-12-13" and c.get("all_days") and c["id"] != t["PTP Bangalore"]["id"]
+
+
+def test_delhi_has_its_own_ops_sheet():
+    from core import dispatch_sync as ds
+    t = {x["cities"][0]: x for x in ds.targets()}
+    d = t["PTP Delhi"]
+    assert d["id"] == "1cI5VH3TbesdYvlqNDrmog8d6916J58V4SmOz0_vMERI" and d["gid"] == 339596934
+    assert d["from"] == "2026-12-14" and d.get("all_days") and d["id"] != t["PTP Chennai"]["id"]
