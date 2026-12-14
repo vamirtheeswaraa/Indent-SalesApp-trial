@@ -52,4 +52,4 @@ def test_chennai_has_its_own_ops_sheet():
     assert set(t) >= {"PTP Bangalore", "PTP Mumbai", "PTP Chennai"}
     c = t["PTP Chennai"]
     assert c["id"] == "1VsNX9K8JtMGpixbbUIoQwdABUtyiTVQ3pnxeSLZk4j4" and c["gid"] == 339596934
-    assert c["from"] == "2026-12-13" and c["id"] != t["PTP Bangalore"]["id"]
+    assert c["from"] == "2026-11-23" and c.get("all_days") and c["id"] != t["PTP Bangalore"]["id"]

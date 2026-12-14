@@ -71,7 +71,8 @@ def targets() -> list[dict]:
          "gid": int(config.get("dispatch_sheet_gid_chennai", 339596934) or 0),
          "tab": str(config.get("dispatch_sheet_tab_chennai", "Auto03-CHN_MTDispatch-Live")).strip(),
          "cities": ["PTP Chennai"],
-         "from": str(config.get("dispatch_sync_from_chennai", "2026-12-13")).strip()[:10]},
+         "from": str(config.get("dispatch_sync_from_chennai", "2026-11-23")).strip()[:10],
+         "all_days": True},     # 14 Dec (user): every Chennai entry from the first one, not only the last days
     ]
 
 
@@ -293,6 +294,12 @@ def write(ws, p: dict, fac: bool = True) -> int:
 def _sync_one(client, tgt: dict, lines: pd.DataFrame, m, today: dt.date) -> str:
     frm = str(tgt.get("from") or start_date()).strip()[:10]
     days = [(today + dt.timedelta(days=k)).isoformat() for k in range(-days_back(), 2)]
+    if tgt.get("all_days"):          # every delivery date from the start date to tomorrow
+        try:
+            first = dt.date.fromisoformat(frm)
+            days = [(first + dt.timedelta(days=k)).isoformat() for k in range((today - first).days + 2)]
+        except ValueError:
+            pass
     days = [d for d in days if d >= frm]
     if not days:
         return "before the start date"
