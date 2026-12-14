@@ -1471,3 +1471,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   menu (its address goes to the landing page); the one **Upload PO** page, and the PO window opened from Home /
   All indents / anywhere, use the matched-names window (`indent_actions.new_window`: secret `po_new_everywhere`,
   default **true**; set it false to bring the old window back).
+
+### 14 Dec 10:45 PM (user, live + trial): Delhi facility
+
+- **PTP Delhi** has one facility, **DS Cold Packhouse** (`config.facilities` default; with a store step like Chennai,
+  not a direct facility). A `facilities` secret, if set, wins over this default and needs Delhi added by hand.
