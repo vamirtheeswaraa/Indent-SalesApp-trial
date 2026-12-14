@@ -34,6 +34,19 @@ def _fmt_date(d: str) -> str:
 ALL_FAC = "All facilities"
 
 
+# 14 Dec (user): the City / Facility dropdowns in the look of the Delivery date bar above them
+_FILTER_CSS = """<style>
+[class*="st-key-"][class*="_filters"] .react-aria-ComboBox > div[role="group"]{background:#1f2328!important;
+  border:0!important;border-radius:12px!important;min-height:42px;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+[class*="st-key-"][class*="_filters"] .react-aria-ComboBox input{color:#fff!important;-webkit-text-fill-color:#fff!important;
+  background:transparent!important;caret-color:#fff;font-weight:500}
+[class*="st-key-"][class*="_filters"] .react-aria-ComboBox button{color:#fff!important;background:transparent!important}
+[class*="st-key-"][class*="_filters"] .react-aria-ComboBox svg{fill:#fff!important;color:#fff!important}
+[class*="st-key-"][class*="_filters"] div[data-baseweb="select"] > div{background:#1f2328!important;border:0!important;border-radius:12px!important}
+[class*="st-key-"][class*="_filters"] div[data-baseweb="select"] > div *{color:#fff!important}
+</style>"""
+
+
 def _filtered(user: User, prefix: str, by_facility: bool = True):
     """Shared filters. Returns (lines, summary, label) or None when there is
     nothing to show (a message has been written)."""
@@ -80,7 +93,8 @@ def _filtered(user: User, prefix: str, by_facility: bool = True):
             if pk != ALL_DATES:
                 d = pk
     cities = sorted(current["city"].unique())
-    box = st.columns([1, 1, 2])         # 11 Dec (user): City and Facility as dropdowns
+    st.markdown(_FILTER_CSS, unsafe_allow_html=True)
+    box = st.container(key=f"{prefix}_filters").columns([1, 1, 2])   # 11 Dec (user): City and Facility as dropdowns
     if not user.sees_all_cities and len(user.cities) == 1:
         city = user.cities[0]               # mapped to one city: no city filter
         box[0].markdown(f"<span class='mt-muted'>City</span><br><b>{city}</b>", unsafe_allow_html=True)
@@ -265,6 +279,7 @@ def render(user: User) -> None:
 _EST_CSS = """<style>
 .est-wrap{overflow-x:auto;margin:.25rem 0 1.1rem}
 .est-cap{font-size:13px;color:#6b6a65;margin:.2rem 0 .35rem}
+.est-ts{margin-left:10px;font-size:12px;color:#27500A;background:#EAF3DE;border-radius:999px;padding:2px 9px;white-space:nowrap}
 .est-sheet{border-collapse:collapse;width:100%;font-size:12.5px;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 .est-sheet th{background:#EAF3DE;color:#27500A;font-weight:500;text-align:left;padding:5px 6px;border:1px solid #cfd8c4;white-space:nowrap}
 .est-sheet td{padding:5px 6px;border:1px solid #e6e4dd;color:#1f1f1f;background:#fff;font-weight:400}
@@ -289,7 +304,7 @@ def _sheet_html(df: pd.DataFrame, mark: str = "") -> str:
 
 def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
     """7 Dec (user): a compact estimate PDF: every item on ONE line (the font shrinks until the widest
-    table fits the page), everything centred, pale green header. sections = [(head, sub, table)]."""
+    table fits the page), everything left aligned (14 Dec, user), pale green header. sections = [(head, sub, table)]."""
     from fpdf import FPDF
 
     def t(v) -> str:
@@ -305,10 +320,10 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
     full, bottom = pdf.w - 16, pdf.h - 9
     pdf.set_font("Helvetica", "B", 13)
     pdf.set_text_color(28, 107, 73)
-    pdf.cell(0, 7, t(title), align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 7, t(title), align="L", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 8.5)
     pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 4.5, t(label), align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 4.5, t(label), align="L", new_x="LMARGIN", new_y="NEXT")
     for head, sub, df in sections:
         heads = [t(c) for c in df.columns]
         rows = [[t(v) for v in r] for r in df.itertuples(index=False, name=None)]
@@ -326,7 +341,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
         if sum(w) > full:
             w = [x * full / sum(w) for x in w]
         h = size * 0.56
-        x0 = pdf.l_margin + (full - sum(w)) / 2
+        x0 = pdf.l_margin
 
         def header_row():
             pdf.set_x(x0)
@@ -335,7 +350,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
             pdf.set_text_color(39, 80, 10)
             pdf.set_draw_color(190, 200, 180)
             for wi, hd in zip(w, heads):
-                pdf.cell(wi, h + 0.6, hd, border=1, align="C", fill=True)
+                pdf.cell(wi, h + 0.6, hd, border=1, align="L", fill=True)
             pdf.ln(h + 0.6)
             pdf.set_font("Helvetica", "", size)
             pdf.set_text_color(30, 30, 30)
@@ -345,7 +360,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
         pdf.ln(3)
         pdf.set_font("Helvetica", "B", 10)
         pdf.set_text_color(28, 107, 73)
-        pdf.cell(0, 5.5, t(head + (f"  ({sub})" if sub else "")), align="C", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 5.5, t(head + (f"  ({sub})" if sub else "")), align="L", new_x="LMARGIN", new_y="NEXT")
         header_row()
         for r in rows:
             if pdf.get_y() + h > bottom:
@@ -353,7 +368,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
                 header_row()
             pdf.set_x(x0)
             for wi, v in zip(w, r):
-                pdf.cell(wi, h, v, border=1, align="C")
+                pdf.cell(wi, h, v, border=1, align="L")
             pdf.ln(h)
     return bytes(pdf.output())
 
@@ -398,6 +413,7 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
         return _opts(m, data, r)
 
     blocks = [(h, common.numbered(df).rename(columns={"#": "No."})) for h, df in preprod.estimate_rows(dem, opts)]
+    stamps = _block_stamps(dem)         # 14 Dec (user): when each customer's indents were placed / last updated
     parts: dict = {}
     for city, parent, df in preprod.consolidated(dem, opts, m.needs_variety):
         d = df.drop(columns=["_lo", "_hi"], errors="ignore").copy()
@@ -412,7 +428,7 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
 
     def pdf():
         secs = [(f"Summary · {city}", "all customers together", df) for city, df in summ]
-        return _estimate_pdf("Production estimate", label, secs + [(h, "", df) for h, df in blocks])
+        return _estimate_pdf("Production estimate", label, secs + [(h, stamps.get(h, ""), df) for h, df in blocks])
 
     def excel():
         sheets = {s_name(city): df for city, df in summ}
@@ -431,8 +447,38 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
         st.markdown(f"<p class='est-cap'>Summary · {escape(str(city))}, all customers together</p>", unsafe_allow_html=True)
         st.markdown(_sheet_html(df), unsafe_allow_html=True)
     for head, df in blocks:
-        st.markdown(f"<p class='est-cap'>{escape(str(head))}</p>", unsafe_allow_html=True)
+        stamp = f"<span class='est-ts'>{escape(stamps[head])}</span>" if stamps.get(head) else ""
+        st.markdown(f"<p class='est-cap'>{escape(str(head))}{stamp}</p>", unsafe_allow_html=True)
         st.markdown(_sheet_html(df), unsafe_allow_html=True)
+
+
+def _block_stamps(dem: pd.DataFrame) -> dict:
+    """{'Bigbasket · PTP Chennai': 'Updated 14 Dec, 11:42 AM'}: the latest time an indent of that customer was
+    placed or edited (whichever is later). A PO / freeze / lock is not an edit of the indent."""
+    from datetime import datetime
+    try:
+        df = indents.read_lines()
+    except SheetError:
+        return {}
+    if df is None or df.empty:
+        return {}
+    last: dict = {}
+    for r in df[df["status"].astype(str) == "Submitted"][["indent_id", "version", "submitted_at"]].to_dict("records"):
+        at = str(r["submitted_at"] or "")
+        if at > last.get(str(r["indent_id"]), ("", 0))[0]:
+            last[str(r["indent_id"])] = (at, int(r["version"] or 1))
+    out = {}
+    for (city, group), g in dem.groupby(["city", "group"], sort=False):
+        ids = {i.strip() for s in g["indents"] for i in str(s).split(",") if i.strip()}
+        best = max((last[i] for i in ids if i in last), default=None)
+        if not best:
+            continue
+        try:
+            when = datetime.fromisoformat(best[0]).strftime("%d %b, %I:%M %p").lstrip("0").replace(", 0", ", ")
+        except ValueError:
+            continue
+        out[f"{group} · {city}"] = ("Updated " if best[1] > 1 else "Placed ") + when
+    return out
 
 
 def _estimate_consolidated(lines: pd.DataFrame, m, label: str) -> None:

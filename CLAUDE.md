@@ -1430,3 +1430,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   alerts are allowed (`push_ui.ASKS_A_DAY`; the count is kept in the browser, localStorage `mt_alert_asked`, by
   the push component: `tally` on the dialog's button, `asked` returned by the check). Before, every refresh
   asked again. Its text no longer lists "no spec mapped" (that alert is off since 12 Dec).
+- **14 Dec 4:15 PM (user), Production sheet / Batching sheet**: the **Production estimate PDF is left aligned** (title,
+  section heads, tables, cells; `production._estimate_pdf`); the **Dispatch City / Facility dropdowns are dark like
+  the Delivery date bar** (`_FILTER_CSS`, container key `<prefix>_filters`); each customer table of the estimate
+  shows **Placed / Updated <date, time>** next to its heading (screen chip + PDF section title): the latest time one
+  of that customer's indents was placed or edited, a PO / freeze / lock not counted (`production._block_stamps`).
