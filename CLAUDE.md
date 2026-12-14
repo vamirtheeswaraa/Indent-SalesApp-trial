@@ -1459,3 +1459,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   "Indent item" rename of 4 Dec is not used in this window; `_read_table` still serves the older windows).
 - Not on live yet (user tests real POs on the trial first).
 
+- **14 Dec 8:15 PM (user: "get the data for indents entered in live app of today")**: the trial sheet's Indent_Lines,
+  PO_Freeze and Change_Log are copies of live's again (whole tabs); the trial's own are kept as `Old14Dec_<tab>`.
+  So that real POs can be tried, the **40 indents with delivery 14 / 15 Dec (IN-284 … IN-338) are open in the
+  trial**: their Frozen / Locked rows were set back to Submitted and their 61 PO rows left out. Live is untouched.
