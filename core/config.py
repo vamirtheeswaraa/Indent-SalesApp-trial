@@ -415,7 +415,7 @@ def facilities(city: str) -> list[str]:
     v = get("facilities", {"Bangalore": ["PTP_Cheemchandra", "PTP_Spar", "PTP_Fusion_Huskur"],
                          "Mumbai": ["PTP_Nishigandha", "PTP_Satyaraj", "PTP_Hiravathi"],   # Mumbai: user 5 Dec
                          "Chennai": ["PTP_Kern", "PTP_Packhouse"],   # Chennai dispatch facilities: user 12 Dec
-                         "Delhi": ["DS Cold Packhouse"]})   # Delhi: user 14 Dec
+                         "Delhi": ["DS Cold Packhouse", "DS Cold Primary"]})   # Delhi: user 14 Dec (Primary added 14 Dec night)
     try:
         items = dict(v).items()
     except (TypeError, ValueError):
