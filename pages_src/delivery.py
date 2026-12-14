@@ -47,7 +47,7 @@ def _slots() -> list[str]:
     return out
 
 
-TIME_SLOTS = _slots()  # 10:00 AM ... 8:00 PM in 30-minute steps
+TIME_SLOTS = _slots()  # 12:00 AM ... 11:30 PM in 30-minute steps (15 Dec: whole day)
 
 
 def parse_time(text: str) -> str | None:

@@ -128,8 +128,9 @@ def delivery_days_ahead() -> int:
 
 
 def delivery_window() -> tuple[str, str]:
-    """Earliest and latest expected delivery time (HH:MM), default 10 AM-8 PM."""
-    return str(get("delivery_from", "10:00")), str(get("delivery_to", "20:00"))
+    """Earliest and latest expected delivery time (HH:MM). 15 Dec (user): the whole day, every city,
+    in 30-minute slots (was 10 AM-8 PM). Secrets `delivery_from` / `delivery_to` still win."""
+    return str(get("delivery_from", "00:00")), str(get("delivery_to", "23:59"))
 
 
 def po_drive_folder_id() -> str:

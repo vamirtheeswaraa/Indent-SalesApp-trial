@@ -1476,3 +1476,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **PTP Delhi** has one facility, **DS Cold Packhouse** (`config.facilities` default; with a store step like Chennai,
   not a direct facility). A `facilities` secret, if set, wins over this default and needs Delhi added by hand.
+
+### 15 Dec 1:30 AM (user, live + trial): delivery time slots for the whole day
+
+- **Expected delivery time: 12:00 AM to 11:30 PM in 30-minute slots, every city** (was 10 AM-8 PM;
+  `config.delivery_window` default 00:00-23:59, so a typed 23:45 is fine too). Secrets `delivery_from` /
+  `delivery_to`, if set, still win.

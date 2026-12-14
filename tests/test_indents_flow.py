@@ -252,10 +252,10 @@ def test_one_indent_per_store_per_date_and_update_cannot_collide(backend):
 
 def test_delivery_window_and_pack_lot(backend):
     m = _masters()
-    early = IndentHeader(**{**H.to_dict(), "expected_time": "07:00"})
-    assert any("between 10:00 and 20:00" in e for e in indents.validate(early, [HASS], m))
-    late = IndentHeader(**{**H.to_dict(), "expected_time": "20:30"})
-    assert any("between" in e for e in indents.validate(late, [HASS], m))
+    # 15 Dec: the whole day is open (00:00 ... 23:59)
+    for t in ("00:00", "07:00", "20:30", "23:30"):
+        h = IndentHeader(**{**H.to_dict(), "expected_time": t})
+        assert not any("between" in e for e in indents.validate(h, [HASS], m))
     # rows saved earlier with lot "gms" read back as "Pack"
     gms = IndentLine("Grapes", "200gm - Crimson grapes", "", "gms", 5, 10)
     iid = indents.submit_new(H, [gms], "s@x.com")
