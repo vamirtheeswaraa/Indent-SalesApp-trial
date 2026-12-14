@@ -95,9 +95,11 @@ def line_boxes(name, lot, parent, qty, remark="", opts=None, city="") -> tuple[i
     if unit == "punnets":
         tray = preprod._per_tray()
         return up(need / tray), f"{fmt(tray)} a tray"
-    if preprod.box_pack(name, lot):
-        return up(qty), "box"
     remark = _WEIGHT_RANGE.sub("", str(remark or ""))      # '200-250 g' is a weight, not a count
+    if preprod.box_pack(name, lot):         # ordered in boxes: the qty is the boxes; the spec is still shown
+        ob = preprod.with_remark(opts or {}, remark, "pcs", True, preprod.spec_first_city(city))
+        sizes = list(dict.fromkeys(preprod.spec_label(x) for v in ob.values() for x in v.get("spec", [])))
+        return up(qty), " / ".join(sizes) or "box"
     o = preprod.with_remark(opts or {}, remark, unit, preprod.typed_city(city), preprod.spec_first_city(city))
     if unit == "packs":
         kg = preprod.pack_kg_of(name)

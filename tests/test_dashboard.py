@@ -105,3 +105,11 @@ def test_boxes_kiwi_box_is_100_pieces_and_pack_of_n_is_pieces():
                                    _opts(["33mm", "36mm"]), "PTP Chennai")
     assert (b, spec) == (5, "36mm · 100 pcs box")        # 450 pcs / 100
     assert dashboard.line_boxes("Kiwi Green (Pack of 3) - FK - Grade A", "Pack", "Kiwi", 70, "36C")[0] == 3
+
+
+def test_box_sku_shows_its_spec_not_just_box():
+    assert dashboard.line_boxes("1Box - Apple RD", "Box", "Apple", 200, "100C / shiny", _opts(["80", "100"]),
+                                "PTP Mumbai") == (200, "100C")
+    assert dashboard.line_boxes("18Kg Box - Apple Royal Gala", "Box", "Apple", 50, "", _opts(["90", "100"])) == (
+        50, "90C / 100C")
+    assert dashboard.line_boxes("1Box - Envy Apple", "Box", "Apple", 840) == (840, "box")

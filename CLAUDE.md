@@ -1435,3 +1435,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the Delivery date bar** (`_FILTER_CSS`, container key `<prefix>_filters`); each customer table of the estimate
   shows **Placed / Updated <date, time>** next to its heading (screen chip + PDF section title): the latest time one
   of that customer's indents was placed or edited, a PO / freeze / lock not counted (`production._block_stamps`).
+- **14 Dec 4:25 PM (user)**: Dashboard indent view: a box / tray SKU shows its **spec** in "Spec used" (the one typed
+  on the line, else the mapped counts), not just "box"; "box" only when there is no spec at all. Boxes = the qty as before.
