@@ -28,29 +28,39 @@ TODAY, WEEK = "Today", "Last 7 days"
 _cards = components.declare_component("dash_cards", path=str(Path(__file__).parent / "dashcards"))
 
 
-def _opts_for():
-    """line -> that SKU's counts / box kg, as the estimate tabs read them (None = mapping not readable)."""
+@st.cache_resource(ttl=600, show_spinner=False)
+def _map_store() -> dict | None:
+    """The mapping the boxes are worked out from + every SKU already looked up, kept 10 minutes for everyone
+    (14 Dec: looking each SKU up on every run made Last 7 days take ~20 s)."""
     try:
         from core import masters, mapping_sheet, preprod
         try:
             from pages_src.preprod_actual import _opts
         except ImportError:
             from pages_src.production import _opts
-        m = masters.load_masters()
-        data = preprod.read_all()
+        data = {preprod.BATCHING_MASTER: preprod._read(preprod.BATCHING_MASTER)}
         data["_mapping"] = mapping_sheet.load()
+        return {"m": masters.load_masters(), "data": data, "opts": _opts, "seen": {}}
     except Exception:       # the numbers still show; lines then count as "no spec"
         return None
-    cache: dict = {}
+
+
+def _opts_for():
+    """line -> that SKU's counts / box kg, as the estimate tabs read them (None = mapping not readable)."""
+    store = _map_store()
+    if store is None:
+        _map_store.clear()      # try again on the next run
+        return None
+    seen = store["seen"]
 
     def one(r):
         key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety"))
-        if key not in cache:
+        if key not in seen:
             try:
-                cache[key] = _opts(m, data, r)
+                seen[key] = store["opts"](store["m"], store["data"], r)
             except Exception:
-                cache[key] = {}
-        return cache[key]
+                seen[key] = {}
+        return seen[key]
     return one
 
 
@@ -119,8 +129,9 @@ def _page(user: User) -> None:
     if a > b:
         a, b = b, a
     rows = dashboard.in_range(summ, a.isoformat(), b.isoformat(), None if city in (None, ALL) else city)
-    data = dashboard.build(rows, indents.current_rows(df) if not df.empty else df, po,
-                           _opts_for() if rows is not None and not rows.empty else None)
+    with st.spinner("Working out the boxes…"):
+        data = dashboard.build(rows, indents.current_rows(df) if not df.empty else df, po,
+                               _opts_for() if rows is not None and not rows.empty else None)
     st.markdown(f"<div class='db-cap'>Delivery {_span(a, b)}"
                 + (f" · {escape(city)}" if city and city != ALL else "") + "</div>", unsafe_allow_html=True)
     st.markdown(_body(data, a, b), unsafe_allow_html=True)
