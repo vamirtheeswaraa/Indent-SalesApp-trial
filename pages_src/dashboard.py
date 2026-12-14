@@ -17,7 +17,6 @@ import streamlit.components.v1 as components
 
 from core import config, dashboard, indents
 from core.auth import User
-from core.models import fmt_num
 from core.sheets import SheetError
 from pages_src import common
 
