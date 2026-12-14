@@ -280,12 +280,14 @@ def _card(r, lines: pd.DataFrame, po: dict, today: str, user=None) -> None:
                         disabled=True, width="stretch")
 
 
-def render(user: User) -> None:
-    _page(user)
+def render(user: User, new: bool = False) -> None:
+    """`new` = the **Upload PO new** page (14 Dec): the same page; its PO window matches the PO's names to the
+    indent's items (`indent_actions.new_window`)."""
+    _page(user, new)
 
 
 @st.fragment
-def _page(user: User) -> None:
+def _page(user: User, new: bool = False) -> None:
     """Upload PO page body as a fragment: its toggles and filters rerun only this
     part, not the whole app (faster, smoother). st.rerun() inside still
     reruns the whole app when a full refresh is needed."""
@@ -301,7 +303,7 @@ def _page(user: User) -> None:
     po = _po_info()
 
     head = st.columns([3, 1.2], vertical_alignment="bottom")
-    head[0].markdown("### Upload PO")
+    head[0].markdown("### Upload PO new" if new else "### Upload PO")
     head[0].caption("Check each indent and upload the customer's PO (PDF). Uploading freezes the indent "
                     "and e-mails the PDF. A PO can be added even after the edit cutoff. "
                     f"Showing {indents.scope_text(user)}.")

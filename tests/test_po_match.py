@@ -57,3 +57,10 @@ def test_no_fruit_of_the_indent_is_a_new_line():
 def test_same_item_twice_is_added_up():
     got = match_lines(IND, [POLine("Nectar Mandarin 1 kg", 200), POLine("Nectar Mandarin 1 kg", 120)], NAMES)
     assert len(got) == 1 and got[0]["qty"] == 320 and got[0]["parts"] == [200, 120]
+
+
+def test_an_item_complete_from_earlier_pos_gets_no_guess():
+    got = match_lines(IND, [POLine("Avocado Hass Jumbo 1 Pc", 60)], NAMES, done={1, 2})
+    assert got[0]["at"] is None and set(got[0]["cand"]) == {1, 2}
+    got = match_lines(IND, [POLine("Avocado Hass Jumbo 1 Pc", 60)], NAMES, done={1})
+    assert got[0]["at"] == 2

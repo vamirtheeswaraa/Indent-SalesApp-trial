@@ -180,7 +180,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
     c = st.columns([1, 1.6])
     files = st.session_state.setdefault("po_files", {})
     by_hand = False
-    if window and not no_po:
+    newer = window and new_window()          # 14 Dec: the "Upload PO new" page (PO names matched to the indent)
+    if newer and not no_po:
         # 14 Dec (user): "Upload File" or "Type by hand"; typing by hand drops a file chosen before
         by_hand = c[1].segmented_control("PO quantities", [WAY_FILE, WAY_HAND], default=WAY_FILE,
                                          key=f"po_way_{indent_id}_{st.session_state.get(OPENED, 0)}",
@@ -219,7 +220,7 @@ def _po_dialog(indent_id: str, user: User) -> None:
 
     learned: list[dict] = []
     plan: dict = {}
-    if read and read.lines and window:
+    if read and read.lines and newer:
         this_po, learned, plan = _match_table(cur, read, po_number, indent_id, pre, so_far)
     elif read and read.lines:
         this_po, learned, plan = _read_table(cur, read, po_number, indent_id, user)
@@ -723,6 +724,18 @@ def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[
     return this_po, learned, plan
 
 
+NEW_PO_PAGE = "upload-po-new"
+
+
+def new_window() -> bool:
+    """14 Dec (user): the PO window with the PO names matched to the indent's items is tried on its own page,
+    **Upload PO new**; the Upload PO page (and the PO window opened from any other page) stays as it was.
+    Secret `po_new_everywhere = true` uses it on every page (the trial app does)."""
+    if st.session_state.get(PAGE) == NEW_PO_PAGE:
+        return True
+    return bool(config.get("po_new_everywhere", config.trial_copy()))
+
+
 WAY_FILE, WAY_HAND = "Upload File", "Type by hand"
 NO_PO_LINE = -1            # "Not on this PO"
 NEW_LINE = -1              # "New line item" (a PO line kept off every indent item)
@@ -752,7 +765,7 @@ def _unit(name: str) -> str:
 
 
 def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: dict | None = None,
-                parent_of=None) -> list[dict]:
+                parent_of=None, done: set | None = None) -> list[dict]:
     """14 Dec (user): the PO lines laid against the indent's items; the indent's names are never changed.
     Each entry: name, names (every PO name clubbed in it), code, qty, how ('sure' = saved link / same name,
     'auto' = close name, 'guess' = same fruit, '' = no indent item), at (index of the indent line or None),
@@ -761,7 +774,9 @@ def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: 
     - A PO line that is sure of its indent item sits on it; two such lines for one item are added up.
     - Any other line is offered only on the indent items of its fruit (Parent SKU, or the variety when the PO
       names only that). It starts on the closest free one when the lot agrees (pcs with pcs, kg with kg); a
-      PO line can sit on one indent item only, so a line already used is not put on a second item."""
+      PO line can sit on one indent item only, so a line already used is not put on a second item.
+    - `done` = indent lines already complete from the earlier POs: they get no guess (the line starts as a new
+      line item and is still offered on them)."""
     lines = po_reader.match([copy.copy(x) for x in po_lines], cands, item_map or {},
                             prefer=[x.customer_sku_name for x in indent_lines])
     own: dict[str, int] = {}
@@ -804,7 +819,8 @@ def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: 
         hinted = e.pop("_sku", None)
         how = e.pop("_how", "")
         unit = _unit(e["name"])
-        fits = [k for k in free if not unit or not _norm(indent_lines[k].lot) or _norm(indent_lines[k].lot) == unit]
+        fits = [k for k in free if k not in (done or ())
+                and (not unit or not _norm(indent_lines[k].lot) or _norm(indent_lines[k].lot) == unit)]
         if hinted is not None and hinted in fits:              # the reader's own close / best-guess name
             e["at"], e["how"] = hinted, ("auto" if how == "close" else "guess")
         elif fits:
@@ -864,7 +880,9 @@ def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: d
 
     def parent_of(name: str) -> str:
         return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
-    lines = match_lines(cur.lines, read.lines, _candidates(cur), _item_map(h.customer), parent_of)
+    done = {i for i, x in enumerate(cur.lines)
+            if float(x.qty or 0) > 0 and so_far.get(x.customer_sku_name.strip().casefold(), 0) >= float(x.qty or 0)}
+    lines = match_lines(cur.lines, read.lines, _candidates(cur), _item_map(h.customer), parent_of, done)
     ms = _match_state(pre, read, lines)
     at = ms["at"]
     on_row = {row: k for k, row in at.items() if row is not None}
