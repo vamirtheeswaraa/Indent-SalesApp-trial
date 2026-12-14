@@ -4,6 +4,9 @@ indent per store in one go. Each item gets one remark (the day's spec), shared b
 Zepto Mumbai file: Article Name | UOM | … | MH-1 | MH-2 | Total Indent | EAN | … | Supply Type | Supply Date.
 Zepto Chennai file (12 Dec): Product Code | EAN | Product Name | UOM | Pack Date | MH1 | Inward Type |
 MH3 | Inward Type | MH4 | Inward Type (MH1 / MH3 / MH4 -> Zepto MH1 / MH3 / MH4).
+Zepto Delhi file (15 Dec, CSV, one store a file): Date ('15 Dec Day' / '15 Dec Night') | MH Code | EAN |
+Product Name | UOM | ... | To be Allocated (= qty) | SHIFT. Day -> 'Gurgaon Day', Night -> 'Gurgaon Night'
+(the shift is read from the Date column, else the file name).
 Lines are matched to our Zepto SKU names: saved link (PO_Item_Map, by EAN or name) → our style
 ('Kiwi Green - 3 PIECE' → '3PC - Kiwi Green') → close name; anything else is picked by hand."""
 from __future__ import annotations
@@ -56,8 +59,19 @@ def _txt(v) -> str:
     return "" if t.casefold() in ("nan", "none") else t
 
 
-def read(data: bytes) -> StoreFile | None:
-    """None when the file is not a store-wise Zepto file (no 'MH-n' columns)."""
+def shift_of(*texts: str) -> str:
+    """'Day' / 'Night' from '15 Dec Night' or 'Indent_KW-49_15_Dec_Day.csv' ('' = not said)."""
+    for t in texts:
+        w = set(re.split(r"[^a-z]+", str(t or "").casefold()))
+        if "night" in w:
+            return "Night"
+        if "day" in w:
+            return "Day"
+    return ""
+
+
+def read(data: bytes, file_name: str = "") -> StoreFile | None:
+    """None when the file is not a store-wise Zepto file (no 'MH-n' columns, no Delhi 'To be Allocated')."""
     try:
         sheets = pd.read_excel(io.BytesIO(data), sheet_name=None, header=None, dtype=object)
     except Exception:  # noqa: BLE001 - not Excel: try CSV (Zepto's newer download)
@@ -77,6 +91,14 @@ def read(data: bytes) -> StoreFile | None:
             head = [_norm(x) for x in values[h]]
             name_i = next((i for i, x in enumerate(head) if x in ("articlename", "productname", "itemname")), None)
             cols = [(i, str(values[h][i]).strip()) for i, x in enumerate(head) if STORE_COL.match(x)]
+            if name_i is not None and not cols and "tobeallocated" in head:
+                # 15 Dec (user, Delhi): one store a file; the qty is 'To be Allocated', the store the shift
+                date_i = head.index("date") if "date" in head else None
+                first = next((r for r in values[h + 1:] if date_i is not None and date_i < len(r)
+                              and _txt(r[date_i])), None)
+                shift = shift_of(_txt(first[date_i]) if first else "", file_name)
+                if shift:
+                    cols = [(head.index("tobeallocated"), shift)]
             if name_i is None or not cols:
                 continue
             uom = head.index("uom") if "uom" in head else None
@@ -102,8 +124,11 @@ def read(data: bytes) -> StoreFile | None:
 
 
 def store_of(column: str, stores: list[str]) -> str:
-    """'MH-1' -> 'Zepto MH1' (the Mumbai Zepto store with MH1 in its name)."""
+    """'MH-1' -> 'Zepto MH1' (the Mumbai Zepto store with MH1 in its name); Delhi 'Day' -> 'Gurgaon Day'."""
     want = _norm(column)
+    if want in ("day", "night"):
+        hits = [s for s in stores if want in re.split(r"[^a-z]+", s.casefold())]
+        return hits[0] if len(hits) == 1 else ""
     hits = [s for s in stores if want in _norm(s)]
     return hits[0] if len(hits) == 1 else ""
 
@@ -130,7 +155,7 @@ def match(names: list[str], codes: list[str], ours: list[str], links: dict[str, 
 
 def applies(hdr: IndentHeader) -> bool:
     city = " ".join(str(hdr.city or "").split()).casefold()
-    words = config.get("multi_store_file_cities", ["Mumbai", "Chennai"])   # Chennai: user 12 Dec
+    words = config.get("multi_store_file_cities", ["Mumbai", "Chennai", "Delhi"])   # Chennai 12 Dec, Delhi 15 Dec
     words = [words] if isinstance(words, str) else list(words or [])
     return bool(city) and any(str(w).casefold() in city for w in words) \
         and str(hdr.customer or "").strip().casefold().startswith("zepto")
@@ -147,7 +172,10 @@ def render(m: Masters, user) -> None:
         st.session_state.pop(KEY, None)
         return
     with st.container(border=True, key="zm_box"):
-        st.markdown("**Zepto file with several stores (MH-1, MH-2 …)** · one indent per store in one go")
+        if "delhi" in str(hdr.city or "").casefold():
+            st.markdown("**Zepto indent file (Day or Night)** · one indent for Gurgaon Day / Gurgaon Night")
+        else:
+            st.markdown("**Zepto file with several stores (MH-1, MH-2 …)** · one indent per store in one go")
         up = st.file_uploader("Zepto indent file (Excel or CSV)", type=["xlsx", "xls", "csv"],
                               key=f"zm_up_{st.session_state.get('zm_rev', 0)}", label_visibility="collapsed")
         if up is None:
@@ -157,10 +185,10 @@ def render(m: Masters, user) -> None:
         h = hashlib.md5(data).hexdigest()
         got = st.session_state.get(KEY)
         if not got or got["hash"] != h:
-            f = read(data)
+            f = read(data, up.name)
             if f is None:
-                st.warning("This file has no store columns (MH-1, MH-2 …). Pick one store above and use "
-                           "Attach the order instead.")
+                st.warning("This file has no store columns (MH-1, MH-2 …, or Day / Night with 'To be "
+                           "Allocated'). Pick one store above and use Attach the order instead.")
                 st.session_state.pop(KEY, None)
                 return
             st.session_state[KEY] = got = {"hash": h, "name": up.name, "file": f}

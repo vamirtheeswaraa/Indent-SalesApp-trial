@@ -73,6 +73,7 @@ def test_store_file_box_only_mumbai_and_chennai_zepto():
     assert z.applies(h("PTP Chennai")) and z.applies(h("PTP Mumbai"))
     assert not z.applies(h("PTP Bangalore")) and not z.applies(h("PTP Hyderabad"))
     assert not z.applies(h("PTP Chennai", "Swiggy"))
+    assert z.applies(h("PTP Delhi"))   # 15 Dec: Delhi Day / Night file
 
 
 def test_blank_cells_are_empty_not_nan():
@@ -80,3 +81,19 @@ def test_blank_cells_are_empty_not_nan():
     assert z._txt(float("nan")) == "" and z._txt(None) == "" and z._txt("None") == ""
     assert z._txt("  2Pc - Snacky Apple ") == "2Pc - Snacky Apple"
     assert not math.isnan(0.0)
+
+
+def test_delhi_day_and_night_files():
+    """15 Dec (user): Zepto Delhi CSV, one store a file; qty = 'To be Allocated'; Day / Night -> Gurgaon Day / Night."""
+    stores = ["Zepto ", "Gurgaon Day", "Gurgaon Night"]
+    day = z.read((DATA.parent / "zepto_delhi_day.csv").read_bytes(), "Indent_KW-49_15_Dec_Day.csv")
+    assert list(day.qty) == ["Day"] and day.qty["Day"] == [395, 25, 196]
+    assert day.names[0] == "Avocado Hass Imported - 1 PIECE" and day.codes[0] == "746935602376"
+    night = z.read((DATA.parent / "zepto_delhi_night.csv").read_bytes(), "x.csv")   # shift from the Date column
+    assert list(night.qty) == ["Night"] and len(night.names) == 10 and sum(night.qty["Night"]) == 508
+    assert z.store_of("Day", stores) == "Gurgaon Day" and z.store_of("Night", stores) == "Gurgaon Night"
+    ours = ["2Pc - Apple Royal Gala Imported", "3Pc - Baby Orange (Mandarin)", "125gm - Blueberry Imported",
+            "3Pc - Kiwi Green", "2Pc - Snacky Kiwi"]
+    got = z.match(night.names, night.codes, ours, {})
+    assert got[0] == "2Pc - Apple Royal Gala Imported" and got[2] == "125gm - Blueberry Imported"
+    assert got[5] == "3Pc - Kiwi Green" and got[9] == "2Pc - Snacky Kiwi"
