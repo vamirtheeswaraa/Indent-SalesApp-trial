@@ -44,3 +44,12 @@ def test_serial_reads_iso_and_numbers():
 def test_facility_column_layouts():
     assert ds.has_facility(["Date", "City", "Facility", "Customer"]) and not ds.has_facility(["Date", "City", "Customer"])
     assert ds.widen([[1, "PTP Bangalore", "More", "x"]]) == [[1, "PTP Bangalore", "", "More", "x"]]
+
+
+def test_chennai_has_its_own_ops_sheet():
+    from core import dispatch_sync as ds
+    t = {x["cities"][0]: x for x in ds.targets()}
+    assert set(t) >= {"PTP Bangalore", "PTP Mumbai", "PTP Chennai"}
+    c = t["PTP Chennai"]
+    assert c["id"] == "1VsNX9K8JtMGpixbbUIoQwdABUtyiTVQ3pnxeSLZk4j4" and c["gid"] == 339596934
+    assert c["from"] == "2026-12-13" and c["id"] != t["PTP Bangalore"]["id"]
