@@ -70,8 +70,9 @@
   const tag = i => i.waiting ? `<span class="tg o">${i.pos ? "PO · " + i.pos : "Waiting PO"}</span>` : `<span class="tg f">PO in</span>`;
   const sub = i => [days ? day(i.date) : "", many ? i.short : "", i.store, (i.facility || "").replace(/^PTP_/, ""), i.time].filter(Boolean).map(esc).join(" · ");
 
-  function showPop(ci, el){
+  function showPop(ci, el, ev){
     clearTimeout(timer); const c = D[ci];
+    if (cur === el && pop.classList.contains("open")) return;
     if (cur) cur.classList.remove("act"); cur = el; el.classList.add("act");
     const n = c.list.length;
     pop.innerHTML = `<div class="h">${esc(c.customer)} · ${n} indent${n > 1 ? "s" : ""} <span>· ${esc(cap)}</span></div>` +
@@ -80,12 +81,15 @@
       (n > 1 ? `<tr class="tot"><td>Total</td><td>${bx(c)}</td><td>${c.categories}</td><td></td></tr>` : "") + `</table>`;
     pop.querySelectorAll("tr.row").forEach(r => r.addEventListener("click", () => openBig(ci, +r.dataset.i, el)));
     pop.classList.add("open");
-    const pr = pg.getBoundingClientRect(), cr = el.getBoundingClientRect();
-    pop.style.left = (cr.left - pr.left) + "px"; pop.style.width = cr.width + "px";
-    const ph = pop.offsetHeight, below = cr.bottom - pr.top + 4, above = cr.top - pr.top - ph - 4;
-    if (below + ph <= pr.height - 2 || above < 0) { pop.style.top = below + "px";
-      if (below + ph > pr.height - 2) { pg.style.minHeight = (below + ph + 8) + "px"; height(); } }
-    else pop.style.top = above + "px";
+    const pr = pg.getBoundingClientRect(), nr = el.querySelector(".nm").getBoundingClientRect();
+    const at = ev && (ev.clientX || ev.clientY), cx = at ? ev.clientX : nr.left, cy = at ? ev.clientY : nr.bottom;
+    pop.style.width = Math.min(340, pr.width - 16) + "px";
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let x = cx - pr.left + 6, y = cy - pr.top + 8;
+    if (x + pw > pr.width - 8) x = Math.max(8, pr.width - 8 - pw);
+    if (y + ph > pr.height - 2) { const up = (at ? cy : nr.top) - pr.top - ph - 8;
+      if (up >= 8) y = up; else { pg.style.minHeight = (y + ph + 8) + "px"; height(); } }
+    pop.style.left = Math.round(x) + "px"; pop.style.top = Math.round(y) + "px";
   }
   function hideSoon(){ clearTimeout(timer); if (veil.classList.contains("open")) return; timer = setTimeout(() => { pop.classList.remove("open");
     if (cur) { cur.classList.remove("act"); cur = null; } }, 400); }
@@ -131,8 +135,8 @@
         `<table class="t"><tr><th>City</th><th>Indents</th><th>Boxes</th><th>Categories</th></tr>${body}</table>`;
       dash.appendChild(el);
       const nm = el.querySelector(".nm");
-      nm.addEventListener("mouseenter", () => showPop(ci, el)); nm.addEventListener("click", () => showPop(ci, el));
-      nm.addEventListener("keydown", e => { if (e.key === "Enter") showPop(ci, el); });
+      nm.addEventListener("mouseenter", e => showPop(ci, el, e)); nm.addEventListener("click", e => showPop(ci, el, e));
+      nm.addEventListener("keydown", e => { if (e.key === "Enter") showPop(ci, el, null); });
       nm.addEventListener("mouseleave", hideSoon);
     });
     height();

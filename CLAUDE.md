@@ -1437,3 +1437,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   of that customer's indents was placed or edited, a PO / freeze / lock not counted (`production._block_stamps`).
 - **14 Dec 4:25 PM (user)**: Dashboard indent view: a box / tray SKU shows its **spec** in "Spec used" (the one typed
   on the line, else the mapped counts), not just "box"; "box" only when there is no spec at all. Boxes = the qty as before.
+- **14 Dec 4:40 PM (user-approved preview)**: Dashboard: the indent popup opens **at the cursor** (just below-right of it;
+  340 px wide; shifts left / opens above near the edges; does not follow the cursor), not under the whole card
+  (`dashcards/index.html` `showPop(ci, el, ev)`; keyboard Enter = under the name).
