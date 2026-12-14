@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from html import escape
+from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from core import config, dashboard, indents
 from core.auth import User
@@ -21,6 +23,36 @@ from pages_src import common
 
 ALL = "All cities"
 TODAY, WEEK = "Today", "Last 7 days"
+
+# 14 Dec (user-approved preview): the customer cards are one component, so the cursor on a customer's name
+# shows its indents (boxes + categories each) and a click opens that indent big, on the Dashboard itself
+_cards = components.declare_component("dash_cards", path=str(Path(__file__).parent / "dashcards"))
+
+
+def _opts_for():
+    """line -> that SKU's counts / box kg, as the estimate tabs read them (None = mapping not readable)."""
+    try:
+        from core import masters, mapping_sheet, preprod
+        try:
+            from pages_src.preprod_actual import _opts
+        except ImportError:
+            from pages_src.production import _opts
+        m = masters.load_masters()
+        data = preprod.read_all()
+        data["_mapping"] = mapping_sheet.load()
+    except Exception:       # the numbers still show; lines then count as "no spec"
+        return None
+    cache: dict = {}
+
+    def one(r):
+        key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety"))
+        if key not in cache:
+            try:
+                cache[key] = _opts(m, data, r)
+            except Exception:
+                cache[key] = {}
+        return cache[key]
+    return one
 
 
 def render(user: User) -> None:
@@ -88,10 +120,19 @@ def _page(user: User) -> None:
     if a > b:
         a, b = b, a
     rows = dashboard.in_range(summ, a.isoformat(), b.isoformat(), None if city in (None, ALL) else city)
-    data = dashboard.build(rows, indents.current_rows(df) if not df.empty else df, po)
+    data = dashboard.build(rows, indents.current_rows(df) if not df.empty else df, po,
+                           _opts_for() if rows is not None and not rows.empty else None)
     st.markdown(f"<div class='db-cap'>Delivery {_span(a, b)}"
                 + (f" · {escape(city)}" if city and city != ALL else "") + "</div>", unsafe_allow_html=True)
     st.markdown(_body(data, a, b), unsafe_allow_html=True)
+    if data["blocks"]:
+        short = {c["city"]: c["short"] for c in data["cities"]}
+        for blk in data["blocks"]:
+            for i in blk["list"]:
+                i["short"] = short.get(i["city"], "")
+        _cards(blocks=data["blocks"], key="dash_cards", default=None,
+               cap=("Today, " if a == b == today else "") + _span(a, b)
+               + (f" · {city}" if city and city != ALL else ""))
 
 
 def _tile(label: str, value, sub: str, tone: str) -> str:
@@ -117,22 +158,7 @@ def _body(data: dict, a: date, b: date) -> str:
              + "</div></div>")
     if not data["blocks"]:
         return tiles + f"<div class='db-empty'>No indents for {_span(a, b)}.</div>"
-    return tiles + "<div class='db-dash'>" + "".join(_card(blk) for blk in data["blocks"]) + "</div>"
-
-
-def _card(blk: dict) -> str:
-    def line(name, title, r, cls=""):
-        return (f"<tr class='{cls}'><td title='{escape(title)}'>{escape(name)}</td><td>{r['indents']}</td>"
-                f"<td>{fmt_num(r['boxes'])}</td><td>{r['categories']}</td></tr>")
-    body = "".join(line(r["short"], r["city"], r) for r in blk["cities"])
-    if len(blk["cities"]) > 1:
-        body += line("Total", "", blk, "t")
-    chip = (f"<span class='chip w'>Pending PO · {blk['waiting']}</span>" if blk["waiting"]
-            else "<span class='chip ok'>All POs in</span>")
-    return (f"<div class='db-card'><div class='hd'><b>{escape(blk['customer'])}</b><span class='chips'>"
-            f"<span class='chip'>POs · {blk['pos']}</span>{chip}</span></div>"
-            "<table><thead><tr><th>City</th><th>Indents</th><th>Boxes</th><th>Categories</th></tr></thead>"
-            f"<tbody>{body}</tbody></table></div>")
+    return tiles
 
 
 # the preview's own colours, scoped to this page (st-key-dash_bar + db-* classes)

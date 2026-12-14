@@ -4,10 +4,18 @@ For a range of delivery dates (and one city or all): total indents, total POs
 (every PO uploaded or frozen in place of one; 'End of POs' rows are not POs),
 indents awaiting a PO, a city split (indents + customer delivery points, cities
 in the team's order, short names BLR / MUM ...) and one block per customer with
-one row per city: indents, boxes (ordered qty added up) and categories (unique
-Parent SKUs).
+one row per city: indents, boxes and categories (unique Parent SKUs).
+
+14 Dec (user-approved preview): Boxes are real boxes, not the ordered qty added up. Per line:
+piece packs = qty x pcs per pack / count (two or more counts = their average), kg and gram packs =
+kilos / box kg, Blueberry = punnets / 12, a box / tray SKU = its qty. The count is the one typed on
+the line, else the mapping (the fruit's usual box when the SKU has none). A part box is a whole box;
+each line is rounded up, then lines are added. Each block also lists its indents (popup + big view).
 """
 from __future__ import annotations
+
+import math
+import re
 
 import pandas as pd
 
@@ -72,8 +80,56 @@ def _cats(ln) -> int:
     return 0 if ln is None or ln.empty else int(ln["parent_sku"].map(_k).nunique())
 
 
-def build(rows: pd.DataFrame, lines: pd.DataFrame | None, po: pd.DataFrame | None) -> dict:
-    """rows = in_range(...) summary rows; lines = current indent lines (only these indents are used)."""
+_WEIGHT_RANGE = re.compile(r"\d+(?:\.\d+)?\s*[-–]\s*(?=\d+(?:\.\d+)?\s*(?:kg|gms?|grams?|g\b))", re.I)
+
+
+def line_boxes(name, lot, parent, qty, remark="", opts=None, city="") -> tuple[int | None, str]:
+    """(boxes, spec used) for one indent line; boxes None = nothing to work it out from."""
+    from core import preprod
+    qty = to_number(qty)
+    if qty <= 0:
+        return 0, ""
+    unit, per = preprod.need_unit(name, lot, parent)
+    need = qty * per
+    up = lambda v: int(math.ceil(v - 1e-9))  # noqa: E731
+    if unit == "punnets":
+        tray = preprod._per_tray()
+        return up(need / tray), f"{fmt(tray)} a tray"
+    if preprod.box_pack(name, lot):
+        return up(qty), "box"
+    remark = _WEIGHT_RANGE.sub("", str(remark or ""))      # '200-250 g' is a weight, not a count
+    o = preprod.with_remark(opts or {}, remark, unit, preprod.typed_city(city), preprod.spec_first_city(city))
+    if unit == "packs":
+        kg = preprod.pack_kg_of(name)
+        if not kg:
+            return None, ""
+        need, unit = need * kg, "kg"
+    if unit == "kg":
+        kgs = sorted({float(v["box_kg"]) for v in o.values() if v.get("box_kg")})
+        if not kgs:
+            return None, ""
+        return up(need / (sum(kgs) / len(kgs))), " / ".join(fmt(k) for k in kgs) + " kg box"
+    per_box, labels = [], []
+    for v in o.values():
+        for s in v.get("spec", []):
+            pb = preprod.per_box(s, "pcs", v.get("box_kg")) or preprod.mm_pieces(parent, s)
+            lab = preprod.spec_label(s)
+            if pb and lab not in labels:
+                per_box.append(float(pb))
+                labels.append(lab)
+    if not per_box:
+        return None, ""
+    return up(need / (sum(per_box) / len(per_box))), " / ".join(labels)
+
+
+def fmt(v) -> str:
+    v = float(v)
+    return str(int(v)) if v == int(v) else f"{v:g}"
+
+
+def build(rows: pd.DataFrame, lines: pd.DataFrame | None, po: pd.DataFrame | None, opts_for=None) -> dict:
+    """rows = in_range(...) summary rows; lines = current indent lines (only these indents are used);
+    opts_for(line dict) = that SKU's country options (counts, box kg) from the mapping."""
     out = {"indents": 0, "pos": 0, "waiting": 0, "cities": [], "blocks": []}
     if rows is None or rows.empty:
         return out
@@ -83,6 +139,33 @@ def build(rows: pd.DataFrame, lines: pd.DataFrame | None, po: pd.DataFrame | Non
         ln = lines[lines["indent_id"].astype(str).isin(ids)]
         ln = ln.assign(_q=ln["qty"].map(lambda v: to_number(v)))
         ln = ln[ln["_q"] > 0]
+        got = [line_boxes(r.get("customer_sku_name", ""), r.get("lot", ""), r.get("parent_sku", ""), r["_q"],
+                          r.get("remarks", ""), opts_for(r) if opts_for else None, r.get("city", ""))
+               for r in ln.to_dict("records")]
+        ln = ln.assign(_b=[g[0] for g in got], _spec=[g[1] for g in got])
+
+    def boxes(part_lines) -> float:
+        return 0.0 if part_lines is None or part_lines.empty else float(part_lines["_b"].fillna(0).sum())
+
+    def nospec(part_lines) -> int:
+        return 0 if part_lines is None or part_lines.empty else int(part_lines["_b"].isna().sum())
+
+    def indent_rows(part):
+        res = []
+        for r in part.sort_values("indent_id").to_dict("records"):
+            il = None if ln is None else ln[ln["indent_id"].astype(str) == str(r["indent_id"])]
+            items = [] if il is None else [
+                {"name": str(x.get("customer_sku_name", "")), "variety": str(x.get("variety", "") or ""),
+                 "lot": str(x.get("lot_size", "") or x.get("lot", "") or ""), "qty": float(x["_q"]),
+                 "spec": x["_spec"], "boxes": None if pd.isna(x["_b"]) else int(x["_b"])}
+                for x in il.to_dict("records")]
+            res.append({"id": str(r["indent_id"]), "city": str(r.get("city", "")), "store": str(r.get("store", "")),
+                        "facility": str(r.get("facility", "") or ""), "time": str(r.get("expected_time", "") or ""),
+                        "date": str(r.get("delivery_date", "")), "status": str(r.get("status", "")),
+                        "waiting": str(r.get("status", "")) in WAITING_FOR_PO,
+                        "pos": po_count(po, [r["indent_id"]]), "boxes": boxes(il), "nospec": nospec(il),
+                        "categories": _cats(il), "lines": items})
+        return res
 
     def lines_of(part):
         return None if ln is None else ln[ln["indent_id"].astype(str).isin(set(part["indent_id"].astype(str)))]
@@ -98,9 +181,10 @@ def build(rows: pd.DataFrame, lines: pd.DataFrame | None, po: pd.DataFrame | Non
             cp = part[part["city"].astype(str) == c]
             cpl = lines_of(cp)
             per.append({"city": c, "short": short(c), "indents": int(len(cp)),
-                        "boxes": float(cpl["_q"].sum()) if cpl is not None else 0.0, "categories": _cats(cpl)})
+                        "boxes": boxes(cpl), "nospec": nospec(cpl), "categories": _cats(cpl)})
         blocks.append({"customer": str(cust), "cities": per, "indents": int(len(part)),
-                       "boxes": float(cl["_q"].sum()) if cl is not None else 0.0, "categories": _cats(cl),
+                       "boxes": boxes(cl), "nospec": nospec(cl), "categories": _cats(cl),
+                       "list": indent_rows(part),
                        "pos": po_count(po, part["indent_id"]),
                        "waiting": int(part["status"].isin(WAITING_FOR_PO).sum())})
     blocks.sort(key=lambda b: (-b["indents"], b["customer"].casefold()))

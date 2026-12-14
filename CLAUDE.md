@@ -1407,3 +1407,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Change_Log are now copies of live's (whole tabs copied); the trial's own earlier entries are kept as
   `Old12Dec_Indent_Lines` / `Old12Dec_PO_Freeze` / `Old12Dec_Change_Log`. (The 11 Dec rule "indents are not
   copied" was set aside for this one copy, on the user's request.)
+
+### 14 Dec (user-approved previews, live + trial): Dashboard boxes are real boxes; indents on hover
+
+- **Boxes** on the Dashboard is no longer the ordered qty added up (KPN 4000 packs of 5 showed 4000).
+  `dashboard.line_boxes`, per line: piece packs = qty x pcs per pack / count (**two or more counts = their
+  average**), kg and gram packs = kilos / box kg, Blueberry = punnets / 12, a box / tray SKU = its qty. The count
+  = the one typed on the line (spec-first remark; a weight range like "200-250 g" is not a count), else the mapping
+  as the estimate tabs read it (`_opts`: Combination 1, then the fruit's Parent-tab box, then the old masters).
+  A part box is a whole box: each line is rounded up, then lines are added. A line with nothing to work from is
+  left out and the card says "+n no spec" ("—" when no line could be worked out).
+- **Customer cards = one component** (`pages_src/dashcards/index.html`, `dashboard._cards`): cursor (phone: tap) on
+  the customer name -> a list of its indents for the chosen dates / city (store, facility, time, Boxes,
+  Categories, PO tag, Total row); it stays while the cursor is on it and opens upwards near the page end. Click
+  an indent -> that indent big, on the Dashboard itself (items, lot size, qty, spec used, boxes). Esc / click
+  outside / X closes it back to the list; filters are untouched (no rerun).
