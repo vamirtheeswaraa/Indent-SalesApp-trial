@@ -1440,3 +1440,22 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **14 Dec 4:40 PM (user-approved preview)**: Dashboard: the indent popup opens **at the cursor** (just below-right of it;
   340 px wide; shifts left / opens above near the edges; does not follow the cursor), not under the whole card
   (`dashcards/index.html` `showPop(ci, el, ev)`; keyboard Enter = under the name).
+
+### 14 Dec 8 PM (TRIAL only, to be tried on real POs; user-approved previews): PO names matched to the indent
+
+- **Upload PO page = live's page** (`pages_src/po_upload.py` is live's file; the trial's Glass list + in-place panel
+  is gone, the PO window is the dialog again). Colours / fonts stay the trial theme (it is app-wide).
+- **Upload File | Type by hand** switch in the PO window (`WAY_FILE / WAY_HAND`; by hand drops a chosen file).
+- **After Upload File** (common PO window only, `_match_table`, `match_lines`; tests `tests/test_po_match.py`): the
+  indent's items keep their names; each row has **Name in the PO** = a list of the PO's lines of that fruit (Parent
+  SKU, or the variety when the PO names only that), closest first, + "Not on this PO", then the yellow PO qty box
+  (editable). Sure = saved link / same name (plain box); a guess is a **yellow** box. A PO line sits on one indent
+  item only (a used line is not offered on another row); two sure lines of one item are added up. A guess is put on
+  an item only when the lot agrees (pcs with pcs, kg with kg); otherwise it starts below and is still offered.
+- **Items on the PO that are not in this indent**: PO name, **Saved as** (our style, editable), PO qty, and "Or put
+  it on an indent item" (any free item: the way out when the fruit was read wrong). "Not on this PO" on a row sends
+  its PO line here as a new line item (indent 0).
+- On save: names matched to an indent item go to PO_Item_Map (remembered); **no indent item is renamed** (the old
+  "Indent item" rename of 4 Dec is not used in this window; `_read_table` still serves the older windows).
+- Not on live yet (user tests real POs on the trial first).
+

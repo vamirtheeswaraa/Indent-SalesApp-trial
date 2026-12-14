@@ -179,7 +179,13 @@ def _po_dialog(indent_id: str, user: User) -> None:
     # 1. the PO file (read automatically when it is a text PDF)
     c = st.columns([1, 1.6])
     files = st.session_state.setdefault("po_files", {})
-    if no_po:
+    by_hand = False
+    if window and not no_po:
+        # 14 Dec (user): "Upload File" or "Type by hand"; typing by hand drops a file chosen before
+        by_hand = c[1].segmented_control("PO quantities", [WAY_FILE, WAY_HAND], default=WAY_FILE,
+                                         key=f"po_way_{indent_id}_{st.session_state.get(OPENED, 0)}",
+                                         label_visibility="collapsed") == WAY_HAND
+    if no_po or by_hand:
         files.pop(indent_id, None)
     else:
         up = c[1].file_uploader(("PO file (PDF, Excel or screenshot)" if shots else "PO file (PDF or Excel)")
@@ -213,7 +219,9 @@ def _po_dialog(indent_id: str, user: User) -> None:
 
     learned: list[dict] = []
     plan: dict = {}
-    if read and read.lines:
+    if read and read.lines and window:
+        this_po, learned, plan = _match_table(cur, read, po_number, indent_id, pre, so_far)
+    elif read and read.lines:
         this_po, learned, plan = _read_table(cur, read, po_number, indent_id, user)
     else:
         if read is not None:
@@ -713,6 +721,245 @@ def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[
             learned.append({"Customer": h.customer, "PO Item Code": x.code, "PO Item Name": x.name,
                             "Customer SKU Name": pick, "Updated_At": stamp})
     return this_po, learned, plan
+
+
+WAY_FILE, WAY_HAND = "Upload File", "Type by hand"
+NO_PO_LINE = -1            # "Not on this PO"
+NEW_LINE = -1              # "New line item" (a PO line kept off every indent item)
+
+PO_NAME_CSS = """<style>
+[class*="st-key-ponmg"] div[data-baseweb="select"] > div,[class*="st-key-ponmg"] .react-aria-ComboBox > div[role="group"],
+[class*="st-key-poxnm"] [data-testid="stTextInputRootElement"]{background:#FFF8DB !important;border:1.5px solid #E8B10A !important;border-radius:6px !important}
+[class*="st-key-ponmg"] input,[class*="st-key-poxnm"] input{background:transparent !important}
+.po-x{background:#FFF1E0;border-radius:6px;padding:.35rem .5rem;font-size:.9rem}
+</style>"""
+
+
+def _our(name: str) -> str:
+    from core import master_add
+    try:
+        return master_add.new_sku_name(name) or name
+    except Exception:  # noqa: BLE001
+        return name
+
+
+def _unit(name: str) -> str:
+    from core import master_add
+    try:
+        return _norm(master_add.lot_of(master_add.new_sku_name(name) or name))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: dict | None = None,
+                parent_of=None) -> list[dict]:
+    """14 Dec (user): the PO lines laid against the indent's items; the indent's names are never changed.
+    Each entry: name, names (every PO name clubbed in it), code, qty, how ('sure' = saved link / same name,
+    'auto' = close name, 'guess' = same fruit, '' = no indent item), at (index of the indent line or None),
+    cand (indent lines of the same fruit: where it is offered), known (one of our SKU names that is not on
+    this indent, else '').
+    - A PO line that is sure of its indent item sits on it; two such lines for one item are added up.
+    - Any other line is offered only on the indent items of its fruit (Parent SKU, or the variety when the PO
+      names only that). It starts on the closest free one when the lot agrees (pcs with pcs, kg with kg); a
+      PO line can sit on one indent item only, so a line already used is not put on a second item."""
+    lines = po_reader.match([copy.copy(x) for x in po_lines], cands, item_map or {},
+                            prefer=[x.customer_sku_name for x in indent_lines])
+    own: dict[str, int] = {}
+    for i, x in enumerate(indent_lines):
+        own.setdefault(_norm(x.customer_sku_name), i)
+    parents = sorted({(x.parent_sku or "").strip() for x in indent_lines if (x.parent_sku or "").strip()})
+    out: list[dict] = []
+    sure_at: dict[int, dict] = {}
+    for x in lines:
+        i = own.get(_norm(x.sku)) if x.sku else None
+        if x.how in ("map", "name") and i is not None:
+            if i in sure_at:                                   # the same item twice on the PO: added up
+                sure_at[i]["qty"] += float(x.qty or 0)
+                sure_at[i]["names"].append(x.name)
+                sure_at[i]["parts"].append(float(x.qty or 0))
+                continue
+            e = {"name": x.name, "names": [x.name], "parts": [float(x.qty or 0)], "code": x.code,
+                 "qty": float(x.qty or 0), "how": "sure", "saved": x.how == "map", "at": i, "cand": [i], "known": ""}
+            sure_at[i] = e
+            out.append(e)
+            continue
+        # one of our names that is not on this indent: only a saved link or the very same name counts
+        known = x.sku if x.sku and (x.how == "map" or (x.how == "name" and _norm(_our(x.name)) == _norm(x.sku))) else ""
+        parent = (parent_of(known) if known and parent_of else "") or po_parent(x.name, parents)
+        if parent:
+            cand = [k for k, y in enumerate(indent_lines) if _norm(y.parent_sku) == _norm(parent)]
+        else:                                                  # 'Fuji 1 Pc': only the variety is named
+            words = set(re.findall(r"[a-z]+", _norm(x.name)))
+            cand = [k for k, y in enumerate(indent_lines)
+                    if {w for w in re.findall(r"[a-z]+", _norm(y.variety or "")) if len(w) > 2} & words]
+        out.append({"name": x.name, "names": [x.name], "parts": [float(x.qty or 0)], "code": x.code,
+                    "qty": float(x.qty or 0), "how": "", "saved": False, "at": None, "cand": cand,
+                    "known": known, "_sku": i, "_how": x.how})
+    taken = set(sure_at)
+    skip = {"pc", "pcs", "piece", "pieces", "kg", "g", "gm", "box", "bulk", "pack", "pp", "imported"}
+    for e in out:
+        if e["how"] == "sure" or e["known"]:
+            continue
+        free = [k for k in e["cand"] if k not in taken]
+        hinted = e.pop("_sku", None)
+        how = e.pop("_how", "")
+        unit = _unit(e["name"])
+        fits = [k for k in free if not unit or not _norm(indent_lines[k].lot) or _norm(indent_lines[k].lot) == unit]
+        if hinted is not None and hinted in fits:              # the reader's own close / best-guess name
+            e["at"], e["how"] = hinted, ("auto" if how == "close" else "guess")
+        elif fits:
+            words = set(re.findall(r"[a-z]+", _norm(e["name"]))) - skip
+
+            def score(k, words=words, q=e["qty"]):
+                y = indent_lines[k]
+                return (len(words & set(re.findall(r"[a-z]+", _norm(y.customer_sku_name)))),
+                        -abs(float(y.qty or 0) - q))
+            e["at"], e["how"] = max(fits, key=score), "guess"
+        if e["at"] is not None:
+            taken.add(e["at"])
+    for e in out:
+        e.pop("_sku", None)
+        e.pop("_how", None)
+    return out
+
+
+def _match_state(pre: dict, read, lines: list[dict]) -> dict:
+    sig = f"{read.po_number}|{len(lines)}|{round(sum(e['qty'] for e in lines), 2)}"
+    ms = pre.get("match")
+    if not ms or ms.get("sig") != sig:
+        ms = pre["match"] = {"sig": sig, "at": {k: e["at"] for k, e in enumerate(lines)}, "rev": 0}
+    return ms
+
+
+def _pick_row(ms: dict, row: int, key: str) -> None:
+    """A row's 'Name in the PO' was changed: the PO line moves to this indent item (and off any other)."""
+    pick = st.session_state.get(key, NO_PO_LINE)
+    for k, at in ms["at"].items():
+        if at == row:
+            ms["at"][k] = None
+    if pick is not None and pick >= 0:
+        ms["at"][pick] = row
+    ms["rev"] += 1
+
+
+def _pick_extra(ms: dict, k: int, key: str) -> None:
+    """A PO line that is not in the indent was given an indent item (or made a new line item again)."""
+    row = st.session_state.get(key, NEW_LINE)
+    ms["at"][k] = None if row is None or row < 0 else row
+    ms["rev"] += 1
+
+
+def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: dict) -> tuple[dict, list[dict], dict]:
+    """14 Dec (user-approved previews): after Upload File the indent's items keep their names and each shows the
+    PO name matched to it ('Name in the PO': a list of the PO's lines of that fruit, the closest first, and
+    'Not on this PO') with the PO qty in its yellow box, editable. Yellow name = a guess to check. A PO line with
+    no indent item (or set to 'Not on this PO' everywhere) is a new line item below: the PO's name in our style,
+    indent 0. Names confirmed here are remembered (PO_Item_Map). Returns (PO qty per SKU, links, plan)."""
+    from core import master_add
+    h = cur.header
+    try:
+        m = load_masters()
+    except Exception:  # noqa: BLE001
+        m = None
+
+    def parent_of(name: str) -> str:
+        return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
+    lines = match_lines(cur.lines, read.lines, _candidates(cur), _item_map(h.customer), parent_of)
+    ms = _match_state(pre, read, lines)
+    at = ms["at"]
+    on_row = {row: k for k, row in at.items() if row is not None}
+    to_check = sum(1 for k, row in at.items() if row is not None and lines[k]["how"] != "sure")
+    extras = [k for k, row in at.items() if row is None]
+    ok = not read.checks
+    msg = (f"**Read from the file:** {len(read.lines)} line(s) · qty **{fmt_num(read.total_qty)}**"
+           + (" · totals check ✓" if ok and read.total else "")
+           + f" · {len(on_row) - to_check} matched by name"
+           + (f", **{to_check} to check (yellow)**" if to_check else "")
+           + (f", **{len(extras)} not in this indent**" if extras else ""))
+    (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
+    store = po_reader.store_hint(po_number, config.po_store_prefixes())
+    if store and store.strip().casefold() != h.store.strip().casefold():
+        st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
+    st.markdown("**Quantities on this PO** · from the file: check the yellow names, change any qty that is wrong")
+    st.markdown(PO_QTY_CSS + PO_NAME_CSS, unsafe_allow_html=True)
+    opened = st.session_state.get(OPENED, 0)
+    tag = f"{indent_id}_{opened}_{abs(hash(ms['sig'])) % 100000}"
+
+    def label(k: int) -> str:
+        if k < 0:
+            return "Not on this PO"
+        e = lines[k]
+        more = f" ({len(e['parts'])} lines)" if len(e["parts"]) > 1 else ""
+        return f"{e['name']}{more} · {fmt_num(e['qty'])}"
+    w = [0.45, 3.4, 3.9, 0.8, 1.1, 1.1, 1.5]
+    for c_, t in zip(st.columns(w), ("#", "Customer SKU Name", "Name in the PO", "Lot", "Indent qty", "Earlier POs",
+                                     "PO qty")):
+        c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+    po_qty: dict[str, float | None] = {}
+    for i, x in enumerate(cur.lines):
+        c = st.columns(w, vertical_alignment="center")
+        c[0].markdown(f"<div class='po-c'>{i + 1}</div>", unsafe_allow_html=True)
+        c[1].markdown(f"<div class='po-c'>{escape(x.customer_sku_name)}"
+                      + (f" <span class='po-h'>· {escape(x.variety)}</span>" if x.variety else "") + "</div>",
+                      unsafe_allow_html=True)
+        mine = on_row.get(i)
+        opts = [k for k, e in enumerate(lines) if (i in e["cand"] and at[k] is None) or k == mine] + [NO_PO_LINE]
+        sure = mine is not None and lines[mine]["how"] == "sure"
+        key = f"ponm_{tag}_{ms['rev']}_{i}"
+        with c[2].container(key=f"ponm{'s' if sure or len(opts) == 1 else 'g'}_{tag}_{i}"):
+            st.selectbox("Name in the PO", opts, index=opts.index(mine) if mine is not None else len(opts) - 1,
+                         format_func=label, key=key, label_visibility="collapsed", disabled=len(opts) == 1,
+                         on_change=_pick_row, args=(ms, i, key))
+        c[3].markdown(f"<div class='po-c'>{escape(str(x.lot))}</div>", unsafe_allow_html=True)
+        c[4].markdown(f"<div class='po-r'>{fmt_num(x.qty)}</div>", unsafe_allow_html=True)
+        c[5].markdown(f"<div class='po-r'>{fmt_num(so_far.get(x.customer_sku_name.strip().casefold(), 0))}</div>",
+                      unsafe_allow_html=True)
+        was = lines[mine]["qty"] if mine is not None else None
+        with c[6].container(key=f"poqty_m_{tag}_{i}"):
+            v = st.number_input("PO qty", min_value=0, step=1, value=None if was is None else int(round(was)),
+                                key=f"poqm_{tag}_{i}_{'n' if mine is None else mine}",
+                                label_visibility="collapsed", placeholder="type qty")
+        if v is not None:
+            name = x.customer_sku_name
+            po_qty[name] = po_qty.get(name, 0.0) + float(v)
+    this_po: dict[str, float] = dict(po_qty)
+    free_rows = [i for i in range(len(cur.lines)) if i not in on_row]
+    with st.expander(f"Items on the PO that are not in this indent · {len(extras)}", expanded=bool(extras)):
+        if not extras:
+            st.caption("None. A PO line set to **Not on this PO** on its indent item comes here as a new line item.")
+        else:
+            xw = [3, 3.2, 1.3, 2.6]
+            for c_, t in zip(st.columns(xw), ("Name in the PO", "Saved as (new line item, indent 0)", "PO qty",
+                                              "Or put it on an indent item")):
+                c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+        for k in extras:
+            e = lines[k]
+            c = st.columns(xw, vertical_alignment="center")
+            c[0].markdown(f"<div class='po-x'>{escape(e['name'])}</div>", unsafe_allow_html=True)
+            with c[1].container(key=f"poxnm_{tag}_{k}"):
+                nm = st.text_input("Saved as", value=e["known"] or master_add.new_sku_name(e["name"]) or e["name"],
+                                   key=f"poxn_{tag}_{k}", label_visibility="collapsed")
+            with c[2].container(key=f"poqty_x_{tag}_{k}"):
+                q = st.number_input("PO qty", min_value=0, step=1, value=int(round(e["qty"])),
+                                    key=f"poxq_{tag}_{k}", label_visibility="collapsed")
+            rows = [NEW_LINE] + free_rows
+            xkey = f"poxr_{tag}_{ms['rev']}_{k}"
+            c[3].selectbox("Indent item", rows, index=0, key=xkey, label_visibility="collapsed",
+                           format_func=lambda r: "— new line item" if r < 0 else cur.lines[r].customer_sku_name,
+                           on_change=_pick_extra, args=(ms, k, xkey))
+            nm = " ".join(str(nm or "").split()) or e["name"]
+            if q is not None:
+                this_po[nm] = this_po.get(nm, 0.0) + float(q)
+    learned, stamp = [], config.now_iso()
+    for row, k in on_row.items():
+        e, ours = lines[k], cur.lines[row].customer_sku_name
+        if e["saved"]:
+            continue
+        for n in dict.fromkeys(e["names"]):
+            if _norm(n) != _norm(ours):
+                learned.append({"Customer": h.customer, "PO Item Code": e["code"] if n == e["name"] else "",
+                                "PO Item Name": n, "Customer SKU Name": ours, "Updated_At": stamp})
+    return this_po, learned, {"new": [], "rename": {}}
 
 
 def _spec_of(backend, city: str, customer: str, name: str) -> dict:
