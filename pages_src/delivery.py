@@ -228,6 +228,15 @@ def _my_customers(m: Masters, city: str) -> list[str]:
 NEW_DONE = "mt_new_party_done"
 
 
+def _preview_html(hdr, point: str) -> str:
+    """City / facility / customer / delivery point, as one bordered card."""
+    rows = [("City", hdr.city)] + ([("Dispatch facility", hdr.facility)] if hdr.facility else []) + \
+           [("Customer", hdr.customer), ("Delivery point", point or "—")]
+    body = "".join(f"<div style='display:flex;gap:10px;padding:3px 0'><span style='width:140px;color:#667'>"
+                   f"{escape(a)}</span><b>{escape(str(b or ''))}</b></div>" for a, b in rows)
+    return f"<div style='border:1px solid #d8dde6;border-radius:8px;padding:8px 12px;margin-bottom:8px'>{body}</div>"
+
+
 @st.dialog("Add store location")
 def _new_party_dialog(m: Masters) -> None:
     """15 Dec (user): the customer is the one picked (shown, not typed); type the delivery point, see what
@@ -239,16 +248,14 @@ def _new_party_dialog(m: Masters) -> None:
                          or "").split())
     known = list(m.stores_for(hdr.city, hdr.customer))
     same = next((x for x in known if _same(x, store)), "") if store else ""
-    if store:
-        rows = [("City", hdr.city)] + ([("Dispatch facility", hdr.facility)] if hdr.facility else []) + \
-               [("Customer", hdr.customer), ("Delivery point", same or store)]
-        st.markdown("".join(f"<div style='display:flex;gap:10px;padding:3px 0'><span style='width:140px;"
-                            f"color:#667'>{escape(a)}</span><b>{escape(b)}</b></div>" for a, b in rows),
-                    unsafe_allow_html=True)
-        if same:
-            st.info(f"'{same}' is already a delivery point of {hdr.customer}: it will just be picked.")
-        else:
-            st.caption("New: it is added to the Customer List when this indent is submitted.")
+    st.markdown("**Preview**")
+    st.markdown(_preview_html(hdr, same or store), unsafe_allow_html=True)
+    if not store:
+        st.caption("Type the name and press Enter to see it here.")
+    elif same:
+        st.info(f"'{same}' is already a delivery point of {hdr.customer}: it will just be picked.")
+    else:
+        st.caption("New: it is added to the Customer List when this indent is submitted.")
     c = st.columns(2)
     if c[0].button("Create", type="primary", width="stretch", key=_k("new_use"), disabled=not store):
         if same:
@@ -273,6 +280,7 @@ def _new_party_box(hdr, m: Masters) -> None:
         name, cust, existed = done
         st.success(f"Delivery point **{name}** {'picked' if existed else 'created'} for {cust}. "
                    "Add the items below and submit the indent.", icon=":material/check_circle:")
+        st.markdown(_preview_html(hdr, name), unsafe_allow_html=True)
 
 
 def typed_store(city: str) -> bool:
