@@ -1319,3 +1319,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Hyderabad production tab**: `auto_sheet.NEW_TARGETS["Hyderabad"]` = "Auto" of 04HYD_Production Actual Master
   `1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M` (its "Manual" tab is never touched; the copied Mumbai row in Auto is
   cleared by the first write). Needs the service account as Editor on both files.
+### 15 Dec 6:30 PM (user-approved preview, TRIAL first): Dashboard day buttons; every page sized for 100 % zoom
+
+- **Dashboard filters, one row on a laptop**: day buttons **T-3 / T-2 / T-1 / Today / Tomorrow** (date under each;
+  a click sets From = To = that day; `dashboard.DAYS`, `day_of`, `label_of`) replace "Last 7 days"; **From / To**
+  stay for a range (then no button is picked); City; Create indent. **Opens on Today** and **PTP Bangalore**
+  (`default_city`: Bangalore when the user has it, else the first city; "All cities" still in the list). A page left
+  open past midnight moves its picked button with the clock. The phone wraps the row. Tests `tests/test_dashboard_days.py`.
+- **Every page is sized for a laptop at 100 % browser zoom** (1366-1440 px; was used at 67 %): `common._CSS` sets
+  `html { font-size: 14px }` (Streamlit's sizes are rem, so all pages follow) and a 220 px sidebar. UI check 122/122.

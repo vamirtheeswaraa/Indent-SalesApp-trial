@@ -14,6 +14,11 @@ PAGES: dict[str, object] = {}
 
 _CSS = f"""
 <style>
+  /* 15 Dec (user): every page is sized for a laptop at 100 % zoom (1366-1440 px wide), not 67 %:
+     one smaller base text (Streamlit's sizes are in rem, so the whole page follows) and a fixed sidebar */
+  html {{ font-size: 14px; }}
+  section[data-testid="stSidebar"] {{ width: 220px !important; min-width: 220px !important; }}
+  section[data-testid="stSidebar"] > div:first-child {{ width: 220px !important; }}
   /* Tabular numbers everywhere numbers line up */
   [data-testid="stMetricValue"], [data-testid="stDataFrame"], [data-testid="stTable"],
   .num {{ font-variant-numeric: tabular-nums; }}

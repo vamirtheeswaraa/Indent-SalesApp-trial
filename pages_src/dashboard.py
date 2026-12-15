@@ -1,7 +1,8 @@
 """Dashboard (12 Dec, user-approved preview): the first page of the Indents menu; Home is out of the menu.
 
-Read only, apart from the Create indent button (Sales / Owner / Creator only; 15 Dec). Filters in one row: Today / Last 7 days (yesterday and the
-6 days before it; today is left out), the From - to dates, City (All cities) and Create indent. Then
+Read only, apart from the Create indent button (Sales / Owner / Creator only; 15 Dec). Filters in one row (15 Dec
+6:30 PM, user-approved preview): day buttons T-3 / T-2 / T-1 / Today / Tomorrow (each sets From = To = that day),
+the From - to dates for a range, City (PTP Bangalore first when the user has it) and Create indent. Opens on Today. Then
 Total Indents + Total POs with the city split (Indents, Cux delivery points), the Uploaded POs and
 Awaiting For PO tiles, and one box per customer (open on load) with a row per city: Indents, Boxes,
 Categories. Its own colours (the preview's green / dark tiles), whatever the app's theme.
@@ -21,7 +22,10 @@ from core.sheets import SheetError
 from pages_src import common
 
 ALL = "All cities"
-TODAY, WEEK = "Today", "Last 7 days"
+TODAY = "Today"
+# 15 Dec (user): day buttons replace "Last 7 days"; offset from today
+DAYS = {"T-3": -3, "T-2": -2, "T-1": -1, TODAY: 0, "Tomorrow": 1}
+DEFAULT_CITY = "PTP Bangalore"
 
 # 14 Dec (user-approved preview): the customer cards are one component, so the cursor on a customer's name
 # shows its indents (boxes + categories each) and a click opens that indent big, on the Dashboard itself
@@ -68,28 +72,33 @@ def render(user: User) -> None:
     _page(user)
 
 
-def _week(today: date) -> tuple[date, date]:
-    return today - timedelta(days=7), today - timedelta(days=1)
+def day_of(label: str | None, today: date) -> date | None:
+    """The date a day button stands for (T-3 ... Tomorrow)."""
+    return today + timedelta(days=DAYS[label]) if label in DAYS else None
+
+
+def label_of(a: date | None, b: date | None, today: date) -> str | None:
+    """The day button that matches From = To, else None (a range or a day outside the buttons)."""
+    if a is None or a != b:
+        return None
+    return next((k for k, v in DAYS.items() if today + timedelta(days=v) == a), None)
 
 
 def _on_range() -> None:
     today = config.now_ist().date()
-    pick = st.session_state.get("dash_rng")
-    if pick == TODAY:
-        st.session_state["dash_from"] = st.session_state["dash_to"] = today
-    elif pick == WEEK:
-        st.session_state["dash_from"], st.session_state["dash_to"] = _week(today)
+    d = day_of(st.session_state.get("dash_rng"), today)
+    if d is not None:
+        st.session_state["dash_from"] = st.session_state["dash_to"] = d
 
 
 def _on_dates() -> None:
     today = config.now_ist().date()
-    d = (st.session_state.get("dash_from"), st.session_state.get("dash_to"))
-    if d[0] == d[1] == today:
-        st.session_state["dash_rng"] = TODAY
-    elif d == _week(today):
-        st.session_state["dash_rng"] = WEEK
-    else:
-        st.session_state["dash_rng"] = None
+    st.session_state["dash_rng"] = label_of(st.session_state.get("dash_from"), st.session_state.get("dash_to"), today)
+
+
+def default_city(cities: list[str]) -> str | None:
+    """PTP Bangalore when the user sees it (15 Dec, user), else the first city."""
+    return DEFAULT_CITY if DEFAULT_CITY in cities else (cities[0] if cities else None)
 
 
 def _span(a: date, b: date) -> str:
@@ -108,16 +117,24 @@ def _page(user: User) -> None:
     summ = indents.visible_to(indents.summary(df), user)
     today = config.now_ist().date()
     cities = sorted(set(summ["city"].astype(str)), key=dashboard.rank) if not summ.empty else []
-    if "dash_from" not in st.session_state:   # 12 Dec (user): two date boxes, From and To
-        st.session_state["dash_from"], st.session_state["dash_to"] = _week(today)
-        st.session_state["dash_rng"] = WEEK
+    if "dash_from" not in st.session_state:   # 15 Dec (user): opens on Today
+        st.session_state["dash_from"] = st.session_state["dash_to"] = today
+        st.session_state["dash_rng"] = TODAY
+    elif st.session_state.get("dash_day") != today:     # a page kept open past midnight: buttons follow the clock
+        st.session_state["dash_rng"] = label_of(st.session_state.get("dash_from"), st.session_state.get("dash_to"), today)
+    st.session_state["dash_day"] = today
+    # cities = every city of the user's indents (all dates), so Bangalore stays the default on a day with none
+    if "dash_city" not in st.session_state and len(cities) > 1:
+        st.session_state["dash_city"] = default_city(cities) or ALL
 
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown(f"<div class='db-ttl'>Dashboard<span>{escape(indents.scope_text(user))}</span></div>",
                 unsafe_allow_html=True)
     with st.container(key="dash_bar"):
-        c = st.columns([1.55, 1.05, 1.05, 1.45, 1.35], vertical_alignment="bottom", gap="small")
-        c[0].segmented_control("Delivery dates", [TODAY, WEEK], key="dash_rng", on_change=_on_range)
+        # 15 Dec (user): one row on a laptop at 100 % zoom (fixed widths; the phone wraps)
+        c = st.columns([2.75, 1.2, 1.2, 1.5, 1.3], vertical_alignment="bottom", gap="small")
+        c[0].segmented_control("Delivery dates", list(DAYS), key="dash_rng", on_change=_on_range,
+                               format_func=lambda k: f"{k}  \n:small[{day_of(k, today):%d %b}]")
         c[1].date_input("From", key="dash_from", format="DD-MM-YYYY", on_change=_on_dates)
         c[2].date_input("To", key="dash_to", format="DD-MM-YYYY", on_change=_on_dates)
         city = c[3].selectbox("City", [ALL] + cities, key="dash_city") if len(cities) > 1 else None
@@ -126,7 +143,7 @@ def _page(user: User) -> None:
         if role in ("sales", "owner", "owner_full") and "indent" in common.PAGES and c[4].button(
                 "Create indent", icon=":material/add_circle:", type="primary", width="stretch", key="dash_new"):
             st.switch_page(common.PAGES["indent"])
-    a = st.session_state.get("dash_from") or _week(today)[0]
+    a = st.session_state.get("dash_from") or today
     b = st.session_state.get("dash_to") or a
     if a > b:
         a, b = b, a
@@ -181,6 +198,13 @@ CSS = """<style>
 .st-key-dash_bar [role="radiogroup"]{flex-wrap:nowrap !important;display:inline-flex !important;gap:0 !important;overflow:visible !important;background:none !important;border:0 !important;padding:0 !important;box-shadow:none !important}
 .st-key-dash_bar button[data-variant="segmented_control"]{white-space:nowrap !important;border:1px solid #d6e2dc !important;margin:0 !important;box-shadow:none !important;background:#fff !important;color:#1f2a24 !important;
   border-color:#d6e2dc !important;border-radius:0 !important;min-height:40px}
+.st-key-dash_bar button[data-variant="segmented_control"]{padding:0 .85rem !important;line-height:1.05 !important;min-height:42px}
+.st-key-dash_bar button[data-variant="segmented_control"] p{margin:0 !important;line-height:1.05 !important;white-space:nowrap}
+.st-key-dash_bar button[data-variant="segmented_control"] small{display:block;font-size:.72rem;color:#5b6b62;font-weight:400}
+.st-key-dash_bar button[data-variant="segmented_control"][aria-checked="true"] small{color:#1c6b49}
+.st-key-dash_bar [data-testid="stHorizontalBlock"]{flex-wrap:nowrap}
+@media (max-width:900px){.st-key-dash_bar [data-testid="stHorizontalBlock"]{flex-wrap:wrap}}
+.st-key-dash_bar [data-baseweb="input"],.st-key-dash_bar [data-baseweb="select"]>div,.st-key-dash_bar [data-testid="stBaseButton-primary"]{min-height:42px}
 .st-key-dash_bar button[data-variant="segmented_control"]:first-child{border-radius:9px 0 0 9px !important}
 .st-key-dash_bar button[data-variant="segmented_control"]:last-child{border-radius:0 9px 9px 0 !important}
 .st-key-dash_bar button[data-variant="segmented_control"][aria-checked="true"]{background:#e3f4e8 !important;
