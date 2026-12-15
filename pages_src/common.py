@@ -266,20 +266,47 @@ def _set_cookie(value: str, max_age: int) -> None:
         unsafe_allow_javascript=True, width=1)
 
 
+# 15 Dec: on a refresh the server cannot see the stored sign-in, so it drew the sign-in form and the
+# browser then reloaded with the token: users saw the form flash. Now the form starts hidden behind a
+# short "Signing you in…" line; the script reveals it at once when this browser holds no sign-in, and
+# CSS reveals it after 1.5 s anyway, so nobody is ever left on a blank page.
+_GATE_CSS = (
+    "<style>"
+    ".st-key-mt_login{visibility:hidden;animation:mtLoginShow 0s linear 1.5s forwards}"
+    "@keyframes mtLoginShow{to{visibility:visible}}"
+    ".st-key-mt_login_wait{animation:mtLoginWait 0s linear 1.5s forwards}"
+    "@keyframes mtLoginWait{to{visibility:hidden;height:0;overflow:hidden}}"
+    ".mt-login-ready .st-key-mt_login{visibility:visible;animation:none}"
+    ".mt-login-ready .st-key-mt_login_wait{display:none}"
+    "</style>")
+
+
+def login_gated() -> bool:
+    """True when the sign-in form should wait for the browser's stored sign-in (set by
+    `restore_login_script` on this run)."""
+    return bool(st.session_state.get("_login_gated"))
+
+
 def restore_login_script() -> None:
     """On the sign-in page: if this browser holds a stored sign-in, reload once
-    with it in the URL so the server can sign the user back in."""
-    if st.session_state.get("_cookie_rejected"):
+    with it in the URL so the server can sign the user back in; otherwise show the form."""
+    s = st.session_state
+    # a rejected stored sign-in or a message to show (e.g. signed out): the form at once, no wait
+    s["_login_gated"] = not s.get("_cookie_rejected") and not s.get("_flash")
+    if s.get("_cookie_rejected"):
         return
     import json
     st.html(
-        "<script>(function(){try{"
-        f"const raw=localStorage.getItem({json.dumps(LS_KEY)}); if(!raw) return;"
+        (_GATE_CSS if s["_login_gated"] else "") +
+        "<script>(function(){"
+        "const ready=function(){document.documentElement.classList.add('mt-login-ready');};"
+        "try{"
+        f"const raw=localStorage.getItem({json.dumps(LS_KEY)}); if(!raw){{ready(); return;}}"
         "const o=JSON.parse(raw); if(!o.t || !o.exp || o.exp < Date.now()){"
-        f"localStorage.removeItem({json.dumps(LS_KEY)}); return;}}"
-        f"const u=new URL(window.location.href); if(u.searchParams.has({json.dumps(QP)})) return;"
+        f"localStorage.removeItem({json.dumps(LS_KEY)}); ready(); return;}}"
+        f"const u=new URL(window.location.href); if(u.searchParams.has({json.dumps(QP)})){{ready(); return;}}"
         f"u.searchParams.set({json.dumps(QP)}, o.t); window.location.replace(u.toString());"
-        "}catch(e){}})();</script>",
+        "}catch(e){ready();}})();</script>",
         unsafe_allow_javascript=True, width=1)
 
 

@@ -10,6 +10,16 @@ from pages_src import common, state
 
 
 def render() -> None:
+    if common.login_gated():   # 15 Dec: shown only until the browser says whether it holds a sign-in
+        _, wmid, _ = st.columns([1, 1.2, 1])
+        with wmid, st.container(key="mt_login_wait"):
+            st.markdown("## MT Indent")
+            st.caption("Signing you in…")
+    with st.container(key="mt_login"):
+        _form()
+
+
+def _form() -> None:
     _, mid, _ = st.columns([1, 1.2, 1])
     with mid:
         st.markdown("## MT Indent")
