@@ -1,0 +1,167 @@
+# Google Sheets monitoring
+
+How the app measures its traffic to Google Sheets, and how to read the numbers.
+
+This is **measurement only**. None of it changes what the app does, what users see, the hourly
+e-mail, or anything written to a sheet.
+
+## Why we measure this
+
+We are deciding whether to move the app's data off Google Sheets (for example to Supabase). Before
+that, nothing recorded how often Google refused or failed the app's requests, so there was no
+evidence either way. These counters provide that evidence.
+
+## Google's speed limit, in plain words
+
+Google limits how often one app may read from or write to Google Sheets. The usual default is about
+**60 requests per minute** for one app account (a service account). Opening a page, saving an indent
+or uploading a PO each make a few requests. When too many land in the same minute, Google refuses
+the extra ones with **HTTP 429 — "too many requests"**. That limit is the "quota".
+
+Google can also answer **500, 502, 503 or 504 — "temporarily unavailable"** (a problem on Google's
+side), and the network connection between the app and Google can **drop or time out**.
+
+## The retry mechanism
+
+Most of the app reaches Google through one function, `GoogleBackend._call()` in `core/sheets.py`
+(called the **main** path below). For every request it:
+
+1. Tries the request. If it works, done.
+2. If Google says 429 or 500/502/503/504, or the connection drops or times out, it **waits and tries
+   again**. The waits grow: **1, 2, 4, 8, 16 seconds**.
+3. After **5 retries** (6 attempts, about 31 seconds of waiting) it **gives up** and the user sees:
+   *"Google Sheets is busy (too many requests this minute). Nothing was lost; please try again in a
+   minute."* (or the matching message for an outage / connection problem).
+
+Errors where trying again cannot help are **not retried**: no permission (403), sheet not found
+(404), bad request (400). They fail at once.
+
+Two parts of the app reach Google **directly**, not through `_call()`:
+
+| Part | File | Sheet | On a failure |
+|---|---|---|---|
+| **dispatch** | `core/dispatch_sync.py` | The city ops dispatch sheets (BLR, Mumbai, Chennai, Delhi) | **Retries like the main path** (15 Dec, `retried("dispatch", …)`): waits 1, 2, 4, 8, 16 s on 429 / 500-504 / a dropped connection. If it still fails, the sync reports `dispatch sheet: … error …` and the next save tries again. |
+| **mapping** | `core/mapping_sheet.py` | New Mapping sheet | Fails at once (`counted("mapping", …)`). The app quietly uses the old masters (`mapping_fallback`). |
+
+A mapping failure is a give-up after **1** attempt. A dispatch give-up comes after all 5 retries,
+like the main path. Until 15 Dec the dispatch sync also gave up at once; from 12 to 15 Dec that was
+where most give-ups landed, as the sync grew to four cities.
+
+## Where the numbers appear
+
+Every hourly run (`?hourly=run`, started by the GitHub Actions workflow *Hourly indent e-mail*) ends
+its `HOURLY-RESULT` line with the counters, so they are in the **GitHub Actions run log**:
+
+```
+HOURLY-RESULT: sent … | dispatch sheet: ok: 3 updated, 0 added | quota_calls=332 quota_retry=6 quota_gaveup=1 quota_mapping_fallback=0 quota_calls_dispatch=14 quota_calls_mapping=6 quota_down_retry=0 quota_down_gaveup=0 quota_net_retry=0 quota_net_gaveup=0 quota_tabs=Indent_Lines:120r/18w;Indent_vs_PO:0r/36w;Map:Combination_1:3r/0w;Ops:PTP_Bangalore:4r/2w;(sheet_info):9r/0w
+```
+
+The line is built **after** the e-mail has been sent; it is never part of the e-mail.
+
+## The fields
+
+| Field | Counts | Notes |
+|---|---|---|
+| `quota_calls` | Requests on the **main** path. | Counted once per request, however many retries it needed. |
+| `quota_retry` | **429** on the main path or the dispatch sync → the app waited and tried again. | One per retry. |
+| `quota_gaveup` | **429** → the request did **not** happen. | Main path or dispatch after all retries, or mapping at once. |
+| `quota_mapping_fallback` | The New Mapping sheet could not be read, **for any reason**, so the old masters were used. | A 429 there counts here **and** in `quota_gaveup`. |
+| `quota_calls_dispatch` | Requests made by the dispatch sheet sync. | About 5–7 per sync; it runs after every save and on every hourly run. |
+| `quota_calls_mapping` | Requests made reading the New Mapping sheet. | 3 per tab read (open the sheet, find the tab, read the values). Reads are cached. |
+| `quota_down_retry` | **500 / 502 / 503 / 504** on the main path or the dispatch sync → waited and tried again. | Google's side, not our traffic. |
+| `quota_down_gaveup` | **500 / 502 / 503 / 504** → the request did not happen. | Main path or dispatch after all retries, or mapping at once. |
+| `quota_net_retry` | **Connection dropped or timed out** on the main path or the dispatch sync → waited and tried again. | Could be Streamlit's network, Google's, or in between. |
+| `quota_net_gaveup` | **Connection dropped or timed out** → the request did not happen. | Main path or dispatch after all retries, or mapping at once. |
+
+| `quota_tabs` | **Per tab** (9 Dec): requests to each tab, split into reads (`r`) and writes (`w`), busiest first. | See "Per-tab counts" below. |
+
+### Per-tab counts (`quota_tabs`)
+
+`quota_tabs=Indent_Lines:120r/18w;Indent_vs_PO:0r/36w;…` lists every tab touched since the last
+report, busiest first. Labels:
+
+- Main sheet tabs by their own name (`Indent_Lines`, `Drafts`, `All_Cux_City` …).
+- New Mapping tabs as `Map:<tab>` (`Map:Combination_1`, `Map:Parent`).
+- The ops dispatch tabs as `Ops:<city>` (`Ops:PTP_Bangalore`, `Ops:PTP_Mumbai`): reads are the
+  checks of what is already there, writes are the updates and colours.
+- `(sheet_info)`: requests that belong to no one tab (opening a sheet, listing its tabs).
+- Spaces in names become `_` so the field stays one word.
+
+How to read it:
+
+- A **write** is any request that changes a tab: append, cell update, full rewrite, delete,
+  colour / format, a new tab or header. Rewriting a whole tab takes 2–4 requests.
+- One **batched read** of several main-sheet tabs is one request to Google but counts one read for
+  **each** tab in it, so the `r` numbers of the main sheet can add up to more than `quota_calls`.
+- Same period and same reset as the other fields; nothing is written to any sheet.
+
+Not counted anywhere (but still logged, see below): 403, 404, 400 and other errors that are never
+retried.
+
+### Retry vs gave up
+
+- **Retry**: Google said no, the app waited a moment and asked again. If the next try works, nothing
+  is lost and nobody notices.
+- **Gave up**: the app stopped asking. That request **did not happen**. If a person was saving,
+  they saw the "busy, try again" message and that click was not saved. If it was a background job,
+  nobody saw anything and the next run tries again.
+
+A request that gives up on the main path or in the dispatch sync has already used all 5 retries, so one `quota_gaveup` comes
+with up to 5 `quota_retry`.
+
+### Total requests to Google
+
+```
+total = quota_calls + quota_calls_dispatch + quota_calls_mapping
+```
+
+`quota_calls` keeps its original meaning (main path only) so that reports from before and after
+these fields were added can be compared.
+
+## Which period a report covers
+
+The counters live in the running app and **reset to 0 each time they are reported**. They also reset
+when the app restarts, sleeps, wakes up or is redeployed. So one report covers the time since the
+previous hourly run **or** since the app last started, whichever is later. It includes the sheet
+requests made by the hourly run itself (the e-mail and the dispatch sync).
+
+## The log lines (Streamlit server log)
+
+Each retry and give-up also writes one line to the **Streamlit server log**: share.streamlit.io →
+the app → **Manage app** → search for `[sheets]`. These lines are not in the Actions log.
+
+```
+[sheets] retry code=429 attempt=1 op=values_batch_get src=main
+[sheets] gaveup code=429 attempts=6 op=append_rows src=main
+[sheets] retry code=503 attempt=2 op=batch_update src=main
+[sheets] gaveup code=None attempts=1 op=get src=dispatch
+[sheets] mapping_fallback tab=Combination 1 err=APIError
+```
+
+| Part | Meaning |
+|---|---|
+| `retry` / `gaveup` / `mapping_fallback` | What happened. |
+| `code=` | Google's answer: 429 = too many requests, 500–504 = temporarily unavailable, other numbers = not retried (403, 404 …), `None` = connection dropped or timed out. |
+| `attempt=` / `attempts=` | Which retry this was / how many tries before giving up. |
+| `op=` | The kind of request (for example `values_batch_get` = read, `append_rows` / `batch_update` = write, `get` / `get_all_values` = read). |
+| `src=` | Which part of the app: `main`, `dispatch` or `mapping`. |
+| `tab=` / `err=` | For `mapping_fallback`: the New Mapping tab and the kind of error. |
+
+Successful requests are counted but not logged (that would be hundreds of lines an hour).
+
+## Keeping the workflow green
+
+`scripts/wake_and_send.py` marks a run as failed when the `HOURLY-RESULT` line contains `failed` or
+` error `. The field names above avoid both words. A test checks this; keep it that way when adding
+fields.
+
+## Code
+
+- `core/sheets.py`: `QUOTA_STATS`, `_log`, `_kind`, `_note`, `counted`, `quota_report`, and the
+  counting inside `GoogleBackend._call`.
+- `core/dispatch_sync.py`: each direct Google request goes through `retried("dispatch", …)`
+  (counts once, retries like `_call()`, then passes the same error on).
+- `core/mapping_sheet.py`: each direct Google request goes through `counted("mapping", …)`, which passes the result or the same error on
+  unchanged.
+- `app.py`: the `?hourly=run` handler adds `quota_report()` to the `HOURLY-RESULT` line.
+- Tests: `tests/test_google_backend.py` (the `quota` tests).
