@@ -77,6 +77,13 @@ Simple `name = value` lines must come **before** any `[section]`. Duplicate keys
 
 ### Tooling notes for Claude
 
+- **15 Dec 6 PM (user): TRIAL FIRST, live on command.** Changes from the "Trial" chat are built and pushed to this
+  trial (`sheet-logic-rebuild`) and the trial app is rebooted; they go to live `main` **only when the user says so**
+  (later the same day): then cherry-pick the trial commits onto live, run the tests, push, reboot both apps. This
+  replaces the 10-15 Dec "live first, then trial" flow below. Since 15 Dec 4:20 PM the trial code = live, and the
+  trial sheet is overwritten with all live data every hour (`core/trial_mirror.py`, workflow "Trial data copy"),
+  so test entries typed in the trial disappear at the next copy.
+
 - **Live and trial stay in step (user, 11 Dec 2026).** Every change pushed to `main` here must also go into the
   trial: repo `vamirtheeswaraa/Indent-SalesApp-trial`, branch `sheet-logic-rebuild`
   (https://indent-salesapp-trial.streamlit.app), in the same session: cherry-pick the commit(s) (`git cherry-pick -x`),
