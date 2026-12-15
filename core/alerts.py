@@ -145,7 +145,6 @@ def publish(email: str, title: str, lines: list[str], tags=None, priority: int =
 
 def spec_to() -> list[str]:
     """4 Dec (user): 'Spec not mapped' alerts go only to these logins (secret `spec_alert_to`)."""
-    from core import config
     v = config.get("spec_alert_to", ["vamirtheeswaraa@ninjacart.com"])
     return [str(x).strip() for x in ([v] if isinstance(v, str) else list(v or [])) if str(x).strip()]
 

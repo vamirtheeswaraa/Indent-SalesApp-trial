@@ -356,6 +356,11 @@ def publish(backend=None) -> int:
         b = backend or indents.get_backend()
         rows = track_rows(pa.read(b), read(b))
         b.replace_tab(TRACK_TAB, [TRACK_HEAD] + rows)
+        try:                                   # 4 Dec (user): also the team's "Auto" tab (BLR_Production Actual Master)
+            from core import auto_sheet
+            auto_sheet.publish_soon(b)
+        except Exception:  # noqa: BLE001
+            pass
         return len(rows)
     except Exception:  # noqa: BLE001
         return -1

@@ -529,8 +529,6 @@ def save(backend, entries: list[dict], user: str) -> int:
     if rows:
         backend.append_dicts(PREPROD_ENTRIES, rows)
         _after_save(backend, entries, user, stamp)
-        from core import tracking_sheet
-        tracking_sheet.publish(backend)
     return len(rows)
 
 

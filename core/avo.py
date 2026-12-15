@@ -92,6 +92,9 @@ OLD_PHOTO_MIN = 30          # a photo taken this long before upload is marked "o
 
 
 def sheet_id() -> str:
+    if config.trial_copy():   # 15 Dec: the trial keeps its Avo_ tabs in its own sheet, never the live Avo sheet
+        sid = str(config.get("avo_sheet_id", "") or "").strip()
+        return sid if sid and sid != DEFAULT_SHEET else config.sheet_id()
     return str(config.get("avo_sheet_id", "") or DEFAULT_SHEET).strip()
 
 

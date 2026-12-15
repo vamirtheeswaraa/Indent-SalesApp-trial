@@ -29,8 +29,9 @@ LIVE_SHEET_ID = "1cxOtb4Q4CQsgkYzdnCgetsQsibKFlpmzsKeV6yUoTuA"
 
 
 def trial_copy() -> bool:
-    """Secret `trial_copy = true`: the trial app (branch sheet-logic-rebuild). E-mails and the
-    BLR dispatch-sheet sync are switched off, and it refuses to run on the live Google Sheet."""
+    """Secret `trial_copy = true`: the trial app (15 Dec: branch `trial` of this repo). E-mails, PO alerts and the
+    ops-sheet sync are switched off, it refuses to run on the live Google Sheet, and it copies the live data into
+    its own sheet every hour (core/trial_mirror.py). Never set on the live app."""
     return str(get("trial_copy", "") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 

@@ -210,11 +210,6 @@ class _Base:
         ({(r, g, b): [1-based row numbers]}). Google Sheets only."""
         return None
 
-    def color_cells(self, tab: str, n_cols: int, col: int, groups: dict, n_rows: int = 0) -> None:
-        """Report tabs: clear old colours, bold + wrap the header, then colour one column's cells
-        ({(r, g, b): [1-based row numbers]}). Google Sheets only."""
-        return None
-
     def ensure_tabs(self, tabs: list[str] | None = None) -> list[str]:
         """Create any missing app tabs (header row only). Returns created names."""
         created = []
@@ -348,6 +343,33 @@ def counted(src: str, fn, *args, **kwargs):
         elif isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
             _note("gaveup", _kind(None, network=True), None, op, src, attempts=1)
         raise
+
+
+def retried(src: str, fn, *args, **kwargs):
+    """One direct Google request WITH the main path's retry (15 Dec: the dispatch sheet sync, which
+    was giving up at once on every 429). Counts as one request; on 429, 500-504 or a dropped
+    connection it waits 1, 2, 4, 8, 16 s and asks again, counting each retry. If it still fails, or
+    the error is one a retry cannot help (403, 404 …), the very same error is raised, as `counted`
+    does, so callers see no change apart from fewer failures."""
+    import gspread
+    import requests
+    QUOTA_STATS[f"calls_{src}"] += 1
+    _count_tab()
+    op = getattr(fn, "__name__", "?")
+    for attempt in range(len(_RETRY_DELAYS) + 1):
+        try:
+            return fn(*args, **kwargs)
+        except gspread.exceptions.APIError as e:
+            err, code = e, getattr(getattr(e, "response", None), "status_code", None)
+            kind, retry = _kind(code), code in _RETRY_CODES
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            err, code, kind, retry = e, None, _kind(None, network=True), True
+        if retry and attempt < len(_RETRY_DELAYS):
+            _note("retry", kind, code, op, src, attempt=attempt + 1)
+            time.sleep(_RETRY_DELAYS[attempt])
+            continue
+        _note("gaveup", kind, code, op, src, attempts=attempt + 1)
+        raise err
 
 
 def quota_report(reset: bool = True) -> str:
@@ -487,27 +509,6 @@ class GoogleBackend(_Base):
                     fmts.append({"range": f"{rowcol_to_a1(r, 1)}:{rowcol_to_a1(r, n_cols)}",
                                  "format": {"backgroundColor": {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}}})
             self._call(ws.batch_format, fmts)
-
-    def color_cells(self, tab, n_cols, col, groups, n_rows=0):
-        from gspread.utils import rowcol_to_a1
-
-        ws = self._worksheet(tab)
-        last = rowcol_to_a1(max(ws.row_count, n_rows, 1), max(n_cols, 1))
-        head = f"A1:{rowcol_to_a1(1, max(n_cols, 1))}"
-        fmts = [{"range": f"A1:{last}", "format": {"backgroundColor": {"red": 1, "green": 1, "blue": 1},
-                                                   "textFormat": {"bold": False}}},
-                {"range": head, "format": {"textFormat": {"bold": True}, "wrapStrategy": "WRAP",
-                                           "verticalAlignment": "MIDDLE",
-                                           "backgroundColor": {"red": 0.89, "green": 0.94, "blue": 0.98}}}]
-        for rgb, rows in groups.items():
-            for r in rows:
-                fmts.append({"range": rowcol_to_a1(r, col + 1),
-                             "format": {"backgroundColor": {"red": rgb[0], "green": rgb[1], "blue": rgb[2]}}})
-        self._call(ws.batch_format, fmts)
-        try:
-            self._call(ws.freeze, rows=1)
-        except SheetError:
-            pass
 
     def _delete_raw(self, tab, first, last):
         ws = self._worksheet(tab)

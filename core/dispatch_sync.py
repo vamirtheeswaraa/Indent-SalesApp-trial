@@ -24,7 +24,7 @@ import datetime as dt
 import pandas as pd
 
 from core import config
-from core.sheets import counted, current_tabs, tab_scope
+from core.sheets import current_tabs, retried, tab_scope
 
 WIDTH = 14          # A..N once the tab has its Facility column (27 Nov); A..M before that
 FAC = 2             # Facility sits after City (column C)
@@ -86,14 +86,14 @@ def targets() -> list[dict]:
 
 def _worksheet(client, tgt: dict | None = None):
     tgt = tgt or {}
-    ss = counted("dispatch", client.open_by_key, str(tgt.get("id") or sheet_id()))
+    ss = retried("dispatch", client.open_by_key, str(tgt.get("id") or sheet_id()))
     gid = int(tgt.get("gid") or tab_gid() or 0)
     if gid:
         try:
-            return counted("dispatch", ss.get_worksheet_by_id, gid)
+            return retried("dispatch", ss.get_worksheet_by_id, gid)
         except Exception:  # noqa: BLE001 - fall back to the name
             pass
-    return counted("dispatch", ss.worksheet, str(tgt.get("tab") or tab_name()))
+    return retried("dispatch", ss.worksheet, str(tgt.get("tab") or tab_name()))
 
 
 def cities() -> set[str]:
@@ -286,13 +286,13 @@ def write(ws, p: dict, fac: bool = True) -> int:
             start = p["append_at"]
             end = start + len(p["append"]) - 1
             if ws.row_count < end:
-                counted("dispatch", ws.add_rows, end - ws.row_count + 50)
+                retried("dispatch", ws.add_rows, end - ws.row_count + 50)
             data.append({"range": f"A{start}:{last}{end}", "values": [cut(v) for v, _ in p["append"]]})
             fmts += [(start + i, start + i, s) for i, (_, s) in enumerate(p["append"])]
         if not data:
             return 0
-        counted("dispatch", ws.batch_update, data, value_input_option="USER_ENTERED")
-        counted("dispatch", ws.batch_format,
+        retried("dispatch", ws.batch_update, data, value_input_option="USER_ENTERED")
+        retried("dispatch", ws.batch_format,
                 [{"range": f"A{a}:{last}{b}",
                   "format": {"backgroundColor": dict(zip(("red", "green", "blue"), COLOURS.get(s, WHITE)))}}
                  for a, b, s in fmts])
@@ -314,9 +314,9 @@ def _sync_one(client, tgt: dict, lines: pd.DataFrame, m, today: dt.date) -> str:
     cs = {_cf(c) for c in (tgt.get("cities") or [])}
     new = build(lines, m, days, cs)
     ws = _worksheet(client, tgt)
-    head = counted("dispatch", ws.get, "A1:N1")
+    head = retried("dispatch", ws.get, "A1:N1")
     fac = has_facility(head[0] if head else [])
-    existing = counted("dispatch", ws.get, "A2:N" if fac else "A2:M",
+    existing = retried("dispatch", ws.get, "A2:N" if fac else "A2:M",
                        value_render_option="UNFORMATTED_VALUE",
                        date_time_render_option="SERIAL_NUMBER")
     if not fac:
@@ -330,7 +330,7 @@ def _sync_one(client, tgt: dict, lines: pd.DataFrame, m, today: dt.date) -> str:
 
 def sync(backend=None, lines: pd.DataFrame | None = None, m=None, today: dt.date | None = None) -> str:
     """Bring every ops tab in `targets()` up to date (last `days_back()` days + tomorrow). Never raises."""
-    if config.trial_copy():
+    if config.trial_copy():          # the trial app never writes to the ops sheets
         return "skipped: trial copy"
     try:
         from core import indents, masters
