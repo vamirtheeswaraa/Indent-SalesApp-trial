@@ -6,9 +6,10 @@ __pycache__/
 data/*.csv
 data/*.tmp
 data/po_files/
-data/avo/
+.DS_Store
 
 # UI-check sample files (ui_tests/seed.py), never committed
 data/seed/Grading_Executives.csv
 data/seed/Production_Actual.csv
 ui_shots/
+data/avo/

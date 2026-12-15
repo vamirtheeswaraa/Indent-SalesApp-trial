@@ -50,25 +50,25 @@ _drop_stale_modules()
 
 st.set_page_config(page_title="MT Indent", page_icon="🧾", layout="wide")
 
-from core import config as _config  # noqa: E402
+from core import config as _config  # noqa: E402   (15 Dec: the trial app runs this same code)
 if _config.trial_copy():
     if _config.sheet_id() == _config.LIVE_SHEET_ID:
         st.error("Trial copy is pointing at the LIVE Google Sheet. Change sheet_id in the secrets "
                  "to the trial sheet. Nothing runs until then.")
         st.stop()
     st.markdown("<div style='background:#FFF4D6;border:1px solid #E8C25A;border-radius:6px;"
-                "padding:4px 10px;font-size:0.85rem'>🧪 <b>TRIAL COPY</b> · separate sheet · "
-                "no e-mails · no dispatch-sheet sync</div>", unsafe_allow_html=True)
+                "padding:4px 10px;font-size:0.85rem'>🧪 <b>TRIAL COPY</b> · live data copied every hour · "
+                "no e-mails · no alerts · no ops-sheet sync</div>", unsafe_allow_html=True)
 
-from pages_src import dashboard as dashboard_page  # noqa: E402   (12 Dec: Dashboard, Home out of the menu)
+from pages_src import dashboard as dashboard_page  # noqa: E402   (12 Dec: Dashboard first, Home kept)
 from pages_src import access, common, home, indent, login, my_indents, po_upload, production, tracker  # noqa: E402
-from pages_src import prod_actual  # noqa: E402   (25 Nov: Pre-Production Actual, trial)
-from pages_src import day_dispatch  # noqa: E402   (27 Nov: Dispatch + Returns at the end of the day, trial)
-from pages_src import processed2  # noqa: E402   (26 Nov: option 2, accounted table by table, trial)
 from pages_src import delivery_times  # noqa: E402   (Bulk indents page removed 21 Nov)
 from pages_src import indent_actions  # noqa: E402   (10 Dec: PO window cancel on leaving the page)
 from pages_src import push_ui  # noqa: E402   (26 Nov: browser push alerts)
-from pages_src import avo as avo_page  # noqa: E402   (10 Dec: Avo Monitoring, own sheet, Creators only)
+from pages_src import prod_actual  # noqa: E402   (30 Nov: Pre-Production Actual, moved from the trial app)
+from pages_src import processed2  # noqa: E402   (30 Nov: Production Detail Process + Production Summary)
+from pages_src import transfers  # noqa: E402   (5 Dec: Inter-city transfer + Receive transfer)
+from pages_src import avo as avo_page  # noqa: E402   (11 Dec: Avo Monitoring, from the trial app)
 from core import avo as _avo  # noqa: E402
 
 _remember_modules()
@@ -84,8 +84,16 @@ if st.query_params.get("hourly") == "run":
     except Exception as _e:  # noqa: BLE001 - reported back to the workflow log
         _txt = f"error {type(_e).__name__}: {_e}"
     from core import dispatch_sync as _ds
-    _txt = (_txt or "nothing to do") + f" | dispatch sheet: {_ds.sync()}"
+    from core.sheets import quota_report
+    _txt = (_txt or "nothing to do") + f" | dispatch sheet: {_ds.sync()} | {quota_report()}"
     st.text(f"HOURLY-RESULT: {_txt}")
+    st.stop()
+
+# 15 Dec (user): the trial app copies every live tab into its own sheet every hour; GitHub Actions opens it
+# with ?mirror=run (.github/workflows/trial-mirror.yml). Only on the trial copy; the live app ignores it.
+if st.query_params.get("mirror") == "run" and _config.trial_copy():
+    from core import trial_mirror as _tm
+    st.text(f"MIRROR-RESULT: {_tm.run()}")
     st.stop()
 
 common.inject_css()
@@ -110,8 +118,7 @@ _views_once()
 # address this user has no page for goes to his first page (no "Page not found", 21 Nov)
 GATE_PATHS = ("dashboard", "home", "indent", "bulk-indents", "delivery-times", "upload-po", "upload-po-new", "tracker", "indents", "production",
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
-              "dispatch", "returns", "dispatch-check", "return-grading", "processed", "production-tracking",
-              "preprod-actual-2", "processed-2", "production-tracking-2", "dispatch-2", "returns-2", "production-detail", "production-summary",
+              "dispatch", "returns", "dispatch-check", "return-grading", "production-detail", "production-summary",
               "transfer", "receive-transfer", "avo-monitoring", "avo-access", "avo-quality", "avo-summary")
 user = common.current_user()
 common.flush_cookie()
@@ -126,9 +133,9 @@ if user is None:
     st.navigation(gate, position="hidden").run()
     st.stop()
 
-# 10 Dec: an Avo Monitoring-only sign-in sees Avo Monitoring and nothing else
+# 11 Dec: someone only on Avo Access sees Avo Monitoring and nothing else
 if _avo.is_avo_only(user):
-    _avo_pages = avo_page.avo_pages(user)    # 10 Dec night: Log inputs · Quality view (· Summary · Access)
+    _avo_pages = avo_page.avo_pages(user)
     _avo_pg = _avo_pages[0]
     _own = {p_.url_path for p_ in _avo_pages}
     _gone = [x for x in ("signin", "login") + GATE_PATHS if x not in _own]
@@ -159,24 +166,28 @@ pages = {
                           url_path="production"),
     "batching": st.Page(lambda: production.render_batching(user), title="Batching sheet", icon="📦",
                         url_path="batching"),
-    # 30 Nov: only the table-by-table pages (the older Processed / Production Tracking are out of the menu)
-    "preprod2": st.Page(lambda: prod_actual.render(user, "processed2"), title="Pre-Production Actual", icon="📥",
-                        url_path="preprod-actual-2"),
-    "processed2": st.Page(lambda: processed2.render(user), title="Production Detail Process", icon="✅",
-                          url_path="processed-2"),
-    "tracking2": st.Page(lambda: processed2.render_tracking(user), title="Production Summary", icon="📊",
-                         url_path="production-tracking-2"),
-    "dispatch2": st.Page(lambda: day_dispatch.render(user), title="Dispatch", icon="🚚", url_path="dispatch-2"),
-    "returns2": st.Page(lambda: day_dispatch.render_returns(user), title="Returns", icon="↩️",
-                        url_path="returns-2"),
 }
 if user.opens_access:
     pages["access"] = st.Page(lambda: access.render(user), title="Access", icon="🔑", url_path="access")
 if user.is_owner:
     pages["times"] = st.Page(lambda: delivery_times.render(user), title="Delivery times", icon="🕒",
                              url_path="delivery-times")
-# 11 Dec (user): Inter-city transfer / Receive transfer are out of the menu for now (code and tabs kept)
-# 10 Dec (user): Avo Monitoring is its own segment with its own access list; Creators only for now
+# 30 Nov (user): the three pre-production pages tried on the trial app are live for owners + warehouse; the older
+# trial pages (Pre-production actual, Batching plan, Actual dispatch, Returns, Return grading, Dispatch check)
+# are out of the menu (their code and sheet tabs stay; their addresses go to the landing page).
+if sees_production:
+    pages["preprod2"] = st.Page(lambda: prod_actual.render(user, "processed2"), title="Pre-Production Actual",
+                                icon="📥", url_path="preprod-actual")
+    pages["processed2"] = st.Page(lambda: processed2.render(user), title="Production Detail Process", icon="✅",
+                                  url_path="production-detail")
+    pages["tracking2"] = st.Page(lambda: processed2.render_tracking(user), title="Production Summary", icon="📊",
+                                 url_path="production-summary")
+    # 5 Dec (user): inter-city indents (Zepto Ahmedabad supplied from Mumbai)
+    pages["transfer"] = st.Page(lambda: transfers.render_send(user), title="Inter-city transfer", icon="🚚",
+                                url_path="transfer")
+    pages["receive"] = st.Page(lambda: transfers.render_receive(user), title="Receive transfer", icon="📬",
+                               url_path="receive-transfer")
+# 11 Dec (user): Avo Monitoring only with Avo access (Avo Access row, or Owner / Creator)
 try:
     _sees_avo = _avo.can_open(user)
 except Exception:  # noqa: BLE001  (Avo sheet not reachable: the rest of the app is untouched)
@@ -192,30 +203,29 @@ common.PAGES.update(pages)
 # Sales: indents + PO.  Warehouse: production, batching, hourly tracker.  Owner: everything.
 sections = {}
 if makes_indents:
-    # 12 Dec (user): Dashboard first; Home out of the menu (its address goes to the landing page)
-    sections["Indents"] = [pages["dashboard"], pages["indent"], pages["my_indents"], pages["po"]]
+    # 12 Dec (user): Dashboard first and the landing page; Home stays in the menu for now
+    sections["Indents"] = [pages["dashboard"], pages["home"], pages["indent"], pages["my_indents"], pages["po"]]
 if sees_production:   # owner and warehouse; sales do not get production or the hourly tracker
     # 15 Dec (user): the Dashboard for every user but Avo-only ones; warehouse sees it first (read only)
     sections["Production"] = ([] if makes_indents else [pages["dashboard"]]) + [pages["production"],
                                                                                 pages["batching"], pages["tracker"]]
-    sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
-                                  pages["dispatch2"], pages["returns2"]]
+    sections["Pre-production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"]]
+    # 8 Dec (user): Inter-city transfer / Receive transfer are out of the menu (code and tabs kept)
 if "avo" in pages:
     sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
-landing = pages["dashboard"] if (makes_indents or sees_production) else pages.get("avo", pages["dashboard"])
+landing = pages["dashboard"] if (makes_indents or sees_production) else pages.get("avo", pages["home"])
 URLS = {"dashboard": "dashboard", "home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
-        "times": "delivery-times",
-        "preprod2": "preprod-actual-2", "processed2": "processed-2", "tracking2": "production-tracking-2",
-        "dispatch2": "dispatch-2", "returns2": "returns-2", "transfer": "transfer", "receive": "receive-transfer",
+        "times": "delivery-times", "preprod2": "preprod-actual", "processed2": "production-detail",
+        "tracking2": "production-summary", "transfer": "transfer", "receive": "receive-transfer",
         "avo": "avo-monitoring"}
 in_menu = [pg for group in sections.values() for pg in group]
 shown = {URLS.get(k) or pg.url_path for k, pg in pages.items() if any(pg is q for q in in_menu)}   # addresses the menu already uses
 _away = [x for x in ("signin", "login") + GATE_PATHS if x not in shown]
 last = list(sections)[-1]
-# 11 Dec (user): Avo Monitoring is in the menu only with Avo access; its addresses say "no access" to others
+# 11 Dec (user): Avo addresses say "no access" to people without Avo access
 _no_avo = [x for x in avo_page.AVO_PATHS if x in _away and not _sees_avo]
 _away = [x for x in _away if x not in _no_avo]
 sections[last] = sections[last] + [st.Page(avo_page.render_no_access, title=f"no {x}", url_path=x) for x in _no_avo]
@@ -227,7 +237,7 @@ sections[last] = sections[last] + [st.Page(lambda: st.switch_page(landing), titl
                                            default=True)]
 common.hide_nav_links(_away + _no_avo + [""])       # "" = the start page's link (its address is the bare "/")
 nav = st.navigation(sections, expanded=True)
-if st.session_state.pop("_go_avo", False) and "avo" in pages:   # signed in to Avo Monitoring
+if st.session_state.pop("_go_avo", False) and "avo" in pages:   # signed in with the Avo PIN
     st.switch_page(pages["avo"])
 indent_actions.left_page(nav.url_path)   # 10 Dec: leaving the page (phone back) cancels an open PO window
 common.sidebar(user)

@@ -9,6 +9,23 @@ The live user list and e-mail lists are NOT kept here (this repo is public); see
 > and the SMTP App password live **only** in Streamlit Cloud → app → Settings → Secrets.
 > Never paste them into chat, commit them, or type them into forms for the user.
 
+> **Before planning any change to how the app stores data — above all a migration
+> plan — read `docs/sheets/`.** Those files record what is *actually* in the three
+> live Google Sheets, audited read-only, as opposed to what `core/schema.py`
+> declares. They are not the same thing. `docs/sheets/README.md` is the index; in
+> each file the **Constraints for the migration** section comes first and lists the
+> facts an implementation has to respect, and the **Not verified** section says what
+> the audit did not establish.
+>
+> **These audits expire.** Every file carries the date, time and commit it was
+> checked against — currently **2 December 2026, 16:30 IST, commit `e025edd`**. The sheets are edited
+> daily by people outside this repo, and this app ships several times a week, so a
+> plan written against a stale audit is worse than one written against none: it
+> looks verified and is not. **Before writing or reviewing a migration plan,
+> re-run the audits** (method in `docs/sheets/README.md`, read-only, about twenty
+> minutes). If you cannot, say so in the plan and mark every schema claim as
+> unconfirmed rather than presenting a stale tab list as a checked one.
+
 ---
 
 ## 1. What the app is
@@ -31,7 +48,7 @@ Longan/Litchi and Grapefruit.
 
 | Piece | Where | Notes |
 |---|---|---|
-| **Code (GitHub)** | `naveenkumarrangasamy-collab/Indent-SalesApp`, branch `main` | Commit/push only to `main` of this repo. |
+| **Code (GitHub)** | `vamirtheeswaraa/Indent-SalesApp`, branch `main` | Commit/push only to `main` of this repo. |
 | **Hosting** | Streamlit Community Cloud: https://indent-salesapp.streamlit.app | Redeploys automatically on push to `main`, in about 1 minute. The direct app path (no iframe) is `https://indent-salesapp.streamlit.app/~/+/<page>`. |
 | **Database** | Google Sheet `1cxOtb4Q4CQsgkYzdnCgetsQsibKFlpmzsKeV6yUoTuA` | Reached through a Google service account using `gspread`. The service account's `client_email` must have **Editor** on the sheet. |
 | **E-mail sending** | Gmail SMTP, the team sender account with a Google **App password** | Port 587 STARTTLS, falling back to 465 SSL. The values `smtp_user`/`smtp_password` are kept in Streamlit Secrets. An unused older App password named "MT Indent" should be revoked; the one in use is "MT Indent mail". |
@@ -72,7 +89,7 @@ Simple `name = value` lines must come **before** any `[section]`. Duplicate keys
 
 - **Auto-redeploy stopped on 23 Nov** (pushes reach GitHub but the app keeps the old code). After every push,
   **reboot from Chrome**: share.streamlit.io (signed in as GitHub user Kathiramirtheeswaraa, user-approved
-  24 Nov) → workspace menu top-left → **naveenkumarrangasamy-collab** → indent-salesapp ⋮ → Reboot → Reboot.
+  24 Nov) → workspace menu top-left → **vamirtheeswaraa** → indent-salesapp ⋮ → Reboot → Reboot.
   The app is back in ~1 min (first load may show an error page; reload). No data is touched.
 
 - The GitHub API for Actions and secrets is blocked from the Claude cloud proxy, so use Chrome (Claude in Chrome) for anything in the GitHub web UI.
@@ -102,6 +119,14 @@ Shown in this order in the pickers (21 Nov): **Warehouse, Sales, Owner, Creator*
 ## 4. Google Sheet: tabs and columns (the "database")
 
 The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Column order does not matter.
+
+> This section is the *intended* shape, and it lags the code. For the *observed*
+> shape see `docs/sheets/main-database.md` (audited 2 Dec 2026): 34 tabs against 30
+> declared in `schema.TABS`, five app-written tabs that `TABS` does not list, an
+> external inventory feed no code in this repo references, and the columns as they
+> really stand. Two known gaps in the list below: `Indent_Lines` also has `facility`
+> and `remarks`, and the tabs added after 21 Nov (`Production_Actual`,
+> `Processed_Table`, `Brand_Master`, `Grading_Executives`) are not described here.
 
 ### Input/master tabs (maintained by the team; the app reads them every 5 minutes, cached)
 
@@ -651,6 +676,8 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
   written under the last row used in A–M; nothing is moved or deleted; an item that left the indent keeps its row
   with Indent Qty 0. Colours as the Batching sheet. Runs on the server after every save / PO / freeze (with
   `sheet_views.refresh_soon`), after a redeploy and on every `?hourly=run`. Needs the service account as **Editor**.
+  **15 Dec**: every request of the sync waits and retries on "too many requests" (429), 500-504 or a dropped
+  connection (1, 2, 4, 8, 16 s; `sheets.retried`), like the rest of the app; before, it gave up at once.
 - **Pre-production actual = city level (24 Nov 6:45 PM, user-approved; owners, trial)** (`core/preprod_city.py`,
   `pages_src/preprod_city.py`, tests `tests/test_preprod_city.py`; replaces the per-customer page, whose code stays in
   `preprod_actual.py`): date + city (Bangalore first); every customer clubbed, one row per fruit + unit, **Apple per
@@ -708,24 +735,6 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
   (0 extra). 5 near-duplicate pairs (Zepto BLR avocado / kiwi ×2 / snacky apple; Swiggy Mumbai pink lady)
   wait for the user.
 
-### 27 Nov night: "G - Material, mail-style" look (TRIAL only for now; user picked it from mockups)
-
-- **Styling only**: `.streamlit/config.toml` theme colours (blue #0b57d0, white, text #1f1f1f), `common.ACCENT`,
-  and one extra CSS block `common._THEME_CSS` added after `_CSS` in `inject_css()`: grey-blue ground #f0f4f9 with
-  the page content on one white rounded sheet, side menu on the ground colour with the current page as a pale
-  blue pill, pill buttons (blue filled / pale blue tonal), outlined 8 px chips and an outlined day switch (pale
-  blue when chosen), flat tonal tiles, list-style rows, outlined cards, **Google Sans** (user 27 Nov 11:24 PM; from
-  Google Fonts, Roboto as fallback). No page logic changed.
-  To go back: drop `_THEME_CSS` and restore the theme colours.
-- History the same night, all on the trial: Ocean Glass mix (gradients uneven, text hard to read) → plain
-  Ocean → **G Material "exactly as the mock"** (user 11:16 PM). Do not alter the mock's colours or shapes.
-- **Tables in the mail-list style** (user 27 Nov 11:29 PM: copy Gmail wherever we can): `config.toml` gives the
-  grid tables Google Sans, a very pale blue header (#f2f6fc, replaces #DCEBFA) and faint lines; the hourly
-  tracker and `st.table` get taller rows that light up under the pointer (`_THEME_CSS`). Grid tables
-  (`st.dataframe` / `data_editor`) cannot be restyled further by CSS; real mail-style rows there = page work.
-- Not done (needs more than styling): the mock's search bar on top, the big Create indent button in the menu,
-  customer initials, progress bars and rows that open. Page-local CSS and the e-mail colours are unchanged.
-- Mockups: canvas "MT Indent — UI design directions" (row "G"). Branch `ui-ocean-glass` (from main) is out of date.
 ### 26 Nov: hourly mail = Batching sheet; PO alerts on devices (user-approved previews)
 
 - **Hourly e-mail = Batching sheet only** (replaces Production by customer; same list, hours, Mail_Log):
@@ -803,6 +812,8 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
   - `auth.py`: User, PINs, sessions, `resolve_user`.
   - `config.py`: secrets/settings.
   - `sheets.py`: GoogleBackend (gspread) and LocalBackend (CSV in `data/`, seeded from `data/seed`).
+    Google Sheets traffic counters (`quota_*` in the hourly result line, `[sheets]` server log lines):
+    see `docs/sheets-monitoring.md`; update it when a counter or a direct Google request is added.
   - `masters.py`: master lookups, cached.
   - `importer.py`: builds the SKU/store maps from All Cux City, Mapping Whole and Customer List.
   - `indents.py`: submit/update/freeze/cancel, versions, the IN-### numbering, `backup_and_clear`.
@@ -873,63 +884,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Test before pushing: run pytest and pyflakes; check the live app after the redeploy.
 
 
-### 30 Nov: Glass redesign (TRIAL branch only; user: "build it exactly like the preview")
-
-- Built from the preview canvas section "Glass redesign" (T-* boards). **Revert point: branch
-  `trial-before-glass-redesign`** (the user may ask to go back).
-- Look: `common._THEME_CSS` (soft colour wash, floating frosted side menu, white glass cards, blue pills, Inter),
-  `.streamlit/config.toml`. Building blocks in `common`: `page_head` (search pill + big title), `search`
-  (store / indent / item → opens it on All indents), `card(key)` (class `st-key-glc_*`), `chip`, `kv`, `li`,
-  `ring`, `steps`, `pipe`, `split_bar`. Side menu: brand + Create indent on top, compact footer.
-- Pages: Home (needs-you card + customers list + "at a glance"), Create indent (3 steps; delivery folds into one
-  line with Change; item rows with − / + qty; Edit = variety, price, another SKU name; summary panel with
-  Review & submit), All indents (inbox list + opened indent with stages, items, actions, history, PO), Upload PO
-  (queue + the PO window shown in place via `_po_dialog.__wrapped__`), Production sheet (view switch + one card
-  per fruit), Batching sheet (status chips + one card per delivery point), Hourly tracker (time chips per item;
-  the old grid behind the "Half-hour grid" switch). Other pages got the Glass top only. No logic changed.
-
-### 27 Nov evening (TRIAL branch only): Option 2 end of day + balance cases
-
-- Option 2 menu: Pre-Production Actual, Production Detail Process, **Production Summary** (tracker + Category
-  efficiency), **Dispatch** (`/dispatch-2`) and **Returns** (`/returns-2`); `core/day_dispatch.py`,
-  `pages_src/day_dispatch.py`, tabs `Day_Dispatch` / `Day_Returns` (create only, rounds add up). PO qty is final
-  (indent qty until the PO); extra stock may be sent; billed never above the PO.
-- The date picked on one Option 2 page is the date the next one opens on (`common.day_input`, session key
-  `o2_day`). The Production tracker has an **Executive** column after Table #.
-- **Balance cases from the 27 Nov end-to-end test** (user: "show me this list when I ask for the balance cases"):
-  2. MT stock matched too loosely: every 1-piece avocado SKU shares one stock, every Gala 2PC SKU one stock
-     (count / size ignored).
-  3. (done 27 Nov night) gram packs are their own MT stock, in packs.
-  4. Dispatch tile says "PO qty" even when the indent qty is used (no PO).
-  5. A fully sent (locked) dispatch card hides what was sent (only inside "Send more" / Returns).
-  7. Dispatch / Returns entry boxes are not amber as in the preview.
-  8. A confirmed day does not stop dispatch or new lots; dispatch does not wait for the day to be confirmed.
-  9. Returned stock is only recorded; it does not go back to MT / GT stock.
-  Also open: test entries of 26 Nov Bangalore (Executive A / B, Brand A, IN-071 dispatch + returns) still on the
-  trial sheet; no invoice PDF; box SKUs have no MT figure.
-
-### 27 Nov night (TRIAL branch only; user voice note)
-
-- **Blueberry**: goes by **brand name** (Brand name is required on Pre-Production Actual; country not needed); a
-  tray is always **12 punnets = 1.5 kg** (`prod_actual.TRAY`; the master says "12 pcs tray"). Pcs/box shows 12.
-- **Customer lots for fruit sold by weight** (no pieces per box, or Grapes / Blueberry / Litchi / Longan;
-  `processed.lot_choices`, `GRAM_PACKS`): 100gm, 200gm, 250gm, 500gm, 750gm (+ 125gm punnet for Blueberry) and 1Kg;
-  **no piece lots**. A gram pack is typed in **packs** (like the team's sheet: "0.250 kg" lot, D1 = packs);
-  `pack_kg` unit 'Pack'; the label is "250gm" (old rows saved as "0.250 kg" still read). Dispatch: gram packs are
-  their own MT stock in packs (`day_dispatch.pool_of`).
-- **Pieces and packs are whole numbers** on Production Detail Process (MT packs, loose pcs of left-over / GT / dump).
-- **Sum check limit is 102 %** (was 101 %; `processed.MAX_SUM`): up to 102 % saves, to be questioned later.
-- **Lotting loss** on Production Summary → Category efficiency: kg and % of J, = J − (K + L + M) as the team's
-  sheet column "Lotting gain vs loss" (+ loss, − gain); also a tile.
-- Spec sizes are listed in count order (NZ Gala HG 110C was first in the list, not missing).
-- **Orange** also has a **250gm** customer lot (with its piece lots; `processed.PIECE_GRAM`), typed in packs.
-- **Box customer lot (27 Nov 10:20 PM, user)**: every item has a **1Box** customer lot = one box of that item's
-  own box weight (dropdown shows "1Box · 9 kg"; `processed.pack_kg(..., box_kg)`, `is_box`), typed in **boxes**;
-  for fruit graded and repacked as a box and sold as a box. GT / dump in pieces stay for piece fruit (not grapes).
-  Dispatch: box SKUs ("1Box - …") draw from their own MT stock in boxes (`day_dispatch.pool_of`).
-- **Submit rule (27 Nov 10:25 PM, user)** on Production Detail Process (`processed2.submit_block`): nothing below
-  **95 %** of the kg used can be submitted; below **100 %** (even 98 %) a **comment** is required. Save (draft) is
-  not held back. The day can't be confirmed while a saved item fails this. Items submitted before the rule stay.
 ### 30 Nov (user): Zepto and Zomato send several POs
 
 - `multi_po_customers` default is now **Swiggy, Zepto, Zomato**: any number of POs per indent, summed; **End of POs**
@@ -941,21 +895,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Such frozen indents show their real differences (not "more POs coming") in the tracker and the Indent_vs_PO tab.
 - Checked on 30 Nov: no Zepto / Zomato indent had two PO rows, so summing changes no old figure.
 
-### 30 Nov evening (user): trial menu
-
-- The older option 1 pages **Pre-Production Actual / Processed / Production Tracking** are out of the trial menu
-  (code and sheet tabs kept; their addresses go to the landing page). The section "Option 2" is now called
-  **"Pre Production"** (Pre-Production Actual, Production Detail Process, Production Summary, Dispatch, Returns).
-
-### 30 Nov evening (user-approved preview): Remarks per item; Parent SKU box back
-
-- **Remarks** (optional, one line, max 200 characters) per indent line, as on live: `IndentLine.remarks`,
-  Indent_Lines column **remarks** (last), typed in the Add item row, in each item row (box between the name and
-  the qty) and in the Edit dialog; All indents Edit / Add item dialogs; shown under the item name. Batching sheet:
-  **Remarks** last column (screen / PDF only when any; Excel, CSV, Batching_Sheet tab always). The trial sends no
-  mails; live's hourly Batching mail has the column.
-- **Parent SKU box is back on Create indent** (user: it was missing after the Glass redesign): first box of the
-  Add item row; it narrows the SKU search box, and picking a name without it fills it.
 ### 30 Nov afternoon (user): the three pre-production pages are LIVE; the old trial pages are out of the menu
 
 - Live menu section **"Pre-production"** (owners + warehouse; not sales): **Pre-Production Actual**
@@ -988,36 +927,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   only when a line has one; always in the Excel). Not in the BLR dispatch sheet and not in the SO/PO mail (user
   was asked; left out until he says).
 
-### 30 Nov night (TRIAL branch; user-approved previews): live merged in, plain white, Create indent like live
-
-- **`main` (live, up to 396bc7f) is merged into this branch**: Facility, Mumbai typed store, Box = Tray, hourly
-  tracker PO tracking, Batching-sheet hourly mail, PO alerts, Namdhari on Freeze, GitHub buttons Creator-only,
-  Remarks. **Trial safety**: no mails (`mailer`), no dispatch-sheet sync (`dispatch_sync`), **no PO alerts and no
-  "allow alerts" prompt** (`alerts.send`, `push_ui.for_alerts` return early when `trial_copy`). The old owner-trial
-  pages (`batch_city`, `preprod_city`, `dispatch`, `regrade`) stay deleted here.
-- **Plain white page** (user: no colours behind): the wash is gone from `common._THEME_CSS` (`.stApp` white,
-  `config.toml` backgroundColor white); cards / pills / side menu keep their shape with a thin grey edge
-  (`--gl-b`). Applies to every page.
-- **Create indent = live's page in the trial look**: `pages_src/items.py` and `delivery.py` are live's files
-  (Parent SKU → SKU → Variety, Lot, Lot size, Qty, Price, **Remarks after Price**; the editable item table;
-  Submit / Update as on live). No steps bar, **no Indent summary panel**. Only the page top (`common.page_head`)
-  and the Add item card (`glc_additem`) are trial styling.
-- **Home**: Create indent + **Upload PO · n** side by side next to the title (`home_top_btns`), as before.
-
-### 1 Dec (TRIAL; user-approved designs "C" laptop + "B" phone): Pre-Production Actual new-lot form
-
-- **Add inside the dropdowns**: the separate "+ Add brand name" / "+ Add name" boxes are gone. **Brand name** and
-  **Executive name** are one box each ("Choose or type new", `accept_new_options`): a typed brand joins the SKU's
-  brand list on Save as before; a typed executive name is saved for the city at once (`prod_actual._new_name`).
-- **Look** (`prod_actual.CSS`): laptop = one white card, title "New lot on table" + the fruit, caps section heads
-  ("1 · FRUIT PICKED FROM INVENTORY"), labels on the left, thin grey boxes. Phone (≤640 px) = one card per step
-  with a "Step n" chip, **two boxes a row** (`st-key-pa_step_n`), footer card. Footer on both: "n of 5 filled" +
-  progress line + what is still to fill, **Add another lot**, **Save and proceed for production** (blue).
-  No dark lot ticket (the user picked the phone view without it). Rules and saving are unchanged.
-
-- **1 Dec (user-approved preview), side menu**: no visible scrollbar (it still scrolls); the brand sits on its own
-  line with clear space before the Create indent button (`.st-key-sb_top` in `common._THEME_CSS`).
-- **1 Dec (user), Home day switch**: Yesterday / Today / Tomorrow; Today is chosen after every sign-in.
 ### 5 Dec (user-approved previews, live for everyone): inter-city indents (Mumbai → Ahmedabad / Pune)
 
 - **Customer city** on Create indent, after the store, only in cities of secret `customer_cities`
@@ -1113,167 +1022,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   orange), the same table as for later POs (`_earlier_pos(first=True)`).
 - UI check (`ui_tests/ui_check.py`) now opens the PO window on laptop and phone (seed indent IN-001, Zepto).
 
-### 10 Dec (TRIAL branch): live 6–10 Dec merged in
-
-- `main` (live, up to the 10 Dec common PO window) is merged into this branch with a three-way merge from the
-  5 Dec live commit 943cb65: inter-city indents (Customer city, Take from, Transfers code), labels, remark = spec,
-  delete line while editing, same SKU per variety, Bangalore spec-first remarks, Punnet lot, quota counters, the
-  ops-sheet sync for Mumbai (still skipped here: `trial_copy`), and the **common Upload PO window** (shown in place
-  on the trial's Upload PO panel).
-- **Kept as the trial's own**: the Glass pages (Home, All indents filters, Upload PO list + panel, Production sheet
-  views, Batching sheet chips), the trial's Pre Production menu and its Pre-Production Actual page (live's 8–9 Dec
-  Pre-Production Actual / Production Detail Process layout changes are **not** in the trial), no mails / sync / alerts.
-- The UI check runs here too (`python ui_tests/ui_check.py`); its Pre-Production Actual layout checks fail on the
-  trial's own design (expected).
-
-### 10 Dec (TRIAL branch; user): Avo Monitoring, own sheet, Creators only
-
-- Menu section **"Avo Monitoring"** → one page `/avo-monitoring` (`pages_src/avo.py`, logic `core/avo.py`, tests
-  `tests/test_avo.py`). Shown only to **Creators** for now (secret `avo_creators_only`, default true; false = also
-  the active people on the Avo_Access tab). Its **own access list** (Avo_Access: Email, Name, Avo Role Ops /
-  Reviewer, Department PTP / PHT, Cities, Status), edited on the page's Setup part, separate from the app's Access.
-- **Own Google Sheet** "Avo Monitoring Master" (secret `avo_sheet_id`, default `1UrUFxv4qrQfmTs3U7l9NQeWhFlVdG-PV1sBQde0PVwk`;
-  the service account needs **Editor**). The app writes ONLY tabs starting with `Avo_` (`avo._guard`), created on
-  first use; **Sheet1 is never read or edited**; nothing goes to the main sheet. Tabs: Avo_Chambers (seeded with the
-  Hyderabad placeholders), Avo_Access, Avo_Readings (team layout: Date, Time, Chamber, Set Temp + photo, Air Temperature
-  + photo, Pulp Temp 1 top tray / 2 middle tray / 3 + outside photos, then City, Facility, Logged At/By, Department,
-  Reading ID), Avo_Photos (photo as base64 JPEG ≤ 45,000 characters = one cell; ~30 KB, 900 px; only ids are read
-  until a photo is opened), Avo_Inputs, Avo_Responses, Avo_Sunday. Local mode: CSV in data/avo/.
-- Reading times = the team's sheet: 8:30 AM, 12:30 PM, 4:30 PM, 8:30 PM, 12:30 AM (before 4:30 AM = the day before);
-  default = the nearest slot; Logged At is the save time. Every temperature needs its photo; a re-log of the same
-  slot replaces it. Parts (segmented control, only the chosen one runs): Log inputs · All logs (tiles readings
-  filled / Xavier's input / ops response; one input a day per city with its time; Followed / Not followed + note;
-  Readings grid per facility → chamber, or Photos: a reading's 5 photos inline with taken / uploaded time and an
-  "older than 30 min" mark) · Sunday change (per chamber: tick + photo) · Setup (Creator: chambers, Avo access).
-
-### 10 Dec evening (TRIAL; user): Avo Access, Avo-only sign-in, Bangalore + Mumbai facilities
-
-- **Avo Access** page (`/avo-access`, Creators only, `pages_src/avo.render_access`): its own list (Avo_Access +
-  **PIN_Hash**), grouped by department **PTP / PHD** (tiles + one table per department); add / edit a person by
-  e-mail (name, department, role Ops / Reviewer, cities, status, PIN; empty PIN keeps the old one). The app's
-  Access page is untouched. `avo_creators_only` now defaults to **false**.
-- **Sign-in page: "Sign in to: MT Indent | Avo Monitoring"**. Avo = the person's own Avo_Access row + PIN
-  (`avo.authenticate`; Creators may also use their main PIN) → role `avo`: the menu has **only Avo Monitoring**
-  (every other address goes there), own side menu (`avo_page.sidebar`). Stored sign-in works the same way
-  (`avo.make_token` / `user_from_token`, `common.flush_cookie`, `_from_cookie`, `current_user`).
-- Chambers (Avo_Chambers, written 10 Dec): PTP Bangalore · PTP Cheemachandra (Avocado Chamber 1, 2), PTP Spar,
-  PTP Huskur; PTP Mumbai · PTP R Cold, PTP Unit 5, PTP Hiravati (Avocado Chamber 1 each, placeholders); the
-  Hyderabad placeholders kept. Setup part renamed **Chambers**.
-- **Dummy end-to-end test**: `python ui_tests/avo_check.py [url]` on a local copy (seed.py): Creator adds a dummy
-  PTP person + daily input → the person signs in to Avo Monitoring only → reading with 5 photos → All logs + photos →
-  Followed → Sunday change. 15 checks, all ok on 10 Dec.
-
-### 10 Dec night (TRIAL; user-approved previews): Avo phone + laptop layout, no timer
-
-- **Log**: Chamber + Time dropdowns, 5 rows (name · amber °C box · camera button) that stay on one line on phones
-  (`st-key-avrow*`); the photo button opens a dialog: **Take photo** (camera) or **Choose from gallery**. Submit
-  shows "n photos left". **No timer and no blocker**: the slot is chosen by hand (default nearest); the save time
-  goes to its own column (Logged At). Slot strip under the form: Done (time; green inside 15 min before … 30 min
-  after the slot, else amber), Missed, Open, —. Only shown, never blocks.
-- **Logs**: tiles Filled / Input / Reply, Xavier's input + ops response, status grid per facility, a chamber's
-  table with a **Captured at** row (green / amber) and **By**, then its photos (open big, Previous / Next).
-- **Sunday change**: 4 photos per chamber (Fruit 1–4) joined into one 2×2 picture (`avo.merge_four`) and saved
-  as one photo.
-- **People tied to warehouses**: Avo Access form has **Warehouses** ("City · Facility"; Avo_Access column
-  Facilities). A person with warehouses only logs for those (no City / Facility pickers).
-- Check: `python ui_tests/avo_check.py` (laptop + phone 390×844), 23 checks ok on 10 Dec.
-
-### 10 Dec late night (TRIAL; user): Avo Access = Owner / Operations, typed e-mail, department Both
-
-- Roles `avo.ROLES` = **Owner** (everything: Javier's input, Chambers, Avo Access, both departments when set) and
-  **Operations** (log, Sunday change, ops reply; Javier's input is read-only). Old values read as: Reviewer → Owner,
-  Ops → Operations. Avo Owners manage Avo Access like Creators (`avo.is_admin`), may give Owner too.
-- Department PTP / PHD / **Both** (`avo.dept_choice`, `departments_of`); a Both person picks "Working for" on the page.
-- Avo Access page: typed **Work e-mail** (no list), one row per person with **Edit** (form filled, e-mail locked,
-  empty PIN = keep, Status active / revoked). The test people (Xavier, Sharath) were removed 10 Dec 22:04 (user will add).
-
-### 10 Dec night (TRIAL; Javier's review call, user: "build on the latest agreed")
-
-- Avo menu: Owners **Log inputs · Quality view · Ops response · Summary · Sunday · Chambers**; Operations **Log
-  inputs · Ops response · Sunday**.
-- **Log inputs**: 6 readings (Set, Air, **Pulp 1–4**; Avo_Readings columns Pulp Temp 4 / Outside Photo 4 at the end),
-  photo time right next to each camera (camera's own time, else when added; green, amber when older than 30 min or a
-  gallery photo without its time; saved as Taken At). No "last updated" strip, no Javier card; no tooltip on the
-  camera button (one tap on phones).
-- **Quality view** (Javier): Date · City · Facility (All); tiles Total inputs / Chambers / Replies; inputs vs replies
-  per chamber; per facility one card per chamber: readings table + photos (open big) left, **Javier's input** right
-  (`avo.INPUT_OPTIONS` Lower set temp by 1°C / Raise set temp by 1°C / Keep as is / Move to ripening / Other + note;
-  Other needs the note) + Save. Avo_Inputs got Facility, Chamber, Option, Note (one per chamber; last row wins).
-- **Ops response**: same filters; tiles Readings / Javier's inputs / Replied / Waiting; per chamber with an input
-  (waiting first): Javier's input, readings + photos, Reply **Implemented / Not implemented** (comment needed for Not
-  implemented) + time. Avo_Responses got Facility, Chamber.
-- **Summary** (manager): City + Date; per facility + chamber Javier's input, input time, Ops reply, **Followed** Yes /
-  No / No reply, reason; no temperatures or photos (`avo.summary`).
-- Old city-level inputs / replies (no chamber) are not shown any more.
-- `python ui_tests/avo_check.py` = the whole flow (Operations log → Owner input → Operations reply → Summary, phone):
-  23 checks ok on 10 Dec 22:25.
-
-### 10 Dec 11 PM (TRIAL; user-approved previews): Avo pages in the side menu, Xavier's input = free text
-
-- Side menu section **Avo Monitoring** = pages **Log inputs** (`/avo-monitoring`), **Quality view** (`/avo-quality`),
-  and for Owners **Summary** (`/avo-summary`) and **Access** (`/avo-access`) (`avo_page.avo_pages`). Operations: Log
-  inputs + Quality view. Avo-only sign-ins get a hidden start page (default) so `/avo-monitoring` is found.
-- **Log inputs**: Date on top (today / yesterday), then **Readings | Sunday change**.
-- **Quality view**: per chamber card; table: each slot = a **value cell** (value + photo time in brackets) and its
-  **own photo cell** (tap = full screen by CSS `img.av-zoom:focus`, tap again = close; amber outline = photo older
-  than 30 min); Captured at + By rows. Right side: **Xavier's input** = one free-text box + Save (Owners; Operations
-  read it), then **Ops reply** Implemented / Not implemented + comment + Submit (everyone). "Javier" is "Xavier" again;
-  `INPUT_OPTIONS` removed.
-- **Access**: People | Chambers.
-- `python ui_tests/avo_check.py`: 25 checks ok on 10 Dec 23:00.
-
-### 10 Dec 11:45 PM (TRIAL; user): faster photos, remove, draft until Submit
-
-- Photo window: the photo is **saved as soon as it is taken / picked** (no "Use photo" tap), made small at once
-  (`avo.shrink`, ~30 KB) so Submit is quick; the window shows the current photo with **Remove photo**.
-- Each Log inputs row: name · °C · camera · **small photo (tap = full screen) + time** · **✕** (remove before Submit).
-- **Draft until Submit**: typed values and photos are kept per person on the server (`avo_page._drafts`,
-  st.cache_resource, keyed by e-mail + date + facility + chamber + slot), so a refresh or leaving the page keeps
-  them; clearing a box removes it; Submit empties that draft. Lost only on an app restart / reboot.
-- `ui_tests/avo_check.py`: 31 checks (incl. refresh keeps the draft, ✕ removes a photo), all ok 10 Dec 23:45.
-
-### 11 Dec 1 AM (TRIAL; user-approved previews): back camera, Dhanush's input, plain ops reply, cleaner card
-
-- **Camera button = own component** `pages_src/avocam/index.html` (`avo_page._cam`): tap opens the phone's **back
-  camera** directly (`capture=environment`), a small **gallery** link under it; the photo is **shrunk on the phone**
-  (900 px JPEG, ≤ 60 KB) and only that is sent, saved at once (no window). Photo time: camera = now, gallery = file
-  time. Used on Log inputs rows and Sunday change fruits. The old photo dialog is gone.
-- Full-screen photo: tap opens; a dark cover (`.av-veil`) behind it; tap anywhere (photo too) closes.
-- **Quality view card** (user-approved v6): chips (last reading · Xavier · Dhanush · Ops), one clean table across the
-  card (value + photo time under it + photo per slot; last row Captured time · by / Missed), then three boxes side by
-  side: **Xavier's input** (Creators + Avo Owners), **Dhanush's input** (only the e-mails saved on Access →
-  "Dhanush's input", Avo_Settings key `dhanush_emails`; `avo.can_give`), **Ops reply** = plain text + Send (anyone,
-  once there is an input). Avo_Inputs column **Kind** (xavier / dhanush; blank = xavier); Avo_Responses Response =
-  "Replied", Note = the text.
-- **Summary** = the older table + new columns: Facility, Chamber, Xavier's input, Input at, Dhanush's input, Ops reply
-  (time), Responded by, Followed (Yes once replied / No reply), Reason / comment (= the reply text) (`avo.SUMMARY_COLS`).
-- `ui_tests/avo_check.py`: 31 checks ok 11 Dec 01:00 (incl. Dhanush locked until his e-mail is set).
-
-### 11 Dec 2 AM (TRIAL; user-approved previews): Avo layout tidy, Action output, Summary as one table
-
-- **Log inputs**: row 1 Working for (PTP / PHD, only for Both) + Readings | Sunday change; row 2 Date + City;
-  row 3 Facility + Chamber + Time slot (Sunday change: Facility + Sunday). `_log` / `_sunday` get the place from
-  `render_log`; `_place` removed; `_top(picker=False)`.
-- **Quality card**: smaller rows and photos (30×24, value and photo time on one line). Boxes tinted (Xavier blue,
-  Dhanush purple, Ops green), one line to type + a small Save / Send (`_entry`; the box opens empty after a save).
-  Stamps "11 Dec · 12:14 AM" (`avo.nice_stamp`); only the ops reply names who.
-- **Action output**: after the ops reply, a second line in the Ops box (`avo.save_action`; Avo_Responses columns
-  Action, Action At, Action By; a changed reply keeps the action).
-- **Summary**: no tiles; HTML table (`table.av-sum`) Facility (12 %) · Chamber (10 %) · Xavier's · Dhanush's ·
-  Ops reply · Action output (19.5 % each); each cell = date · time stamp above the wrapped text; long facility /
-  chamber names cut with "…" and shown whole on hover / tap. No Followed / reason / time columns
-  (`avo.SUMMARY_COLS`, `STAMP_COLS`).
-- `ui_tests/avo_check.py`: 37 checks ok 11 Dec 02:05.
-
-### 11 Dec 1:30 PM (TRIAL; user-approved preview): neat input cards, Ops input open any time
-
-- Quality card boxes = white rounded cards (`st-key-avbox_*`), coloured dot + title, stamp right, the text, then a
-  soft grey field (`st-key-avfld_*`) with a small tick (Save) / send icon inside its right end (`_entry`). No "—"
-  in an empty box. Dhanush locked: "Set Dhanush's e-mail on Access to enable."
-- **Ops reply is now "Ops input"**: open any time, also before Xavier / Dhanush (`avo.save_response` no longer needs
-  an input). Action output under it after a thin line. Summary column "Ops input" (`avo.SUMMARY_COLS`).
-- `ui_tests/avo_check.py`: 37 checks ok 11 Dec 13:25.
-
 ### 11 Dec (user, live): Bangalore Zepto template upload; facility is never a delivery point
 
 - **Zepto indent file box** on Create indent (Bangalore · Zepto only, new indents; secret `zepto_template_cities`;
@@ -1330,18 +1078,23 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   writes shows a warning mark until it is added to the list **in the sheet** (Data -> Data validation): the API
   cannot set chip colours, and re-setting a list by API loses them. "Auto New (plain)" was deleted by the user.
 
+### 11 Dec 5:45 PM (user-approved preview, live): Avo Monitoring on the live app; one sign-in
 
-### 11 Dec 5:30 PM (TRIAL, then LIVE; user-approved preview): one sign-in, Avo by access, transfers out of the menu
-
-- **One sign-in** (no "MT Indent / Avo Monitoring" choice): the MT Indent PIN first; if it fails and the e-mail is on
-  Avo Access, the Avo PIN (`login._do_avo_login`). An Avo PIN of someone who also has MT Indent access signs them in as
-  their MT user (menu shows both); Avo-only people see only Avo Monitoring.
-- **Avo Monitoring in the menu only with Avo access**: Avo Access row, or MT **Owner / Creator** (always,
-  `avo.is_owner_level`; Owners are Avo "Owner": Access page too). Others opening an Avo address get "You don't have
-  access to Avo Monitoring" (`avo_page.render_no_access`, `AVO_PATHS`). **Summary** for everyone with Avo access.
-- **Inter-city transfer / Receive transfer out of the menu** (code and tabs kept).
-- `ui_tests/seed.py` adds a Sales and a Warehouse tester (CSV only); `avo_check.py` step 7 checks their menus and the
-  no-access page. 0 problems 11 Dec 17:35.
+- **Avo Monitoring is brought over from the trial app exactly** (`core/avo.py`, `pages_src/avo.py`,
+  `pages_src/avocam/`, tests `tests/test_avo.py`, check `ui_tests/avo_check.py`; requirement `pillow`). Own Google
+  Sheet "Avo Monitoring Master" (secret `avo_sheet_id`, default `1UrUFxv4qrQfmTs3U7l9NQeWhFlVdG-PV1sBQde0PVwk`; the
+  service account needs **Editor**); the app writes only `Avo_` tabs. See the trial's CLAUDE.md (10–11 Dec) for the
+  pages: Log inputs, Quality view (Xavier's / Dhanush's / Ops input + Action output), Summary, Access.
+- **One sign-in**: the MT Indent PIN first; if it fails and the e-mail is on Avo Access, the Avo PIN
+  (`login._do_avo_login`). An Avo PIN of someone who also has MT Indent access signs them in as their MT user.
+  People only on Avo Access see only Avo Monitoring (`avo.is_avo_only`, own side menu).
+- **Avo Monitoring in the menu only with Avo access**: an Avo Access row, or MT **Owner / Creator** (always,
+  `avo.is_owner_level`; they also get its Access page). Others opening an Avo address get "You don't have access to
+  Avo Monitoring" (`avo_page.render_no_access`). Summary for everyone with Avo access.
+- Sales: Indents only; Warehouse: Production + Pre-production; Inter-city transfer / Receive transfer stay out of the
+  menu (8 Dec).
+- `ui_tests/seed.py` adds a Sales and a Warehouse tester (CSV only); `avo_check.py` 0 problems, `ui_check.py` 118
+  passed (11 Dec 17:45).
 
 ### 11 Dec 6 PM (user, live + trial): who types the inputs
 
@@ -1356,6 +1109,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   e-mails ("Only the ops team can type here."); Creators and everyone else with Avo access can.
 - **Esc closes a full-screen photo** (11 Dec 7:15 PM, user): `avo_page._esc_closes_photo` (a keydown listener on the page,
   replaced on every run).
+
+### 11 Dec (user, live): Kiwi lot without Pcs/box gave MT kg 0
+
+- A Kiwi lot (size in mm, so no count) saved on Pre-Production Actual without **Pcs/box** could not turn MT packs
+  (3PC × 170) into kg: MT kg 0, sum check 7 %, Submit blocked. Now: **Pcs/box is required for Kiwi** on
+  Pre-Production Actual (`prod_actual.entry_errors`, fruits in `processed.PIECE_ONLY`), and on **Production Detail
+  Process** a lot of a piece fruit (or with a PC customer lot) that has no Pcs/box shows a yellow box "Pieces per
+  box missing" + **Save Pcs/box**, written onto the saved lot rows (`pages_src.processed2._pcs_fix`,
+  `prod_actual.update_entries`; `processed2.items` carries `entry_ids`). Until then MT kg reads "Needs Pcs/box".
+- **Kiwi box = 100 pcs by default** (11 Dec 8 PM, user): `processed.default_pcs` (secret `default_pcs_per_box`,
+  default {Kiwi: 100}) fills Pcs/box on Pre-Production Actual (can be changed) and is used on Production Detail
+  Process for any Kiwi lot saved without it (`processed2.items`). Table 5 Kiwi of 11 Dec got 100 saved on the lot.
 
 ### 11 Dec 11 PM (user-approved preview, live + trial): open lots first; City + Facility dropdowns
 
@@ -1386,27 +1151,63 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   cell, type, Enter saves (Shift+Enter new line, Esc cancels); cells you cannot type in are plain; Action output only
   after an Ops input; earlier days read only. **Facility filter** (All / one facility). The "at" columns are gone.
 
-### 12 Dec (TRIAL; user-approved preview "Dashboard page preview" v8): Dashboard page, Home out of the menu
+### 12 Dec (user, live + trial): PTP Nashik and PTP Trichy removed
 
-- **Dashboard** (`/dashboard`, `pages_src/dashboard.py`, numbers `core/dashboard.py`, tests `tests/test_dashboard.py`) is
-  the first page of the Indents menu and the landing page for everyone who makes indents. **Home is out of the menu**
-  (code kept; `/home` goes to the landing page).
-- One row: **Today / Last 7 days** (yesterday and the 6 days before; today left out; default) + **From – to** dates
-  (typing dates un-picks the buttons) + **City** (All cities; only when >1 city) + green **Create indent**.
-  Dates = delivery dates.
-- Dark box: **Total Indents** and **Total POs** on one line, then a city table: columns = cities in the team's order
-  BLR, MUM, CHN, HYD, DEL, PUN, AMD, CBE (others after, A-Z; `dashboard.ORDER / SHORT`) + Total; rows **Indents**,
-  **Cux delivery points** (distinct customer + store). Right: **Uploaded POs** (every PO row, End of POs rows left
-  out; a freeze counts) and **Awaiting For PO** (indents Submitted / Locked). Then one box per customer (most indents
-  first, open on load): POs · n chip + **Pending PO · n** (yellow) or **All POs in** (green); row per city: Indents,
-  Boxes (ordered qty added up, any unit), Categories (unique Parent SKUs); Total row when >1 city.
-- Its own colours (preview's green + dark tiles), scoped CSS `st-key-dash_bar` / `db-*`, whatever the trial theme.
-  Checked on laptop 1440 px and phone 390 px (no sideways scroll). 12 Dec 5:15 PM (user): Uploaded POs + Awaiting For PO
-  together fill the big box height, numbers as big as Total Indents (phone: side by side).
-- **12 Dec 5:10 PM (user: "replicate the live data in trial")**: the trial sheet's Indent_Lines, PO_Freeze and
-  Change_Log are now copies of live's (whole tabs copied); the trial's own earlier entries are kept as
-  `Old12Dec_Indent_Lines` / `Old12Dec_PO_Freeze` / `Old12Dec_Change_Log`. (The 11 Dec rule "indents are not
-  copied" was set aside for this one copy, on the user's request.)
+- `masters.Masters.cities` leaves out the cities in secret `hidden_cities` (default PTP Nashik, PTP Trichy), so they
+  are offered nowhere (Create indent, Access, production pages, add SKUs, import ...). Their rows in All Cux City /
+  Customer List stay in the sheet; take a city out of the list to bring it back.
+
+### 12 Dec 5:36 PM (user-approved preview, live): Dashboard page first; Home stays
+
+- **Dashboard** (`/dashboard`, `pages_src/dashboard.py`, numbers `core/dashboard.py`, tests `tests/test_dashboard.py`;
+  same code as the trial) is the first page of the Indents menu and the **landing page** for everyone who makes
+  indents (Sales, Owners, Creators; each sees their own cities, `indents.visible_to`). **Home stays in the menu**
+  (Dashboard, Home, Create indent, All indents, Upload PO). Warehouse unchanged (Production first).
+- One row: **Today / Last 7 days** (yesterday and the 6 days before; default) + **From – to** delivery dates +
+  **City** + green **Create indent** (5:45 PM, user: From and To are two date boxes, not one range box). Dark box: Total Indents + Total POs, city table (columns BLR, MUM, CHN, HYD, DEL,
+  PUN, AMD, CBE in that order + Total; rows Indents, Cux delivery points); right: Uploaded POs + Awaiting For PO (same
+  height as the big box). One box per customer: POs · n, Pending PO · n / All POs in, row per city: Indents, Boxes
+  (ordered qty added up), Categories (unique Parent SKUs). Own scoped CSS (`st-key-dash_bar`, `db-*`).
+
+### 12 Dec evening (user-approved previews, live + trial): Pre-Production Actual returns, brands, origins
+
+- **Step 3 order: Stock, Executive name, Table number, Number of boxes.** When Stock = **Returns** (and the lot has a
+  Pcs/box) a **+ Loose pieces** box sits after the boxes: boxes, pieces or both (`n_box + pcs / pcs_per_box` is
+  saved in `boxes_moved`, the pieces typed in Production_Actual column **loose_pcs**, `prod_actual.pcs_to_boxes`).
+  Kg, Production Detail Process and the sum check work as before. Saved-lines table: Boxes ✎ = whole boxes,
+  "Loose pcs" column when any. Production sheet ("Auto New" / "Auto"): N = whole boxes, **O (Cux lots, B2) = loose
+  pieces**, AF = `N*I + O*I/J` (`processed2.items` `loose_pcs` / `full_boxes`).
+- **Origin and Variety only from the New Mapping Parent tab** when it has the fruit (`prod_actual.mapped_only`;
+  Avocado: Kenya, Tanzania · Hass). Old lots / seed rows with other origins or varieties are left out.
+- **A brand belongs to its fruit + origin, any variety / size** (`prod_actual.brands`); never shown for another fruit.
+- Brand name / Executive name: placeholder "Pick, or type a new …"; a typed new name shows a small green
+  **✓ New brand · saved with this lot** / **✓ New name · added to <city>** under the box (`_NEW_TICK`).
+- **12 Dec 7:15 PM (user): PO alerts = PO difference (increase / decrease) and New SKU in PO only; "Spec not mapped" is off** (`alerts.alert_kinds`, secret `alert_kinds`, default ["diff", "new"]).
+- **12 Dec 7 PM (user-approved preview): "＋ New" for Brand name and Executive name.** The dropdowns only list
+  existing names (no typing a new one into them). **＋ New** (green, right of the box) turns the box into a text box
+  with a green **✓** (add) and **✕** (cancel) (`prod_actual._type_new`, `_brand_box`, `_exec_box`). A new brand is
+  chosen at once, shows "✓ New brand · added for <fruit · origin> · saved with this lot" and goes to Brand_Master
+  with the lot; a new executive is saved for the city at once ("✓ New name · added to <city>"). Phone: these two
+  rows are full width (`pa_nwrow_*` CSS); the × remove-name button stays laptop only.
+
+### 12 Dec 7:20 PM (user, live + trial): Chennai indents need the spec
+
+- **PTP Chennai: the "Cux expected quality / variety / spec" box is a must on every item** of a new indent (Submit
+  waits for it), whatever the other remark settings say (`preprod.remark_must`, secret `remark_required_cities`,
+  default ["Chennai"]). Bangalore stays optional; other cities were already a must.
+
+### 14 Dec (user, live + trial): Auto tabs use the Mumbai Manual's H formula
+
+- Mumbai "Manual" (and Chennai "Manual") changed column **AF (H, NW taken to tables)** to
+  `=IF(N=0, IF(Q="pcs", O*R, O*P*S), N*I)`. The app's "Auto" (Mumbai, Chennai) and "Auto New" (Bangalore) now write
+  the same formula (`auto_sheet._new_formulas`); AG..AP were already the same.
+- N / O are filled the way that formula reads them (`auto_sheet._moved`): boxes only → N; returns in loose pieces only
+  → N blank, O = pieces (Pcs lot) or the pieces' kg ÷ the lot's kg (kg lot, e.g. 50 pcs of 0.1 kg as 250 g lots = 20);
+  boxes + loose pieces → N = every box incl. the part box (kg right), O = the pieces (shown only; Manual ignores O
+  when N is filled).
+- **Formulas on every lot** (14 Dec, user: "show the formula when a cell is selected"): R, T and AF..AP are written
+  on lots not yet processed too (they show 0 until processed); an item's 2nd+ customer-lot rows keep only R / T
+  (its totals are on its first row).
 
 ### 14 Dec (user-approved previews, live + trial): Dashboard boxes are real boxes; indents on hover
 
@@ -1441,32 +1242,22 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   340 px wide; shifts left / opens above near the edges; does not follow the cursor), not under the whole card
   (`dashcards/index.html` `showPop(ci, el, ev)`; keyboard Enter = under the name).
 
-### 14 Dec 8 PM (TRIAL only, to be tried on real POs; user-approved previews): PO names matched to the indent
+### 14 Dec 10 PM (user-approved previews, live): "Upload PO new" page — PO names matched to the indent
 
-- **Upload PO page = live's page** (`pages_src/po_upload.py` is live's file; the trial's Glass list + in-place panel
-  is gone, the PO window is the dialog again). Colours / fonts stay the trial theme (it is app-wide).
-- **Upload File | Type by hand** switch in the PO window (`WAY_FILE / WAY_HAND`; by hand drops a chosen file).
-- **After Upload File** (common PO window only, `_match_table`, `match_lines`; tests `tests/test_po_match.py`): the
-  indent's items keep their names; each row has **Name in the PO** = a list of the PO's lines of that fruit (Parent
-  SKU, or the variety when the PO names only that), closest first, + "Not on this PO", then the yellow PO qty box
-  (editable). Sure = saved link / same name (plain box); a guess is a **yellow** box. A PO line sits on one indent
-  item only (a used line is not offered on another row); two sure lines of one item are added up. A guess is put on
-  an item only when the lot agrees (pcs with pcs, kg with kg); otherwise it starts below and is still offered.
-- **Items on the PO that are not in this indent**: PO name, **Saved as** (our style, editable), PO qty, and "Or put
-  it on an indent item" (any free item: the way out when the fruit was read wrong). "Not on this PO" on a row sends
-  its PO line here as a new line item (indent 0).
-- On save: names matched to an indent item go to PO_Item_Map (remembered); **no indent item is renamed** (the old
-  "Indent item" rename of 4 Dec is not used in this window; `_read_table` still serves the older windows).
-- Not on live yet (user tests real POs on the trial first).
-
-- **14 Dec 8:15 PM (user: "get the data for indents entered in live app of today")**: the trial sheet's Indent_Lines,
-  PO_Freeze and Change_Log are copies of live's again (whole tabs); the trial's own are kept as `Old14Dec_<tab>`.
-  So that real POs can be tried, the **40 indents with delivery 14 / 15 Dec (IN-284 … IN-338) are open in the
-  trial**: their Frozen / Locked rows were set back to Submitted and their 61 PO rows left out. Live is untouched.
-- **14 Dec 10 PM (user: "push this to the live app as Upload PO new")**: live got a menu page **Upload PO new**
-  (`/upload-po-new`) with this window; live's own Upload PO is unchanged. The trial has the same page, and here the
-  new window is used on **every** page (`indent_actions.new_window`: `po_new_everywhere` defaults to `trial_copy`).
-  Also new: an indent item already complete from the earlier POs gets no guess (`match_lines(done=)`).
+- New menu page **Upload PO new** (`/upload-po-new`, Indents section, after Upload PO): the same page
+  (`po_upload.render(user, new=True)`); only its PO window differs (`indent_actions.new_window`: the page of the run
+  is `upload-po-new`, or secret `po_new_everywhere = true`). **Upload PO and the PO window opened from every other
+  page are unchanged.** Tried on the trial first (14 Dec 8 PM); the user will use it for a few days.
+- In that window (common PO window only): **Upload File | Type by hand** switch (by hand drops a chosen file). After
+  a file is read (`_match_table`, `match_lines`; tests `tests/test_po_match.py`) the indent's items keep their
+  names; each row has **Name in the PO** = a list of the PO's lines of that fruit (Parent SKU, or the variety when
+  the PO names only that), closest first, + "Not on this PO", then the yellow PO qty box (editable). Sure = saved
+  link / same name (plain box); a guess is a **yellow** box. A PO line sits on one indent item only; two sure lines
+  of one item are added up. A guess is put on an item only when the lot agrees (pcs with pcs, kg with kg) and the
+  item is **not already complete from the earlier POs**; otherwise it starts below and is still offered.
+- **Items on the PO that are not in this indent**: PO name, **Saved as** (our style, editable), PO qty, "Or put it
+  on an indent item" (any free item). "Not on this PO" on a row sends its PO line here as a new line item (indent 0).
+- On save: names matched to an indent item go to PO_Item_Map (remembered); **no indent item is renamed** there.
 - **14 Dec 10:20 PM (user): the new window IS Upload PO now.** The separate "Upload PO new" page is gone from the
   menu (its address goes to the landing page); the one **Upload PO** page, and the PO window opened from Home /
   All indents / anywhere, use the matched-names window (`indent_actions.new_window`: secret `po_new_everywhere`,
