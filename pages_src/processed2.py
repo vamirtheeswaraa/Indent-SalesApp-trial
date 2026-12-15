@@ -281,7 +281,7 @@ def render(user: User) -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
     _to_top()
-    common.page_head("Production Detail Process", "Each lot table by table: what went to MT, GT and dump", user)
+    st.markdown("### Production Detail Process")
     try:
         m = masters.load_masters()
         lots = pa.read()
@@ -667,7 +667,7 @@ def render_tracking(user: User) -> None:
     """27 Nov (user): 'Production Summary' with two views: the Production tracker (as before) and Category
     efficiency (fruit + variety + country + brand, counts clubbed). One date, or a date range."""
     common.show_flash()
-    common.page_head("Production Summary", "The day's production tracker and category efficiency", user)
+    st.markdown("### Production Summary")
     try:
         m = masters.load_masters()
         lots = pa.read()

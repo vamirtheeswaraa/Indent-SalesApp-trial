@@ -164,40 +164,12 @@ def _unmapped_warning(lines: pd.DataFrame, m) -> None:
         st.dataframe(gaps, hide_index=True, width="stretch")
 
 
-FRUIT_ICON = {"apple": "🍎", "avocado": "🥑", "blueberry": "🫐", "kiwi": "🥝", "mandarin": "🍊", "orange": "🍊",
-              "grapefruit": "🍊", "grapes": "🍇", "grape": "🍇", "litchi": "🍒", "longan": "🍒", "pear": "🍐",
-              "mango": "🥭", "pomegranate": "🍎", "dragon fruit": "🐉", "garlic": "🧄", "cherry": "🍒"}
-
-
-def fruit_icon(name: str) -> str:
-    n = str(name).casefold()
-    return next((v for k, v in FRUIT_ICON.items() if k in n), "🧺")
-
-
-def _fruit_cards(df: pd.DataFrame, key: str, col: str = "Parent SKU", **kw) -> None:
-    """Glass redesign (30 Nov): one card per fruit instead of one long table."""
-    if df.empty or col not in df.columns:
-        st.dataframe(df, hide_index=True, width="stretch", **kw)
-        return
-    for i, (fruit, part) in enumerate(df.groupby(col, sort=False)):
-        with common.card(f"{key}_{i}"):
-            c = st.columns([4, 1], vertical_alignment="center")
-            c[0].markdown(f"### {fruit_icon(fruit)} {fruit}")
-            c[1].markdown(f"<div class='gl-d' style='text-align:right'>{len(part)} row{'s' if len(part) != 1 else ''}"
-                          "</div>", unsafe_allow_html=True)
-            part = part.drop(columns=[col])
-            if "#" in part.columns:
-                part = part.assign(**{"#": range(1, len(part) + 1)})
-            st.dataframe(part, hide_index=True, width="stretch", **kw)
-
-
-VIEWS = ["Make-ready list", "By spec size", "By customer", "Production Actual", "Processed"]
-
-
 def render(user: User) -> None:
-    common.page_head("Production sheet", "What to produce, all customers together · variety, repacking and spec "
-                     "size come from the New tab · customers and delivery points are on the Batching sheet", user)
     common.show_flash()
+    st.markdown("### Production sheet")
+    st.caption("Step 1 · what to produce, **all customers together**. Variety, repacking and spec size "
+               "come from the **New** tab of the Google Sheet. Customers and delivery points are on the "
+               "**Batching sheet**.")
     if not _guard(user):
         return
     res = _filtered(user, "ps")
@@ -218,60 +190,34 @@ def render(user: User) -> None:
         _next_day(m)
         return
     prod = production(lines, m)
-    _count_tiles(lines)
-    gaps = not_in_base(all_lines, m)
-    if not gaps.empty:
-        with common.card("ps_gaps"):
-            common.html(f"<div class='gl-row'><span style='font-size:20px'>⚠</span><div><b>{len(gaps)} SKU name(s) "
-                        "need a spec</b><div class='gl-d'>They have an indent but no mapping yet (not in the New tab, "
-                        "or their spec is still empty), so they stay on their own lines until mapped.</div></div></div>")
-            with st.expander("Show them"):
-                st.caption("Add them to the New tab (City, Customer, Parent SKU, Customer SKU Name, variety, "
-                           "Spec-Repacking, Spec-Size, Spec-Origin). The app re-reads it every few minutes.")
-                st.dataframe(gaps, hide_index=True, width="stretch")
     if d1.any():
         st.caption(f"{' / '.join(config.next_day_customers())} orders are not in these tables: "
                    "see their own section at the bottom.")
-    names = VIEWS + (["Estimate (new sheet)", "Estimate (consolidated)"] if user.is_owner else [])
-    if st.session_state.get("ps_view") not in names:
-        st.session_state["ps_view"] = names[0]
-    view = st.segmented_control("View", names, key="ps_view", required=True, label_visibility="collapsed") or names[0]
+    # 6 Dec (user): only the estimates and Pre-production actual on this page, for everyone who can open it
+    # (By spec size / Make-ready list / By customer are off; the Batching sheet has the per-customer view)
+    names = ["Production estimate", "Pre-production actual"]
+    v4 = st.tabs(names)
     show = common.numbered(prod if prod["Variety"].astype(bool).any() else prod.drop(columns=["Variety"]))
-    if view == "By spec size":
-        _downloads("Production sheet", show, f"production_{label}", "ps", lines)
-        _fruit_cards(show, "ps_spec", column_config={
-            "Qty": st.column_config.NumberColumn(format="%g"),
-            "Total": st.column_config.TextColumn(help="All customers clubbed for the same parent SKU, repacking, "
-                                                      "spec size and lot size: Kg packs in kilos, else in repacking units")})
-        st.caption("**Total** = all customers clubbed per parent SKU + repacking + spec size + lot size: Kg packs "
-                   "in **kilos** (700 × 1 Kg = 700 Kg), others in repacking units (10 + 20 two-piece packs = "
-                   "30 Punnet). **Boxes @ count**: for piece packs, the boxes needed at each count of the spec "
-                   "size (pieces ÷ count, rounded up; e.g. 440 pcs → 22C: 20, 24C: 19).")
-    elif view == "Make-ready list":
-        mr = make_ready(lines, m)
-        if len(mr["City"].unique()) <= 1:
-            mr = mr.drop(columns=["City"])
-        mr = common.numbered(mr)
-        st.session_state["mr_desc"] = st.session_state.get("ps_desc", "")
-        _downloads("Make-ready list", mr, f"make_ready_{label}", "mr", lines)
-        _fruit_cards(mr, "ps_mr")
-        st.caption("For the ground team: **all customers and all sizes together**. Punnets / packs are counted as "
-                   "packs; fruit going **loose** into a tray or box shows as pieces or kg (7 pcs loose, not "
-                   "7 trays); a box pack counts boxes. **Fruit needed**: pieces for piece packs, kg for kg packs. "
-                   "**Spec Size**: pieces at each count of the spec (New tab), e.g. 20C : 100PC | 22C : 100PC; otherwise the spec.")
-    else:
-        with common.card("ps_view_" + view.split()[0].lower()):
-            if view == "By customer":
-                _by_customer(all_lines, m, label)
-            elif view == "Production Actual":
-                _production_actual(label)
-            elif view == "Processed":
-                _processed(label)
-            elif view == "Estimate (new sheet)":
-                _estimate_new(all_lines, m, label)
-            else:
-                _estimate_consolidated(all_lines, m, label)
+    if v4:
+        with v4[0]:
+            _estimate_new(all_lines, m, label)
+        if len(v4) > 1:
+            with v4[1]:
+                _day = st.session_state.get("ps_ctx", (None, ALL_DATES))[1]
+                if _day == ALL_DATES:
+                    st.info("Pick one delivery date.")
+                else:
+                    from pages_src import preprod_city
+                    preprod_city.render_estimate_actual(all_lines, m, _day)
     _next_day(m)
+    gaps = not_in_base(all_lines, m)
+    if not gaps.empty:
+        with st.expander(f"⚠️ {len(gaps)} SKU name(s) have an indent but no mapping yet (not in the New "
+                         "tab, or their spec is still empty): they show as \"not in New tab\" / \"mapping not "
+                         "done\" and are kept on separate lines", expanded=True):
+            st.caption("Add them to the New tab (City, Customer, Parent SKU, Customer SKU Name, variety, "
+                       "Spec-Repacking, Spec-Size, Spec-Origin). The app re-reads it every few minutes.")
+            st.dataframe(gaps, hide_index=True, width="stretch")
     if user.is_owner:
         _publish("Production sheet", PRODUCTION_TAB, show, lines, user, "ps")
 
@@ -485,6 +431,7 @@ def _estimate_consolidated(lines: pd.DataFrame, m, label: str) -> None:
     """Owners' trial (24 Nov): every customer clubbed, no names. Per fruit -> variety · box:
     the boxes to take out of primary at each count and in total."""
     from core import mapping_sheet, preprod
+    from pages_src.preprod_actual import _opts
     if st.session_state.get("ps_ctx", (None, ALL_DATES))[1] == ALL_DATES:
         st.info("Pick one delivery date.")
         return
@@ -592,9 +539,10 @@ def _next_day(m) -> None:
 
 
 def render_batching(user: User) -> None:
-    common.page_head("Batching sheet", "After production and grading: how the ready stock is split per delivery "
-                     "point (city › customer › store), to batch and dispatch each location's order", user)
     common.show_flash()
+    st.markdown("### Batching sheet")
+    st.caption("Step 2 · after production and grading: how the ready stock is split per **delivery point** "
+               "(city › customer › store), to batch and dispatch each location's order.")
     if not _guard(user):
         return
     res = _filtered(user, "bs", by_facility=False)   # the tab keeps every facility; the page filters below
@@ -633,44 +581,21 @@ def render_batching(user: User) -> None:
     cols += (["PO no", "PO time"] if has_ref else []) + (["Remarks"] if has_rem else [])
     points = list(bat.groupby(["Delivery date", "City", "Customer", "Delivery point"], sort=False))
     counts = bat["Status"].value_counts()
+    st.caption(" · ".join(f"**{counts.get(k, 0)}** {k.lower()}" for k in
+                          (MATCH, PO_LOW, PO_HIGH, NOT_ON_PO, NOT_ON_INDENT, NO_PO))
+               + ". Red = PO lower than the indent or not on the PO; yellow = PO higher; orange = on the PO "
+                 "but not on the indent.")
     show = bat.drop(columns=([] if has_var else ["Variety"]) + ([] if has_rem else ["Remarks"])
                     + ([] if has_ref else ["PO no", "PO time"])).copy()
     for c_ in ("Indent qty", "PO qty", "Difference"):        # blank, not "None", while there is no PO
         show[c_] = [("+" if c_ == "Difference" and isinstance(x, (int, float)) and x > 0 else "")
                     + fmt_num(x) if x is not None and x != "" and not pd.isna(x) else "" for x in show[c_]]
     fills = {k: f"background-color: #{v}; color: #1a1a1a" for k, v in STATUS_COLOURS.items()}
-    # Glass redesign (30 Nov): status chips with counts, one card per delivery point
-    look = [PO_LOW, PO_HIGH, NOT_ON_PO, NOT_ON_INDENT]
-    n_look = int(sum(counts.get(k, 0) for k in look))
-    opts = [f"All · {len(bat)}", f"Needs a look · {n_look}"] + [f"{k} · {counts.get(k, 0)}" for k in
-                                                                 (PO_LOW, PO_HIGH, NOT_ON_PO, NOT_ON_INDENT, NO_PO, MATCH)
-                                                                 if counts.get(k, 0)]
-    keep = st.session_state.get("bs_status_keep", "")
-    start = next((o for o in opts if o.rsplit(" · ", 1)[0] == keep), opts[1] if n_look else opts[0])
-    k = f"bs_status_{len(bat)}"
-    if k in st.session_state and st.session_state[k] not in opts:
-        st.session_state.pop(k)
-    pick = st.pills("Status", opts, default=start, key=k, label_visibility="collapsed") or opts[0]
-    st.session_state["bs_status_keep"] = pick.rsplit(" · ", 1)[0]
-    want = pick.rsplit(" · ", 1)[0]
-    keep_rows = (show["Status"].isin(look) if want == "Needs a look" else
-                 show["Status"] == want if want != "All" else pd.Series(True, index=show.index))
-    hidden = int((~keep_rows).sum())
-    for i, ((day, city, cust, store), part) in enumerate(show[keep_rows].groupby(
-            ["Delivery date", "City", "Customer", "Delivery point"], sort=False)):
-        with common.card(f"bs_pt_{i}"):
-            st.markdown(f"### {cust} · {store}")
-            st.caption(f"{city} · delivery {_fmt_date(day)} · {len(part)} item(s)")
-            part = part.drop(columns=["Delivery date", "City", "Customer", "Delivery point"])
-            if "#" in part.columns:
-                part = part.assign(**{"#": range(1, len(part) + 1)})
-            st.dataframe(part.style.apply(lambda r: [fills.get(r["Status"], "")] * len(r), axis=1),
-                         hide_index=True, width="stretch",
-                         column_config={"Spec": st.column_config.TextColumn(width="medium")})
-    if hidden:
-        st.caption(f"{hidden} line(s) are hidden by the status filter · pick “All” to see them. "
-                   "Red = PO lower than the indent or not on the PO; yellow = PO higher; orange = on the PO "
-                   "but not on the indent.")
+    styled = show.style.apply(lambda r: [fills.get(r["Status"], "")] * len(r), axis=1)
+    st.dataframe(styled, hide_index=True, width="stretch",
+                 column_config={"Spec": st.column_config.TextColumn(width="medium")})
+    if has_src:
+        _take_from_editor(bat, lines, user)
     if m.has_prod_base:
         gaps = not_in_base(lines, m)
         if not gaps.empty:
@@ -828,66 +753,3 @@ def _publish(title: str, tab: str, table: pd.DataFrame, lines: pd.DataFrame, use
         c[1].success(f"'{tab}' tab updated ({len(table)} rows).")
 
 
-def _opts(m, data, r) -> dict:
-    """Countries for one SKU (estimate tabs): the New Mapping sheet first (Combination 1, then its
-    Parent tab), else the old masters (Batching_Master / New tab / Mapping Whole)."""
-    from core import config, mapping_sheet, preprod
-    unit = "Tray" if str(r["parent_sku"]).casefold() in {p.casefold() for p in config.tray_parents()} else "Box"
-    combos, parent = data.get("_mapping", (None, None)) if mapping_sheet.use_new() else (None, None)
-    o = mapping_sheet.options(combos, parent, r["city"], r["customer"], r["customer_sku_name"], r["parent_sku"],
-                              r.get("variety", ""), unit)
-    if not o:
-        o = preprod.country_options(m, data[preprod.BATCHING_MASTER], r["city"], r["customer"],
-                                    r["customer_sku_name"], r["parent_sku"])
-    return o or {preprod.ANY: {"spec": [], "unit": "Box", "box_kg": None, "source": "none"}}
-
-
-def _production_actual(label: str) -> None:
-    """25 Nov: what was put on the grading tables (saved on Pre-Production Actual), for the
-    date and city picked above."""
-    from core import prod_actual as pa
-    _, d, city = st.session_state.get("ps_ctx", (None, ALL_DATES, None))
-    v = pa.view(pa.read(), None if d == ALL_DATES else d, city or None)
-    if v.empty:
-        st.info("Nothing saved for this date yet. Add it on **Pre-Production Actual**.")
-        return
-    c = st.columns(4)
-    c[0].metric("Entries", len(v))
-    c[1].metric("Fruits", v["Fruit"].nunique())
-    c[2].metric("Boxes", f"{pd.to_numeric(v['Boxes'], errors='coerce').sum():g}")
-    c[3].metric("Kg on tables", f"{v['Kg on table'].sum():,.1f}")
-    show = v if d == ALL_DATES else v.drop(columns=["Date"])
-    if city:
-        show = show.drop(columns=["City"])
-    st.dataframe(common.numbered(show), hide_index=True, width="stretch")
-    st.download_button("CSV", data=lambda: v.to_csv(index=False).encode(), file_name=f"production_actual_{label}.csv",
-                       mime="text/csv", key="pa_csv", on_click="ignore", icon=":material/download:")
-
-
-def _processed(label: str) -> None:
-    """25 Nov: MT / GT / dump out of each lot (saved on the Processed page), like the team's sheet."""
-    from core import processed as pr
-    _, d, city = st.session_state.get("ps_ctx", (None, ALL_DATES, None))
-    v = pr.latest(pr.read(), None if d == ALL_DATES else d, city or None)
-    if v.empty:
-        st.info("Nothing processed for this date yet. Enter it on **Processed**.")
-        return
-    used = pd.to_numeric(v["used_kg"], errors="coerce").sum()
-    mt = pd.to_numeric(v["mt_kg"], errors="coerce").sum()
-    c = st.columns(4)
-    c[0].metric("Rows", len(v))
-    c[1].metric("Used kg", f"{used:,.1f}")
-    c[2].metric("MT kg", f"{mt:,.1f}")
-    c[3].metric("Efficiency", f"{round(mt / used * 100)}%" if used else "–")
-    show = pr.view(v)
-
-    def _colour(val):
-        try:
-            n = float(str(val).rstrip("%")) / 100
-        except ValueError:
-            return ""
-        return ("background-color:#E6F4EA;color:#1E7B34" if n >= 0.9 else
-                "background-color:#FFF4D6;color:#8A5A00" if n >= 0.85 else "background-color:#FDECEC;color:#B42318")
-    st.dataframe(common.numbered(show).style.map(_colour, subset=["Efficiency"]), hide_index=True, width="stretch")
-    st.download_button("CSV", data=lambda: v.to_csv(index=False).encode(), file_name=f"processed_{label}.csv",
-                       mime="text/csv", key="pr_csv", on_click="ignore", icon=":material/download:")

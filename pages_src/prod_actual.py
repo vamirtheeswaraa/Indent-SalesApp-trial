@@ -402,7 +402,7 @@ def _facilities(city: str) -> list[str]:
 def render(user: User, nxt: str = "") -> None:
     common.show_flash()
     st.markdown(CSS, unsafe_allow_html=True)
-    common.page_head("Pre-Production Actual", "What goes onto the grading tables: one entry per lot taken out", user)
+    st.markdown("### Pre-Production Actual")
     try:
         m = masters.load_masters()
         saved = pa.read()

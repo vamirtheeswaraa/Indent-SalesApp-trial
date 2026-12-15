@@ -17,8 +17,9 @@ NONE = "—"
 
 def render(user: User) -> None:
     common.show_flash()
-    common.page_head("Delivery times", "The usual delivery time of each store · new indents start from it; it can "
-                     "still be changed on an indent", user)
+    st.markdown("### Delivery times")
+    st.caption("The usual delivery time of each store. New indents start from it; it can still be changed "
+               "on an indent.")
     if not user.is_owner:
         st.error("Only owners can change delivery times.")
         return

@@ -107,7 +107,7 @@ def _add_form(m: Masters) -> None:
     parents = m.parents(hdr.city, hdr.customer)
     s = st.session_state
 
-    with st.container(border=True, key="glc_additem"):       # trial look: a white card like the other pages
+    with st.container(border=True):
         st.markdown("**Add item**")
         c = st.columns([1.1, 2.3, 1.0, 0.7, 0.9, 0.7, 0.8, 1.7])
         parent = c[0].selectbox("Parent SKU", parents, index=None, key=_ak("parent"),
@@ -136,8 +136,7 @@ def _add_form(m: Masters) -> None:
         c[5].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
                           placeholder="0", help="Whole numbers only")
         c[6].number_input("Price", min_value=0.0, value=1.0, step=1.0, key=_ak("price"))
-        rem_box = c[7].container(key="it_remark")      # 11 Dec (trial): small label, box in line with the others
-        rem_box.text_input(REMARK_LABEL + (" *" if remark_required() else ""), key=_ak("remarks"), max_chars=200,
+        c[7].text_input(REMARK_LABEL + (" *" if remark_required() else ""), key=_ak("remarks"), max_chars=200,
                         placeholder="Required" if remark_required() else "Optional",
                         help="What is required for this item")     # 30 Nov: right after Price
 
@@ -154,10 +153,7 @@ def _add_form(m: Masters) -> None:
         st.markdown("<style>.st-key-it_add_btn button{background:#FFF3C4!important;border-color:#E8C95A!important;"
                     "color:#5B4500!important}"
                     "div[data-baseweb='popover']:has(ul[role='listbox'])>div,"
-                    "div[data-baseweb='popover'] ul[role='listbox']{min-width:min(600px,92vw)}"
-                    ".st-key-it_remark label p{font-size:10.5px!important;white-space:nowrap;overflow:hidden;"
-                    "text-overflow:ellipsis}.st-key-it_remark [data-testid='stWidgetLabel']{min-height:24px;"
-                    "display:flex;align-items:flex-end}" + LIST_CSS + "</style>",
+                    "div[data-baseweb='popover'] ul[role='listbox']{min-width:min(600px,92vw)}</style>",
                     unsafe_allow_html=True)     # 6 Dec: the open list is wide enough for the full SKU name
         with b1.container(key="it_add_btn"):
             st.button("＋ Add to list", on_click=_add_line, args=(m,), type="secondary",
@@ -578,16 +574,6 @@ def variety_missing(m: Masters) -> list[str]:
 
 
 REMARK_LABEL = "Cux expected quality / variety / spec"
-# 11 Dec (trial, user): open dropdown lists are wide enough for the whole name, and the name under the
-# pointer is shown as a dark pop-up (Streamlit's own virtual dropdown, so CSS only).
-LIST_CSS = ("[data-testid='stSelectboxVirtualDropdown']{min-width:min(560px,92vw)!important;"
-            "width:max-content!important;max-width:92vw}"
-            "[data-testid='stSelectboxVirtualDropdown'] [role='listbox']{width:100%!important}"
-            "[data-testid='stSelectboxVirtualDropdown'] [role='option']>div{white-space:nowrap!important;"
-            "overflow:visible!important;text-overflow:clip!important}"
-            "[data-testid='stSelectboxVirtualDropdown'] [role='option']:hover>div{background:#1f1f1f;color:#fff;"
-            "border-radius:6px;padding:3px 8px;margin-left:-8px}"
-            "@media (max-width:640px){[data-testid='stSelectboxVirtualDropdown'] [role='option']>div{font-size:12px}}")
 
 
 def remarks_missing() -> list[str]:
