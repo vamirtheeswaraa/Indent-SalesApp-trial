@@ -124,7 +124,8 @@ user = common.current_user()
 common.flush_cookie()
 
 if user is None:
-    common.restore_login_script()
+    if common.browser_sign_in() == common.WAITING:   # 15 Dec: the stored sign-in, handed over in the page
+        st.stop()                                     # (no reload); only "Signing in…" until it answers
     # every page address shows the sign-in form (no "Page not found" after a refresh),
     # and once signed in the user lands on the page they were on
     gate = [st.Page(login.render, title="Sign in", icon="🔐", url_path="login", default=True)]

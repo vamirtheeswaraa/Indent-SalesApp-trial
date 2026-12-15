@@ -1284,3 +1284,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   The error names the indent, time and who added it. Only 0s typed to close the indent are still allowed: they are
   kept without repeating the number. Seen 15 Dec: IN-353 got BLNPO08236 three times (the first typed PO put the
   Mandarin under a PO-only name, so the indent item still showed 0 earlier) and IN-345 got P6611922 twice.
+
+### 15 Dec evening (user-approved preview): no sign-in flash on a refresh
+
+- Streamlit Cloud does not pass the sign-in cookie, so a refresh used to draw the sign-in form and then reload the
+  whole page with the stored sign-in. Now a tiny component (`pages_src/signin/index.html`) hands the sign-in kept in
+  the browser (localStorage) to the app **in the same page, no reload** (`common.browser_sign_in`, called by `app.py`
+  before the sign-in gate). Until it answers the page is plain white with the **Ninjacart logo** (`signin/logo.png`,
+  67 px) over **"Signing in…"**; nothing else is drawn, so the form never shows underneath. No stored sign-in → the
+  form at once. After 8 s a "Taking long? Sign in with your PIN" link appears (`?pin=1` skips the check).
+  A short plain white moment before this screen is Streamlit's own page start and cannot be changed on Cloud.

@@ -266,48 +266,75 @@ def _set_cookie(value: str, max_age: int) -> None:
         unsafe_allow_javascript=True, width=1)
 
 
-# 15 Dec: on a refresh the server cannot see the stored sign-in, so it drew the sign-in form and the
-# browser then reloaded with the token: users saw the form flash. Now the form starts hidden behind a
-# short "Signing you in…" line; the script reveals it at once when this browser holds no sign-in, and
-# CSS reveals it after 1.5 s anyway, so nobody is ever left on a blank page.
-_GATE_CSS = (
-    "<style>"
-    ".st-key-mt_login{visibility:hidden;animation:mtLoginShow 0s linear 1.5s forwards}"
-    "@keyframes mtLoginShow{to{visibility:visible}}"
-    ".st-key-mt_login_wait{animation:mtLoginWait 0s linear 1.5s forwards}"
-    "@keyframes mtLoginWait{to{visibility:hidden;height:0;overflow:hidden}}"
-    ".mt-login-ready .st-key-mt_login{visibility:visible;animation:none}"
-    ".mt-login-ready .st-key-mt_login_wait{display:none}"
-    "</style>")
+# 15 Dec (2nd try): on a refresh Streamlit Cloud does not pass the sign-in cookie, so the app used to draw
+# the sign-in form and the browser then reloaded the whole page with the stored sign-in (form flash + a
+# white page). Now a tiny component (pages_src/signin) hands the stored sign-in to the app in the same
+# page: no reload. Until it answers, the page is plain white with "Signing in…" in the centre.
+WAITING = "waiting"
+def _logo_uri() -> str:
+    """The company logo (pages_src/signin/logo.png, 192 px; shown at 67 px) as a data address, read once."""
+    global _LOGO
+    if _LOGO is None:
+        import base64
+        from pathlib import Path
+        try:
+            raw = (Path(__file__).parent / "signin" / "logo.png").read_bytes()
+            _LOGO = "data:image/png;base64," + base64.b64encode(raw).decode()
+        except OSError:
+            _LOGO = ""
+    return _LOGO
 
 
-def login_gated() -> bool:
-    """True when the sign-in form should wait for the browser's stored sign-in (set by
-    `restore_login_script` on this run)."""
-    return bool(st.session_state.get("_login_gated"))
+_LOGO = None
 
 
-def restore_login_script() -> None:
-    """On the sign-in page: if this browser holds a stored sign-in, reload once
-    with it in the URL so the server can sign the user back in; otherwise show the form."""
+def _signing_in_html() -> str:
+    logo = _logo_uri()
+    return (
+        "<style>"
+        ".mt-signing{position:fixed;inset:0;z-index:1000001;background:#fff;display:flex;flex-direction:column;"
+        "align-items:center;justify-content:center;gap:18px;font-family:'Source Sans Pro',sans-serif;"
+        "font-size:1.15rem;color:#31333f}"
+        ".mt-signing img{width:67px;height:67px}"
+        # the dots hang outside the text, so the logo sits over the middle of "Signing in" itself
+        ".mt-sign-txt{position:relative}.mt-sign-txt span{position:absolute;left:100%}"
+        ".mt-signing a{font-size:.9rem;color:#31333f;opacity:0;pointer-events:none;"
+        "animation:mtSignSlow 0s linear 8s forwards}"
+        "@keyframes mtSignSlow{to{opacity:.7;pointer-events:auto}}"   # safety net: never stuck on this screen
+        "</style><div class='mt-signing'>"
+        + (f"<img src='{logo}' alt=''>" if logo else "") +
+        "<div class='mt-sign-txt'>Signing in<span>…</span></div>"
+        "<a href='?pin=1' target='_self'>Taking long? Sign in with your PIN</a></div>")
+
+
+_SIGNIN = None
+
+
+def _signin_component():
+    global _SIGNIN
+    if _SIGNIN is None:
+        import streamlit.components.v1 as components
+        from pathlib import Path
+        _SIGNIN = components.declare_component("mt_signin", path=str(Path(__file__).parent / "signin"))
+    return _SIGNIN
+
+
+def browser_sign_in():
+    """Signed out on this run: ask the browser for its stored sign-in (once per session).
+    Returns WAITING while the browser has not answered, else None (show the sign-in form);
+    a valid stored sign-in signs the user in and reruns the app."""
     s = st.session_state
-    # a rejected stored sign-in or a message to show (e.g. signed out): the form at once, no wait
-    s["_login_gated"] = not s.get("_cookie_rejected") and not s.get("_flash")
-    if s.get("_cookie_rejected"):
-        return
-    import json
-    st.html(
-        (_GATE_CSS if s["_login_gated"] else "") +
-        "<script>(function(){"
-        "const ready=function(){document.documentElement.classList.add('mt-login-ready');};"
-        "try{"
-        f"const raw=localStorage.getItem({json.dumps(LS_KEY)}); if(!raw){{ready(); return;}}"
-        "const o=JSON.parse(raw); if(!o.t || !o.exp || o.exp < Date.now()){"
-        f"localStorage.removeItem({json.dumps(LS_KEY)}); ready(); return;}}"
-        f"const u=new URL(window.location.href); if(u.searchParams.has({json.dumps(QP)})){{ready(); return;}}"
-        f"u.searchParams.set({json.dumps(QP)}, o.t); window.location.replace(u.toString());"
-        "}catch(e){ready();}})();</script>",
-        unsafe_allow_javascript=True, width=1)
+    if s.get("_cookie_rejected") or s.get("_flash") or s.get("_browser_asked") or st.query_params.get("pin"):
+        return None
+    token = _signin_component()(key="mt_signin_restore", default=None)
+    if token is None:
+        st.html(_signing_in_html())
+        return WAITING
+    s["_browser_asked"] = True
+    if token and _sign_in_with(str(token)) is not None:
+        st.html(_signing_in_html())   # keep the white screen up until the user's page is drawn (no form in between)
+        st.rerun()
+    return None
 
 
 def remember_login(user: auth.User) -> None:
@@ -354,6 +381,11 @@ def _from_cookie() -> auth.User | None:
     token = qtok or _cookie_token()
     if not token or (st.session_state.get("_cookie_rejected") and not qtok):
         return None
+    return _sign_in_with(token)
+
+
+def _sign_in_with(token: str) -> auth.User | None:
+    """Sign in with a stored sign-in token (cookie, URL or the browser's storage); a bad one is forgotten."""
     try:
         user = auth.user_from_session_token(masters.load_masters().access, token)
     except SheetError:
