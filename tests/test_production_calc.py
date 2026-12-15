@@ -228,6 +228,7 @@ def test_make_ready_boxes_and_blueberry_trays():
 
 def test_box_is_tray_for_blueberry_and_gt_sale(monkeypatch):
     from core import config, lots, preprod
+    from core.batch_city import unit_word
     monkeypatch.setattr(config, "get", lambda k, d=None: d)
     assert lots.detect_lot("1Box - Imported Blueberry") == "Tray"
     assert lots.lot_size("1Box - Imported Blueberry") == "1 Tray"
@@ -236,6 +237,7 @@ def test_box_is_tray_for_blueberry_and_gt_sale(monkeypatch):
     assert lots.tray_lot("Box", "1Box - Apple", "Namdhari") == "Box"
     assert preprod.need_unit("1Box - Imported Blueberry", "Box", "Blueberry") == ("punnets", 12.0)
     assert preprod.need_unit("125gm - Blueberry", "Pack", "Blueberry") == ("punnets", 1.0)
+    assert unit_word("punnets", 12.0) == "trays of 12 punnets"
 
 
 def test_by_customer_clubs_stores_keeps_skus_apart_and_shows_own_spec():

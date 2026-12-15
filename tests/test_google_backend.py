@@ -299,20 +299,94 @@ def test_quota_403_is_logged_but_not_counted(gb, monkeypatch, capsys):
     assert "[sheets] gaveup code=403 attempts=1" in capsys.readouterr().out
 
 
-def test_quota_dispatch_429_counts_and_passes_the_same_error_on(monkeypatch, capsys):
+def test_quota_dispatch_429_retries_then_passes_the_same_error_on(monkeypatch, capsys):
     from core import dispatch_sync
     _zero_stats(monkeypatch)
+    monkeypatch.setattr(sheets, "_RETRY_DELAYS", [0, 0])
     err = _api_error(429)
+    tries = []
 
     class Client:
         def open_by_key(self, key):
+            tries.append(key)
             raise err
     with pytest.raises(gspread.exceptions.APIError) as got:
         dispatch_sync._worksheet(Client())
-    assert got.value is err                      # behaviour unchanged: the very same error
+    assert got.value is err                      # still the very same error once retries run out
+    assert len(tries) == 3                       # first try + 2 retries
     s = sheets.QUOTA_STATS
-    assert s["calls_dispatch"] == 1 and s["gaveup"] == 1 and s["retry"] == 0
-    assert "[sheets] gaveup code=429 attempts=1 op=open_by_key src=dispatch" in capsys.readouterr().out
+    assert s["calls_dispatch"] == 1 and s["retry"] == 2 and s["gaveup"] == 1
+    out = capsys.readouterr().out
+    assert "[sheets] retry code=429 attempt=1 op=open_by_key src=dispatch" in out
+    assert "[sheets] gaveup code=429 attempts=3 op=open_by_key src=dispatch" in out
+
+
+def test_quota_dispatch_429_then_ok_is_one_request_and_no_give_up(monkeypatch):
+    _zero_stats(monkeypatch)
+    monkeypatch.setattr(sheets, "_RETRY_DELAYS", [0, 0, 0])
+    calls = []
+
+    def get():
+        calls.append(1)
+        if len(calls) < 3:
+            raise _api_error(429)
+        return [["ok"]]
+    assert sheets.retried("dispatch", get) == [["ok"]]
+    s = sheets.QUOTA_STATS
+    assert s["calls_dispatch"] == 1 and s["retry"] == 2 and s["gaveup"] == 0
+
+
+def test_quota_dispatch_503_and_dropped_connection_are_retried(monkeypatch):
+    import requests
+    _zero_stats(monkeypatch)
+    monkeypatch.setattr(sheets, "_RETRY_DELAYS", [0, 0, 0])
+    errs = [_api_error(503), requests.exceptions.ConnectionError("x")]
+
+    def get():
+        if errs:
+            raise errs.pop(0)
+        return "ok"
+    assert sheets.retried("dispatch", get) == "ok"
+    s = sheets.QUOTA_STATS
+    assert s["down_retry"] == 1 and s["net_retry"] == 1 and s["retry"] == 0
+    assert s["gaveup"] == s["down_gaveup"] == s["net_gaveup"] == 0
+
+
+def test_quota_dispatch_403_is_not_retried(monkeypatch):
+    _zero_stats(monkeypatch)
+    monkeypatch.setattr(sheets, "_RETRY_DELAYS", [0, 0])
+    err, calls = _api_error(403), []
+
+    def get():
+        calls.append(1)
+        raise err
+    with pytest.raises(gspread.exceptions.APIError) as got:
+        sheets.retried("dispatch", get)
+    assert got.value is err and len(calls) == 1
+    assert sheets.QUOTA_STATS["retry"] == 0 and sheets.QUOTA_STATS["calls_dispatch"] == 1
+
+
+def test_dispatch_sync_waits_and_finishes_after_a_429(monkeypatch):
+    """15 Dec: a busy minute no longer loses the sync; it waits and the tab is still written."""
+    from core import dispatch_sync
+    _zero_stats(monkeypatch)
+    monkeypatch.setattr(sheets, "_RETRY_DELAYS", [0, 0])
+    busy = [True]
+
+    class WS:
+        row_count = 1000
+
+        def get(self, rng, **kw):
+            if busy:
+                busy.pop()
+                raise _api_error(429)
+            return []
+
+    p = {"update": [], "append": [], "append_at": 2}
+    ws = WS()
+    assert sheets.retried("dispatch", ws.get, "A1:N1") == []
+    assert dispatch_sync.write(ws, p) == 0
+    assert sheets.QUOTA_STATS["retry"] == 1 and sheets.QUOTA_STATS["gaveup"] == 0
 
 
 def test_quota_mapping_read_counts_three_requests(monkeypatch):
