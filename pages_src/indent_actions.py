@@ -487,6 +487,19 @@ def _name_new_items(backend, cur, this_po: dict, user: User) -> tuple[dict, str]
 NOT_OURS = "— not in our list"
 
 
+def _date_note(read, h) -> None:
+    """15 Dec: the PO prints a delivery date (Zomato Hyperpure) that is not the indent's -> yellow note."""
+    d = getattr(read, "delivery_date", "") or ""
+    if not d or str(h.delivery_date)[:10] == d:
+        return
+    try:
+        from datetime import date as _d
+        show = lambda x: _d.fromisoformat(str(x)[:10]).strftime("%d %b %Y")  # noqa: E731
+        st.warning(f"The PO's delivery date is **{show(d)}**, but this indent is for **{show(h.delivery_date)}**.")
+    except ValueError:
+        st.warning(f"The PO's delivery date is **{d}**, but this indent is for **{h.delivery_date}**.")
+
+
 @st.cache_data(show_spinner="Reading the PO…", max_entries=20)
 def _read(data: bytes):
     return po_reader.read_pdf(data)
@@ -673,6 +686,7 @@ def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[
            + (f" · PO value ₹{read.total:,.2f}" if read.total else "")
            + (" · totals check ✓" if ok and read.total else ""))
     (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
+    _date_note(read, h)
     store = po_reader.store_hint(po_number, config.po_store_prefixes())
     if store and store.strip().casefold() != h.store.strip().casefold():
         st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
@@ -910,6 +924,7 @@ def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: d
            + (f", **{to_check} to check (yellow)**" if to_check else "")
            + (f", **{len(extras)} not in this indent**" if extras else ""))
     (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
+    _date_note(read, h)
     store = po_reader.store_hint(po_number, config.po_store_prefixes())
     if store and store.strip().casefold() != h.store.strip().casefold():
         st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")

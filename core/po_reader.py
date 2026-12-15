@@ -42,6 +42,7 @@ class POReadResult:
     has_text: bool = True
     checks: list[str] = field(default_factory=list)   # problems found
     text: str = ""                                     # all text of the PDF (customer check)
+    delivery_date: str = ""                            # "2026-12-15" when the PO prints one
 
     @property
     def total_qty(self) -> float:
@@ -76,7 +77,7 @@ def _table_lines(table: list[list]) -> list[POLine]:
     for row in table:
         cells = [_clean(c) for c in row]
         if cols is None:
-            desc = _col(cells, r"item desc", r"description", r"^item$", r"^title$")
+            desc = _col(cells, r"item desc", r"description", r"^item$", r"^title$", r"^product name$")
             qty = _col(cells, r"^qty", r"quantity", avoid=("accepted",))
             # Amazon (Vendor Central): "Quantity Requested" + "Accepted quantity";
             # the accepted qty is the PO qty, the requested one when it is not given.
@@ -86,9 +87,9 @@ def _table_lines(table: list[list]) -> list[POLine]:
             if desc is not None and qty is not None:
                 cols = {"desc": desc, "qty": qty, "acc": acc if acc != qty else None,
                         "code": _col(cells, r"material code", r"item code", r"sku code", r"external id",
-                                     r"^asin$"),
-                        "cost": _col(cells, r"unit (base )?cost", r"unit price"),
-                        "value": _col(cells, r"taxable value", r"sub-total")}
+                                     r"^asin$", r"^product number$"),
+                        "cost": _col(cells, r"unit (base )?cost", r"unit price", r"price per unit"),
+                        "value": _col(cells, r"taxable value", r"sub-total", r"^total$")}
             continue
         if any("total" in c.casefold() for c in cells[:2]):
             continue
@@ -113,6 +114,10 @@ def _table_lines(table: list[list]) -> list[POLine]:
 
 
 def _po_number(text: str) -> str:
+    # Zomato Hyperpure: "Purchase Order Number" over "CPCTG27-PO-4892024"
+    m = re.search(r"Purchase Order Number[^\n]*\n\s*([A-Z0-9][A-Z0-9\-/]{5,})", text)
+    if m:
+        return m.group(1).strip("-")
     for pat in (r"PO\s*No\.?\s*:?\s*([A-Z0-9][A-Z0-9\-/]{3,})", r"\bPO\s*#\s*:?\s*([A-Z0-9]{6,})\b", r"Order\s*#.*?\n\s*(PO-\d+)",
                 r"\b(PO-\d{4,}(?:-[A-Z0-9]+)?)", r"\b([MB]BFPO\d+|P\d{6,})\b"):
         m = re.search(pat, text, re.S)
@@ -126,7 +131,25 @@ def _po_total(text: str) -> float | None:
         r"(?:Grand Total(?: Amount)?|Total Amount|Total Taxable Amount|Sub-Total)\s*(?:\(INR\))?\s*:?\s*"
         r"(?:Rs\.?\s*)?([\d,]+\.\d{2})", text)]
     vals = [v for v in vals if v]
+    if not vals:
+        # Zomato Hyperpure: "Amount Chargeable (in words): ... INR 16745"
+        vals = [_num(m.group(1)) for m in re.finditer(r"\bINR\s+([\d,]+(?:\.\d+)?)\b", text)]
+        vals = [v for v in vals if v]
     return max(vals) if vals else None
+
+
+_MONTHS = {m: i for i, m in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def _delivery_date(cells: list[str]) -> str:
+    """'Expected Delivery Date' / 'Delivery Date' with a date under or after it -> 'YYYY-MM-DD'."""
+    for c in cells:
+        m = re.search(r"(?:Expected\s+)?Delivery\s+Date\s*:?\s*(\d{1,2})[-/ ]([A-Za-z]{3})[A-Za-z]*[-/ ](\d{4})",
+                      c or "", re.I)
+        if m and m.group(2).casefold() in _MONTHS:
+            return f"{int(m.group(3)):04d}-{_MONTHS[m.group(2).casefold()]:02d}-{int(m.group(1)):02d}"
+    return ""
 
 
 def read_pdf(data: bytes) -> POReadResult:
@@ -139,6 +162,8 @@ def read_pdf(data: bytes) -> POReadResult:
                 text.append(page.extract_text() or "")
                 for t in page.extract_tables():
                     res.lines += _table_lines(t)
+                    if not res.delivery_date:
+                        res.delivery_date = _delivery_date([c for r in t for c in r if c])
     except Exception as e:  # noqa: BLE001 - a broken PDF just gives no lines
         res.checks.append(f"The PDF could not be read ({type(e).__name__}).")
         return res

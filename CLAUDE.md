@@ -1301,3 +1301,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   67 px) over **"Signing in…"**; nothing else is drawn, so the form never shows underneath. No stored sign-in → the
   form at once. After 8 s a "Taking long? Sign in with your PIN" link appears (`?pin=1` skips the check).
   A short plain white moment before this screen is Streamlit's own page start and cannot be changed on Cloud.
+
+### 15 Dec 6:15 PM (user, live + trial): Zomato Hyperpure PO read
+
+- Zomato's PO (Hyperpure, same layout in every city) is now read: item table heads "Product Number / Product Name /
+  Qty. Ord. / Price Per Unit / Total" (`po_reader._table_lines`), PO number = the full one under "Purchase Order
+  Number" (e.g. **CPCTG27-PO-4892024**, starts with CPCT; before only "PO-4892024"), PO total from "INR 16745".
+- `POReadResult.delivery_date` (from "Expected Delivery Date"); the PO window shows a yellow note when it is not the
+  indent's delivery date (`indent_actions._date_note`). Test `tests/test_po_zomato.py` with the sample PDF.
