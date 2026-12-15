@@ -1336,3 +1336,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   any more). Type the delivery point name → preview (City, Dispatch facility, Customer, Delivery point; "already a
   delivery point" when it exists) → **Create** closes it, picks the point and shows "Delivery point X created for Y.
   Add the items below and submit the indent." The new point goes to the Customer List on Submit, as before.
+
+### 15 Dec 10 PM (user, live + trial): Hyderabad facilities
+
+- **PTP Hyderabad** facilities **Packhouse** (default), **DP World**, **Bulk Facility**, **SL Veggies** (`config.facilities` default;
+  with a store step like Chennai / Delhi, not direct facilities). A `facilities` secret, if set, wins over this default.
