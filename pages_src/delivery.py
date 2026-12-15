@@ -225,18 +225,54 @@ def _my_customers(m: Masters, city: str) -> list[str]:
     return customers
 
 
-def _new_party_box(hdr) -> None:
-    """＋ New customer / store: typed names; the store is added to the Customer List on Submit."""
-    with st.popover("＋ Add store location"):
-        cust = st.text_input("Customer", value=hdr.customer or "", key=_k("new_cust"))
-        store = st.text_input("Store location", key=_k("new_store"), placeholder="e.g. Bigbasket - PTP Hyderabad")
-        if st.button("Use", type="primary", key=_k("new_use"), disabled=not (cust.strip() and store.strip())):
-            st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": " ".join(cust.split()),
-                                           "store": " ".join(store.split())}
-            state.set_header_field("customer", " ".join(cust.split()))
-            state.set_header_field("store", " ".join(store.split()))
-            _bump()
-            st.rerun()
+NEW_DONE = "mt_new_party_done"
+
+
+@st.dialog("Add store location")
+def _new_party_dialog(m: Masters) -> None:
+    """15 Dec (user): the customer is the one picked (shown, not typed); type the delivery point, see what
+    will be made, Create closes the window and the new point is picked for this indent."""
+    hdr = state.header()
+    st.markdown(f"**Customer**  \n{escape(hdr.customer)}")
+    store = " ".join(str(st.text_input("Delivery point name", key=_k("new_store"),
+                                       placeholder=f"e.g. {hdr.customer} - {hdr.city.replace('PTP', '').strip()}")
+                         or "").split())
+    known = list(m.stores_for(hdr.city, hdr.customer))
+    same = next((x for x in known if _same(x, store)), "") if store else ""
+    if store:
+        rows = [("City", hdr.city)] + ([("Dispatch facility", hdr.facility)] if hdr.facility else []) + \
+               [("Customer", hdr.customer), ("Delivery point", same or store)]
+        st.markdown("".join(f"<div style='display:flex;gap:10px;padding:3px 0'><span style='width:140px;"
+                            f"color:#667'>{escape(a)}</span><b>{escape(b)}</b></div>" for a, b in rows),
+                    unsafe_allow_html=True)
+        if same:
+            st.info(f"'{same}' is already a delivery point of {hdr.customer}: it will just be picked.")
+        else:
+            st.caption("New: it is added to the Customer List when this indent is submitted.")
+    c = st.columns(2)
+    if c[0].button("Create", type="primary", width="stretch", key=_k("new_use"), disabled=not store):
+        if same:
+            st.session_state.pop(NEW_PARTY, None)
+        else:
+            st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": store}
+        state.set_header_field("store", same or store)
+        st.session_state[NEW_DONE] = (same or store, hdr.customer, bool(same))
+        _bump()
+        st.rerun()
+    if c[1].button("Cancel", width="stretch", key=_k("new_cancel")):
+        st.rerun()
+
+
+def _new_party_box(hdr, m: Masters) -> None:
+    """＋ Add store location: opens the window above (a customer must be picked first)."""
+    if st.button("＋ Add store location", key=_k("new_open"), disabled=not hdr.customer,
+                 help=None if hdr.customer else "Pick the customer first"):
+        _new_party_dialog(m)
+    done = st.session_state.pop(NEW_DONE, None)
+    if done:
+        name, cust, existed = done
+        st.success(f"Delivery point **{name}** {'picked' if existed else 'created'} for {cust}. "
+                   "Add the items below and submit the indent.", icon=":material/check_circle:")
 
 
 def typed_store(city: str) -> bool:
@@ -467,7 +503,7 @@ def render(m: Masters) -> bool:
                 else:
                     st.info(f"No delivery point for {hdr.customer} in {hdr.city} yet: use ＋ Add store location.")
             if hdr.city and ind["mode"] != "edit":
-                _new_party_box(hdr)
+                _new_party_box(hdr, m)
 
         # 5. Expected delivery time: the store's usual time (Delivery times page) when none is set yet
         if hdr.store and not hdr.expected_time and ind["mode"] != "edit":

@@ -1328,3 +1328,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   open past midnight moves its picked button with the clock. The phone wraps the row. Tests `tests/test_dashboard_days.py`.
 - **Every page is sized for a laptop at 100 % browser zoom** (1366-1440 px; was used at 67 %): `common._CSS` sets
   `html { font-size: 14px }` (Streamlit's sizes are rem, so all pages follow) and a 220 px sidebar. UI check 122/122.
+
+### 15 Dec 8:45 PM (user, live + trial): Add store location = a window that closes
+
+- **＋ Add store location** opens a window (`delivery._new_party_dialog`), no longer a popover that stayed open after
+  Use. Only once a customer is picked; the **customer is shown, not typed** (a new customer cannot be typed here
+  any more). Type the delivery point name → preview (City, Dispatch facility, Customer, Delivery point; "already a
+  delivery point" when it exists) → **Create** closes it, picks the point and shows "Delivery point X created for Y.
+  Add the items below and submit the indent." The new point goes to the Customer List on Submit, as before.
