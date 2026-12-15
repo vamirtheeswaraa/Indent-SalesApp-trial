@@ -1309,3 +1309,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Number" (e.g. **CPCTG27-PO-4892024**, starts with CPCT; before only "PO-4892024"), PO total from "INR 16745".
 - `POReadResult.delivery_date` (from "Expected Delivery Date"); the PO window shows a yellow note when it is not the
   indent's delivery date (`indent_actions._date_note`). Test `tests/test_po_zomato.py` with the sample PDF.
+
+### 15 Dec 6:20 PM (user, live + trial): Hyderabad ops sheet and production sheet
+
+- **Hyderabad dispatch sync** like Chennai / Delhi: ops sheet "04aHYD FF Ops - Tracker"
+  `1zkGzZh5JDm-nlg0E7l7YSYg4wUSTMyQRVMpzuia4dY4`, tab gid 339596934 (renamed "Auto03-HYD_MTDispatch-Live"; it came
+  over named CHN), PTP Hyderabad only, every entry from **15 Dec** (`all_days`; the 19-23 Nov Hyderabad rows were
+  tests). Secrets `dispatch_sheet_*_hyderabad`, `dispatch_sync_from_hyderabad`.
+- **Hyderabad production tab**: `auto_sheet.NEW_TARGETS["Hyderabad"]` = "Auto" of 04HYD_Production Actual Master
+  `1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M` (its "Manual" tab is never touched; the copied Mumbai row in Auto is
+  cleared by the first write). Needs the service account as Editor on both files.

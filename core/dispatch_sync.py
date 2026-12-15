@@ -51,7 +51,7 @@ def tab_gid() -> int:
 
 
 def targets() -> list[dict]:
-    """One entry per ops sheet to keep in sync. Default: Bangalore + Mumbai + Chennai + Delhi.
+    """One entry per ops sheet to keep in sync. Default: Bangalore + Mumbai + Chennai + Delhi + Hyderabad.
     Override with secret `dispatch_sheets` = [{id, gid, tab, cities, from}, ...]."""
     cfg = config.get("dispatch_sheets", None)
     if cfg:
@@ -81,6 +81,14 @@ def targets() -> list[dict]:
          "cities": ["PTP Delhi"],
          "from": str(config.get("dispatch_sync_from_delhi", "2026-12-14")).strip()[:10],
          "all_days": True},     # every Delhi entry from the start (first Delhi indent: 15 Dec)
+        # 15 Dec (user): Hyderabad's own ops sheet "04aHYD FF Ops - Tracker", only its dispatch tab, like Chennai
+        {"id": str(config.get("dispatch_sheet_id_hyderabad",
+                              "1zkGzZh5JDm-nlg0E7l7YSYg4wUSTMyQRVMpzuia4dY4")).strip(),
+         "gid": int(config.get("dispatch_sheet_gid_hyderabad", 339596934) or 0),
+         "tab": str(config.get("dispatch_sheet_tab_hyderabad", "Auto03-HYD_MTDispatch-Live")).strip(),
+         "cities": ["PTP Hyderabad"],
+         "from": str(config.get("dispatch_sync_from_hyderabad", "2026-12-15")).strip()[:10],
+         "all_days": True},     # every Hyderabad entry from 15 Dec (the 19-23 Nov rows were tests)
     ]
 
 

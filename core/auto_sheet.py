@@ -209,7 +209,9 @@ NEW_LAST = "AQ"
 NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "tab": "Auto New"},
                "Mumbai": {"id": "1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "tab": "Auto"},
                # 12 Dec (user): Chennai the Mumbai way, into "Auto" of 03CHN_Production Actual Master
-               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"}}
+               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"},
+               # 15 Dec (user): Hyderabad the same way, into "Auto" of 04HYD_Production Actual Master
+               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto"}}
 NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati",   # as the Mumbai sheet
                 "ptp_kern": "Kern", "ptp_packhouse": "Packhouse"}                              # as the Chennai sheet
 
