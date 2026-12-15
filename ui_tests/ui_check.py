@@ -58,8 +58,8 @@ def box(page: Page, selector: str):
 def sign_in(page: Page) -> None:
     page.goto(BASE + "/")
     settle(page, 1.5)
-    page.get_by_label(re.compile(r"Work e-?mail")).fill(EMAIL)       # trial: "Work e-mail"
-    page.get_by_label(re.compile(r"^PIN")).fill(PIN)
+    page.get_by_label("Work email").fill(EMAIL)
+    page.get_by_label("PIN").fill(PIN)
     page.get_by_role("button", name="Sign in").click()
     settle(page, 2)
     close_popups(page)
@@ -227,7 +227,7 @@ def main() -> int:
             print(f"\n== {size} ({view['width']} x {view['height']}) ==")
             page = browser.new_context(viewport=view, device_scale_factor=1).new_page()
             sign_in(page)
-            signed = page.get_by_label(re.compile(r"Work e-?mail")).count() == 0
+            signed = page.get_by_label("Work email").count() == 0
             check(signed, f"{size}: signed in")
             if not signed:
                 page.screenshot(path=str(SHOTS / f"{size}_signin.png"), full_page=True)
