@@ -1,6 +1,6 @@
 """Dashboard (12 Dec, user-approved preview): the first page of the Indents menu; Home is out of the menu.
 
-Read only, apart from the Create indent button. Filters in one row: Today / Last 7 days (yesterday and the
+Read only, apart from the Create indent button (Sales / Owner / Creator only; 15 Dec). Filters in one row: Today / Last 7 days (yesterday and the
 6 days before it; today is left out), the From - to dates, City (All cities) and Create indent. Then
 Total Indents + Total POs with the city split (Indents, Cux delivery points), the Uploaded POs and
 Awaiting For PO tiles, and one box per customer (open on load) with a row per city: Indents, Boxes,
@@ -121,8 +121,10 @@ def _page(user: User) -> None:
         c[1].date_input("From", key="dash_from", format="DD-MM-YYYY", on_change=_on_dates)
         c[2].date_input("To", key="dash_to", format="DD-MM-YYYY", on_change=_on_dates)
         city = c[3].selectbox("City", [ALL] + cities, key="dash_city") if len(cities) > 1 else None
-        if c[4].button("Create indent", icon=":material/add_circle:", type="primary", width="stretch",
-                       key="dash_new"):
+        # 15 Dec (user): only Sales / Owner / Creator get Create indent; the Dashboard itself is read only
+        role = str(getattr(user, "role", "") or "").lower()
+        if role in ("sales", "owner", "owner_full") and "indent" in common.PAGES and c[4].button(
+                "Create indent", icon=":material/add_circle:", type="primary", width="stretch", key="dash_new"):
             st.switch_page(common.PAGES["indent"])
     a = st.session_state.get("dash_from") or _week(today)[0]
     b = st.session_state.get("dash_to") or a

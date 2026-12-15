@@ -1482,3 +1482,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Expected delivery time: 12:00 AM to 11:30 PM in 30-minute slots, every city** (was 10 AM-8 PM;
   `config.delivery_window` default 00:00-23:59, so a typed 23:45 is fine too). Secrets `delivery_from` /
   `delivery_to`, if set, still win.
+
+### 15 Dec 4 PM (user, live + trial): Dashboard for everyone; one PO number / file once
+
+- **Dashboard for every user except Avo-only ones**: Warehouse gets it first in their menu (Production section) and
+  lands on it; it stays read only. The **Create indent** button on it shows only for Sales / Owner / Creator.
+- **The same PO number or the same PO file cannot be added twice** (`indents.po_duplicate`, tests
+  `tests/test_po_duplicate.py`): checked on Add PO / Add and freeze / Replace against every PO still counted (this
+  indent or another; removed POs do not count; a one-PO customer's re-upload and the PO being replaced are skipped).
+  The error names the indent, time and who added it. Only 0s typed to close the indent are still allowed: they are
+  kept without repeating the number. Seen 15 Dec: IN-353 got BLNPO08236 three times (the first typed PO put the
+  Mandarin under a PO-only name, so the indent item still showed 0 earlier) and IN-345 got P6611922 twice.

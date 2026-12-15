@@ -195,14 +195,16 @@ if makes_indents:
     # 12 Dec (user): Dashboard first; Home out of the menu (its address goes to the landing page)
     sections["Indents"] = [pages["dashboard"], pages["indent"], pages["my_indents"], pages["po"]]
 if sees_production:   # owner and warehouse; sales do not get production or the hourly tracker
-    sections["Production"] = [pages["production"], pages["batching"], pages["tracker"]]
+    # 15 Dec (user): the Dashboard for every user but Avo-only ones; warehouse sees it first (read only)
+    sections["Production"] = ([] if makes_indents else [pages["dashboard"]]) + [pages["production"],
+                                                                                pages["batching"], pages["tracker"]]
     sections["Pre Production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"],
                                   pages["dispatch2"], pages["returns2"]]
 if "avo" in pages:
     sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
-landing = pages["dashboard"] if makes_indents else (pages["production"] if sees_production else pages.get("avo", pages["dashboard"]))
+landing = pages["dashboard"] if (makes_indents or sees_production) else pages.get("avo", pages["dashboard"])
 URLS = {"dashboard": "dashboard", "home": "home", "indent": "indent", "my_indents": "indents", "po": "upload-po",
         "tracker": "tracker", "production": "production", "batching": "batching", "access": "access",
         "times": "delivery-times",

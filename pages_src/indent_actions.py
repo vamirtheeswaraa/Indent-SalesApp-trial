@@ -272,6 +272,11 @@ def _po_dialog(indent_id: str, user: User) -> None:
         b = st.columns(2)
         if b[0].button("Replace PO", icon=":material/swap_horiz:", type="primary", width="stretch",
                        disabled=bool(need)):
+            dup = indents.po_duplicate(indents.read_po_freeze(), indent_id, po_number,
+                                       file_name if file_bytes else "", skip_at=swap)
+            if dup:
+                st.error(dup)
+                return
             link, note = "", ""
             folder = config.po_drive_folder_id()
             backend = get_backend()
@@ -351,6 +356,16 @@ def _po_dialog(indent_id: str, user: User) -> None:
         _close()
         common.flash("success", f"{indent_id} is frozen with {info['pos']} PO(s).")
         st.rerun()
+    if add or and_freeze:
+        # 15 Dec (user): the same PO number / file cannot be added twice (this indent or another one)
+        zeros_only = bool(this_po) and not file_bytes and all(float(v or 0) == 0 for v in this_po.values())
+        dup = indents.po_duplicate(indents.read_po_freeze(), indent_id, po_number,
+                                   file_name if file_bytes else "", same_indent=not replacing)
+        if dup and zeros_only:      # only 0s typed to close the indent: kept, without repeating the number
+            dup, po_number = "", ""
+        if dup:
+            st.error(dup)
+            add = and_freeze = False
     if add or and_freeze:
         link, note = "", ""
         folder = config.po_drive_folder_id()

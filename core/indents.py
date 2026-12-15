@@ -890,6 +890,49 @@ def _qty_json(raw) -> dict:
         return {}
 
 
+def _po_when(stamp: str) -> str:
+    """'2026-12-15T13:21:00+05:30' -> '15 Dec 1:21 PM'."""
+    try:
+        return datetime.fromisoformat(str(stamp)).strftime("%-d %b %-I:%M %p")
+    except ValueError:
+        return str(stamp or "")[:16]
+
+
+def po_duplicate(po: pd.DataFrame | None, indent_id: str, po_number: str = "", file_name: str = "",
+                 skip_at: str = "", same_indent: bool = True) -> str:
+    """15 Dec (user): the same PO number, or the same PO file, cannot be added twice, on this indent or on
+    another one. Removed POs do not count; `skip_at` = the PO being replaced. Returns the reason ('' = fine)."""
+    if po is None or po.empty or "indent_id" not in po.columns:
+        return ""
+    no = "".join(str(po_number or "").split()).casefold()
+    fn = str(file_name or "").strip()
+    fn = "" if not fn or fn.casefold().startswith("no po file") else fn.casefold()
+    if not no and not fn:
+        return ""
+    rows = live_pos(po)
+    kind = rows["kind"].astype(str).str.strip().str.lower() if "kind" in rows.columns else pd.Series(
+        [""] * len(rows), index=rows.index)
+    rows = rows[kind != PO_END]
+    for r in reversed(rows.to_dict("records")):
+        if skip_at and str(r.get("confirmed_at", "")).strip() == str(skip_at).strip():
+            continue
+        if not same_indent and str(r.get("indent_id")) == str(indent_id):
+            continue      # a one-PO customer's re-upload replaces its own PO
+        r_no = "".join(str(r.get("po_number", "") or "").split()).casefold()
+        r_fn = str(r.get("po_file_name", "") or "").strip().casefold()
+        same_no = bool(no) and r_no == no
+        same_fn = bool(fn) and r_fn == fn
+        if not (same_no or same_fn):
+            continue
+        what = f"PO {po_number.strip()}" if same_no else f"The file {file_name.strip()}"
+        where = "this indent" if str(r.get("indent_id")) == str(indent_id) else f"{r.get('indent_id')}"
+        by = str(r.get("confirmed_by", "") or "").split("@")[0]
+        return (f"{what} is already added on {where} ({_po_when(r.get('confirmed_at', ''))}"
+                + (f" by {by}" if by else "") + "). The same PO cannot be added twice; "
+                "to change it, an owner can replace or remove that PO.")
+    return ""
+
+
 def po_list(po: pd.DataFrame | None, indent_id: str) -> list[dict]:
     """24 Nov: every PO uploaded for one indent, oldest first: number, at, by, qty per SKU."""
     if po is None or po.empty or "indent_id" not in po.columns:
