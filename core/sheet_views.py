@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 
 import pandas as pd
 
@@ -174,13 +175,49 @@ def refresh(backend=None) -> None:
     b.color_rows(CHANGES_TAB, len(CH_COLS), {}, n_rows=len(ch) + 1)
 
 
-_lock = threading.Lock()
-_again = threading.Event()
+# 17 Dec: at most one rebuild a minute. Before, every save started one (only one ran at a time, and saves during
+# a run were folded into one more run), so a busy minute rebuilt both tabs and re-synced every ops sheet several
+# times (16 Dec: ~11 rebuilds in 10 minutes, half of all writes). Now saves only mark the views as out of date;
+# one background worker rebuilds them SETTLE seconds after the first such save, and never sooner than MIN_GAP
+# after its previous rebuild. Every rebuild reads the sheet as it is at that moment, so the last save is always
+# in it: no change is lost, only folded into the next rebuild.
+MIN_GAP = 60.0
+SETTLE = 10.0
+_cv = threading.Lock()
+_st = {"pending": False, "since": 0.0, "running": False, "last": -1e9}
+
+
+def _rebuild(b) -> None:
+    try:
+        refresh(b)
+    except Exception:  # noqa: BLE001 - a view; the next save tries again
+        pass
+    try:                # 24 Nov: the ops teams' dispatch sheets
+        from core import dispatch_sync
+        dispatch_sync.sync(b)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _worker(b) -> None:
+    while True:
+        with _cv:
+            if not _st["pending"]:
+                _st["running"] = False          # decided under the lock: a save after this starts a new worker
+                return
+            wait = max(_st["since"] + SETTLE, _st["last"] + MIN_GAP) - time.monotonic()
+            if wait <= 0:
+                _st["pending"] = False          # saves from here on are after the read below: they wait their turn
+                _st["last"] = time.monotonic()
+        if wait > 0:
+            time.sleep(min(wait, MIN_GAP))
+            continue
+        _rebuild(b)
 
 
 def refresh_soon() -> None:
-    """After a save: rebuild the tabs in the background (Google Sheets) so the
-    save itself is not slowed down; runs at once on the local test backend.
+    """After a save: mark the Indent_vs_PO / Indent_Changes tabs (and the ops dispatch sheets) out of date; a
+    background worker rebuilds them at most once a minute (see above). On the local test backend: at once.
     Never raises: these tabs are only a view."""
     from core import indents
     try:
@@ -193,30 +230,13 @@ def refresh_soon() -> None:
         except Exception:  # noqa: BLE001
             pass
         return
-
-    def run():
-        while True:
-            _again.clear()
-            try:
-                refresh(b)
-            except Exception:  # noqa: BLE001 - a view; the next save tries again
-                pass
-            try:                # 24 Nov: the ops team's BLR dispatch sheet, columns A-M
-                from core import dispatch_sync
-                dispatch_sync.sync(b)
-            except Exception:  # noqa: BLE001
-                pass
-            if not _again.is_set():
-                return
-
-    _again.set()
-    if _lock.acquire(blocking=False):
-        def guarded():
-            try:
-                run()
-            finally:
-                _lock.release()
-        threading.Thread(target=guarded, daemon=True).start()
+    with _cv:
+        if not _st["pending"]:
+            _st["pending"], _st["since"] = True, time.monotonic()
+        if _st["running"]:
+            return
+        _st["running"] = True
+    threading.Thread(target=_worker, args=(b,), name="sheet-views", daemon=True).start()
 
 
 __all__ = ["refresh", "refresh_soon", "vs_rows", "change_rows", "item_map", "VS_TAB", "CHANGES_TAB"]

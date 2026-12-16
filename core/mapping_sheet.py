@@ -134,10 +134,14 @@ def _read(tab: str) -> pd.DataFrame:
             from pathlib import Path
             p = Path(__file__).resolve().parent.parent / "data" / "mapping" / f"{tab}.csv"
             return pd.read_csv(p, dtype=str, keep_default_na=False) if p.exists() else pd.DataFrame()
+        from core import handles
         with tab_scope(f"Map:{tab}", "r"):
-            ss = counted("mapping", client.open_by_key, sheet_id())
-            ws = counted("mapping", ss.worksheet, tab)
-            vals = counted("mapping", ws.get_all_values)
+            # 17 Dec: the tab's handle is kept (core/handles.py; was 2 tab-list reads per tab per read); the rows
+            # are read every time. An error with a kept handle opens the tab afresh and reads once more, so a
+            # renamed tab or lost access still ends in the fallback below, with its log line, as before.
+            vals = handles.run(("mapping", id(client), sheet_id(), tab),
+                               lambda: counted("mapping", counted("mapping", client.open_by_key, sheet_id()).worksheet, tab),
+                               lambda ws: counted("mapping", ws.get_all_values))
     except Exception as e:  # noqa: BLE001  (not shared / renamed / quota): pages fall back to the old masters
         from core.sheets import _log
         _log("mapping_fallback", tab=tab, err=type(e).__name__)

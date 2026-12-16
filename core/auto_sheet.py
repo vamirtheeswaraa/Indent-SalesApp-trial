@@ -16,7 +16,7 @@ import threading
 
 import pandas as pd
 
-from core import config
+from core import config, handles
 from core import processed as pr
 from core import processed2 as p2
 
@@ -157,19 +157,28 @@ def publish(backend=None) -> str:
         if client is None or not sheet_id():
             return "skipped: no Google connection"
         data = rows(pa.read(b), p2.read(b))
-        ss, ws = _worksheet(client)
-        need = len(data) + 2
-        if ws.row_count < need:
-            ws.add_rows(need - ws.row_count)
-        ws.batch_clear([f"A2:{LAST_COL}{max(ws.row_count, need)}"])
-        if data:
-            ws.update(f"A2:{LAST_COL}{len(data) + 1}", data, value_input_option="USER_ENTERED")
         cat = cat_rows(pa.read(b), p2.read(b))
-        cw = _cat_sheet(ss)
-        if cw.row_count < len(cat) + 1:
-            cw.add_rows(len(cat) + 1 - cw.row_count)
-        cw.batch_clear([f"A1:S{max(cw.row_count, len(cat) + 1)}"])
-        cw.update(f"A1:S{len(cat)}", cat, value_input_option="USER_ENTERED")
+
+        def resolve():
+            ss, ws = _worksheet(client)
+            return ws, _cat_sheet(ss)
+
+        def apply(h):       # rewrites both tabs in full: safe to run again with a fresh handle
+            ws, cw = h
+            need = len(data) + 2
+            if ws.row_count < need:
+                ws.add_rows(need - ws.row_count)
+            ws.batch_clear([f"A2:{LAST_COL}{max(ws.row_count, need)}"])
+            if data:
+                ws.update(f"A2:{LAST_COL}{len(data) + 1}", data, value_input_option="USER_ENTERED")
+            if cw.row_count < len(cat) + 1:
+                cw.add_rows(len(cat) + 1 - cw.row_count)
+            cw.batch_clear([f"A1:S{max(cw.row_count, len(cat) + 1)}"])
+            cw.update(f"A1:S{len(cat)}", cat, value_input_option="USER_ENTERED")
+
+        # 17 Dec: the two tabs' handles are kept (core/handles.py; was 3 tab-list reads per publish); an error
+        # with a kept handle opens them afresh and tries once more
+        handles.run(("auto", id(client), sheet_id(), tab_gid()), resolve, apply)
         note = f"ok: {len(data)} rows, {len(cat) - 1} category rows"
     except Exception as e:  # noqa: BLE001 - a copy for the team; the next save tries again
         note = f"error {type(e).__name__}: {e}"
@@ -376,13 +385,18 @@ def publish_new(backend=None) -> str:
             continue
         try:
             data = new_rows(lots, saved, word)
-            ws = _new_tab(client.open_by_key(t["id"]), t["tab"])
-            need = len(data) + 2
-            if ws.row_count < need:
-                ws.add_rows(need - ws.row_count)
-            ws.batch_clear([f"A2:{NEW_LAST}{max(ws.row_count, need)}"])
-            if data:
-                ws.update(f"A2:{NEW_LAST}{len(data) + 1}", data, value_input_option="USER_ENTERED")
+
+            def apply(ws, data=data):
+                need = len(data) + 2
+                if ws.row_count < need:
+                    ws.add_rows(need - ws.row_count)
+                ws.batch_clear([f"A2:{NEW_LAST}{max(ws.row_count, need)}"])
+                if data:
+                    ws.update(f"A2:{NEW_LAST}{len(data) + 1}", data, value_input_option="USER_ENTERED")
+
+            # 17 Dec: the tab's handle is kept (was 2 tab-list reads per city per publish), see core/handles.py
+            handles.run(("auto_new", id(client), t["id"], t["tab"]),
+                        lambda t=t: _new_tab(client.open_by_key(t["id"]), t["tab"]), apply)
             notes.append(f"{word}: {len(data)} rows")
         except Exception as e:  # noqa: BLE001 - e.g. the sheet is not shared with the app yet
             notes.append(f"{word}: error {type(e).__name__}: {e}")

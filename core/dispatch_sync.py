@@ -23,7 +23,7 @@ import datetime as dt
 
 import pandas as pd
 
-from core import config
+from core import config, handles
 from core.sheets import current_tabs, retried, tab_scope
 
 WIDTH = 14          # A..N once the tab has its Facility column (27 Nov); A..M before that
@@ -321,19 +321,29 @@ def _sync_one(client, tgt: dict, lines: pd.DataFrame, m, today: dt.date) -> str:
         return "before the start date"
     cs = {_cf(c) for c in (tgt.get("cities") or [])}
     new = build(lines, m, days, cs)
-    ws = _worksheet(client, tgt)
-    head = retried("dispatch", ws.get, "A1:N1")
-    fac = has_facility(head[0] if head else [])
-    existing = retried("dispatch", ws.get, "A2:N" if fac else "A2:M",
-                       value_render_option="UNFORMATTED_VALUE",
-                       date_time_render_option="SERIAL_NUMBER")
-    if not fac:
-        existing = widen(existing)
-        for x in new:  # no Facility column on this tab: nothing to compare or write there
-            x["values"][FAC] = ""
-    p = plan(existing, new, {serial(d) for d in days}, cs)
-    n = write(ws, p, fac)
-    return f"{len(p['update'])} updated, {len(p['append'])} added" if n else "up to date"
+
+    def apply(ws):          # reads the tab afresh every time: only the handle is cached, never its rows
+        head = retried("dispatch", ws.get, "A1:N1")
+        fac = has_facility(head[0] if head else [])
+        existing = retried("dispatch", ws.get, "A2:N" if fac else "A2:M",
+                           value_render_option="UNFORMATTED_VALUE",
+                           date_time_render_option="SERIAL_NUMBER")
+        if not fac:
+            existing = widen(existing)
+            for x in new:  # no Facility column on this tab: nothing to compare or write there
+                x["values"][FAC] = ""
+        p = plan(existing, new, {serial(d) for d in days}, cs)
+        n = write(ws, p, fac)
+        return f"{len(p['update'])} updated, {len(p['append'])} added" if n else "up to date"
+
+    # 17 Dec: the tab's handle is kept (core/handles.py) instead of opening the sheet twice per sync; an error
+    # with a kept handle opens it afresh and tries once more (a renamed / deleted tab or lost access still fails)
+    return handles.run(_handle_key(client, tgt), lambda: _worksheet(client, tgt), apply)
+
+
+def _handle_key(client, tgt: dict) -> tuple:
+    return ("dispatch", id(client), str(tgt.get("id") or sheet_id()), int(tgt.get("gid") or tab_gid() or 0),
+            str(tgt.get("tab") or tab_name()))
 
 
 def sync(backend=None, lines: pd.DataFrame | None = None, m=None, today: dt.date | None = None) -> str:
