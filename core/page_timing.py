@@ -8,6 +8,10 @@ Nothing is written per click. The numbers are added up in memory and every 10 mi
 (core/traffic_log.py) appends one row per page to the tab `Page_Timing` of the same "MT Indent - Traffic Log"
 sheet, in ONE append with the Traffic_Log row's own writer thread. A reboot loses at most those 10 minutes.
 
+17 Dec: each row also counts the different people who opened the page (Users) and the opens and average time
+per role (By role); the Traffic_Log row counts the people on the app at all (Active users). Only counts are
+written, never a name or an e-mail.
+
 Not measured: a fragment rerunning on its own (a filter inside a fragment), and the time the browser takes to
 draw the page after the server has sent it. Measurement only: no page behaves differently.
 """
@@ -19,7 +23,9 @@ import time
 TAB = "Page_Timing"
 HEAD = ["Window start (IST)", "Window end (IST)", "App", "Page", "Opens", "Avg seconds", "Slowest seconds",
         "Avg waiting for Google (s)", "Avg app work (s)", "Google requests per open", "Slowest at (IST)",
-        "Cut short (switched page / rerun)"]
+        "Cut short (switched page / rerun)",
+        # 17 Dec (user): added at the END so rows already in the sheet keep their columns (blank here)
+        "Users", "By role (opens · avg s)"]
 
 
 def _state() -> dict:
@@ -33,7 +39,20 @@ def _state() -> dict:
     if st is None:
         st = {"lock": threading.Lock(), "local": threading.local(), "start": None, "pages": {}}
         home._mt_pages = st
+    st.setdefault("active", set())         # 17 Dec: people who opened any page since the last Traffic_Log row
     return st
+
+
+def _who(user) -> tuple[str, str]:
+    """(a key for counting the person, their role as shown on screen). The key never leaves this process."""
+    email = str(getattr(user, "email", "") or "").strip().lower()
+    role = str(getattr(user, "role", "") or "").strip().lower()
+    try:
+        from core.schema import role_name
+        shown = role_name(role) if role else ""
+    except Exception:  # noqa: BLE001
+        shown = role
+    return email, ("Avo only" if role == "avo" else shown) or "Unknown"
 
 
 def _now():
@@ -59,7 +78,7 @@ def add_google(seconds: float, call: bool = True) -> None:
         loc.calls += 1
 
 
-def end(page: str, cut: bool = False) -> None:
+def end(page: str, cut: bool = False, user=None) -> None:
     """End of the page run: add it to this window's numbers. Never raises."""
     try:
         st = _state()
@@ -70,18 +89,28 @@ def end(page: str, cut: bool = False) -> None:
         total = time.perf_counter() - t0
         g, n = loc.google, loc.calls
         loc.t0 = None
-        record(page, total, g, n, cut)
+        record(page, total, g, n, cut, user)
     except Exception:  # noqa: BLE001
         pass
 
 
-def record(page: str, total: float, google: float, calls: int, cut: bool = False) -> None:
+def record(page: str, total: float, google: float, calls: int, cut: bool = False, user=None) -> None:
     st = _state()
+    who, role = _who(user) if user is not None else ("", "")
     with st["lock"]:
         if st["start"] is None:
             st["start"] = _now()
         p = st["pages"].setdefault(page, {"n": 0, "t": 0.0, "max": 0.0, "max_at": "", "g": 0.0, "calls": 0,
                                           "cut": 0})
+        p.setdefault("users", set())
+        p.setdefault("roles", {})
+        if who:
+            p["users"].add(who)
+            st["active"].add(who)
+        if role:
+            r = p["roles"].setdefault(role, [0, 0.0])
+            r[0] += 1
+            r[1] += total
         p["n"] += 1
         p["t"] += total
         p["g"] += min(google, total)
@@ -114,6 +143,11 @@ def give_back(w: dict) -> None:
                 continue
             for k in ("n", "t", "g", "calls", "cut"):
                 p[k] += v[k]
+            p.setdefault("users", set()).update(v.get("users", set()))
+            for role, (n, t) in v.get("roles", {}).items():
+                r = p.setdefault("roles", {}).setdefault(role, [0, 0.0])
+                r[0] += n
+                r[1] += t
             if v["max"] > p["max"]:
                 p["max"], p["max_at"] = v["max"], v["max_at"]
 
@@ -126,5 +160,27 @@ def rows(w: dict, end_at, app: str) -> list[list]:
         n = max(p["n"], 1)
         avg, g = p["t"] / n, p["g"] / n
         out.append([start, end_at.strftime("%Y-%m-%d %H:%M"), app, page, p["n"], round(avg, 2), round(p["max"], 2),
-                    round(g, 2), round(max(avg - g, 0.0), 2), round(p["calls"] / n, 1), p["max_at"], p["cut"]])
+                    round(g, 2), round(max(avg - g, 0.0), 2), round(p["calls"] / n, 1), p["max_at"], p["cut"],
+                    len(p.get("users", ())), by_role(p.get("roles", {}))])
     return out
+
+
+def by_role(roles: dict) -> str:
+    """'Owner 5 · 3.9 s; Sales 8 · 1.1 s' (slowest role first); '-' when no one is known."""
+    items = sorted(roles.items(), key=lambda kv: (-kv[1][1] / max(kv[1][0], 1), kv[0]))
+    return "; ".join(f"{role} {n} · {t / max(n, 1):.1f} s" for role, (n, t) in items) or "-"
+
+
+# ------------------------------------------------------------------ active users (one number on the Traffic_Log row)
+
+def take_active() -> set:
+    st = _state()
+    with st["lock"]:
+        a, st["active"] = st["active"], set()
+    return a
+
+
+def give_back_active(a: set) -> None:
+    st = _state()
+    with st["lock"]:
+        st["active"] |= a

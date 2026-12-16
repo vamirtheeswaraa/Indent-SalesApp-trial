@@ -53,7 +53,7 @@ from core import page_timing as _pt  # noqa: E402   (17 Dec: how long each page 
 _pt.begin()
 
 
-def _run_timed(nav_) -> None:
+def _run_timed(nav_, who=None) -> None:
     """Run the chosen page and note how long this whole run took (core/page_timing.py). A run cut off by a
     page switch or st.rerun counts as "cut short"; st.stop() is a normal end."""
     cut = False
@@ -63,7 +63,7 @@ def _run_timed(nav_) -> None:
         cut = type(e).__name__ == "RerunException"
         raise
     finally:
-        _pt.end(f"{nav_.title} · /{nav_.url_path}" if nav_.url_path else str(nav_.title), cut)
+        _pt.end(f"{nav_.title} · /{nav_.url_path}" if nav_.url_path else str(nav_.title), cut, who)
 
 
 st.set_page_config(page_title="MT Indent", page_icon="🧾", layout="wide")
@@ -182,7 +182,7 @@ if _avo.is_avo_only(user):
     st.session_state.pop("_go_avo", None)
     _nav = st.navigation({"Avo Monitoring": _avo_pages + _other}, expanded=True)
     avo_page.sidebar(user)
-    _run_timed(_nav)
+    _run_timed(_nav, user)
     st.stop()
 
 # from the plain role text, so the menu never depends on newer User properties
@@ -278,4 +278,4 @@ if st.session_state.pop("_go_avo", False) and "avo" in pages:   # signed in with
 indent_actions.left_page(nav.url_path)   # 10 Dec: leaving the page (phone back) cancels an open PO window
 common.sidebar(user)
 push_ui.prompt(user)   # 26 Nov: ask warehouse / owners to allow PO alerts (browser push)
-_run_timed(nav)
+_run_timed(nav, user)

@@ -28,7 +28,8 @@ HEAD = ["Window start (IST)", "Window end (IST)", "App", "App started",
         "Main requests", "Dispatch requests", "Mapping requests", "Total", "429 retries", "429 gave up",
         "Mapping fallback", "Outage retry / gave up", "Network retry / gave up",
         "All reads", "All writes", "Refused by Google (429)", "Peak minute", "Requests in peak minute",
-        "Peak reads/min", "Peak writes/min", "Per sheet", "Per tab"]
+        "Peak reads/min", "Peak writes/min", "Per sheet", "Per tab",
+        "Active users"]     # 17 Dec (user): added at the END, so rows already written keep their columns
 
 
 
@@ -144,7 +145,7 @@ def _tabs(d: dict) -> str:
     return "; ".join(f"{k.split(':', 1)[1]} · {k.split(':', 1)[0]} {r}r/{w}w" for k, (r, w) in items) or "-"
 
 
-def row(w: dict, end: datetime, app: str) -> list:
+def row(w: dict, end: datetime, app: str, active: int = 0) -> list:
     mins = w["minutes"]
     peak = max(mins.items(), key=lambda kv: (kv[1][0] + kv[1][1], kv[0]), default=("-", [0, 0]))
     q = w.get("q", {})
@@ -156,7 +157,7 @@ def row(w: dict, end: datetime, app: str) -> list:
             f"{q.get('net_retry', 0)} / {q.get('net_gaveup', 0)}",
             w["r"], w["w"], w["refused"], peak[0], peak[1][0] + peak[1][1],
             max((v[0] for v in mins.values()), default=0), max((v[1] for v in mins.values()), default=0),
-            _pairs(w["sheets"]), _tabs(w["tabs"])]
+            _pairs(w["sheets"]), _tabs(w["tabs"]), active]
 
 
 def _take() -> dict:
@@ -200,6 +201,32 @@ def app_name() -> str:
     return "trial" if config.trial_copy() else "live"
 
 
+def ensure_head(ws, head: list[str]) -> str:
+    """17 Dec: a tab made before new columns were added gets the new headings at its END, once.
+
+    Only when the tab's first row is the start of `head` (so nothing someone changed by hand is touched): the
+    missing headings go in the next empty cells of row 1, the tab is widened first if it is too narrow. Rows
+    already written stay as they are (blank under the new headings). Returns what was done."""
+    have = [str(h).strip() for h in ws.row_values(1)]
+    if have == head[:len(have)] and len(have) >= len(head):
+        return "ok"
+    if not have or have != head[:len(have)]:
+        return "left as it is"                     # changed by hand: do not guess
+    if getattr(ws, "col_count", len(head)) < len(head):
+        ws.add_cols(len(head) - ws.col_count)
+    first = len(have) + 1
+    ws.update([head[len(have):]], f"{_col(first)}1:{_col(len(head))}1", value_input_option="RAW")
+    return f"added {', '.join(head[len(have):])}"
+
+
+def _col(n: int) -> str:
+    s = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
 class _Writer:
     def __init__(self, client, sid: str):
         self.client, self.sid, self.ws, self.trimmed = client, sid, None, None
@@ -209,19 +236,31 @@ class _Writer:
         if self.ws is None:
             ss = self.client.open_by_key(self.sid)
             try:
-                self.ws = ss.worksheet(TAB)
-            except Exception:  # noqa: BLE001 - first run: make it
-                self.ws = ss.add_worksheet(TAB, rows=200, cols=len(HEAD))
-                self.ws.append_row(HEAD, value_input_option="RAW")
-                self.ws.freeze(rows=1)
+                ws = ss.worksheet(TAB)
+            except Exception:  # noqa: BLE001 - not there yet
+                ws = None
+            if ws is not None:
+                ensure_head(ws, HEAD)          # an error here: nothing kept, tried again next time
+                self.ws = ws
+                return ws
+            self.ws = ss.add_worksheet(TAB, rows=200, cols=len(HEAD))     # first run: make it
+            self.ws.append_row(HEAD, value_input_option="RAW")
+            self.ws.freeze(rows=1)
         return self.ws
 
     def flush(self) -> str:
         w = _take()
         try:
-            self._tab().append_row(row(w, _now(), app_name()), value_input_option="RAW")
+            from core import page_timing as pt
+            active = pt.take_active()
+        except Exception:  # noqa: BLE001
+            pt, active = None, set()
+        try:
+            self._tab().append_row(row(w, _now(), app_name(), len(active)), value_input_option="RAW")
         except Exception as e:  # noqa: BLE001
             _give_back(w)
+            if pt is not None:
+                pt.give_back_active(active)
             self.ws = None
             return f"not written ({type(e).__name__}); carried to the next row"
         self._trim()
@@ -233,11 +272,16 @@ class _Writer:
         if self.pws is None:
             ss = self.client.open_by_key(self.sid)
             try:
-                self.pws = ss.worksheet(pt.TAB)
-            except Exception:  # noqa: BLE001 - first run: make it
-                self.pws = ss.add_worksheet(pt.TAB, rows=500, cols=len(pt.HEAD))
-                self.pws.append_row(pt.HEAD, value_input_option="RAW")
-                self.pws.freeze(rows=1)
+                ws = ss.worksheet(pt.TAB)
+            except Exception:  # noqa: BLE001 - not there yet
+                ws = None
+            if ws is not None:
+                ensure_head(ws, pt.HEAD)          # an error here: nothing kept, tried again next time
+                self.pws = ws
+                return ws
+            self.pws = ss.add_worksheet(pt.TAB, rows=500, cols=len(pt.HEAD))     # first run: make it
+            self.pws.append_row(pt.HEAD, value_input_option="RAW")
+            self.pws.freeze(rows=1)
         return self.pws
 
     def _pages(self) -> str:

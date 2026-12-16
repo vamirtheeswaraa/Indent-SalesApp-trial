@@ -149,6 +149,7 @@ with an hourly run; the columns after them are new.
 | Peak minute, Requests in peak minute | The busiest minute of the window and its total. |
 | Peak reads/min, Peak writes/min | The most reads (and writes) in any one minute: compare with Google's 60 a minute per account. |
 | Per sheet / Per tab | `main 73r/20w; …` and `Indent_Lines · main 66r/0w; …`, busiest first (`(sheet info)` = tab list, `(changes)` = formatting / structure). |
+| Active users (col. W, 17 Dec) | Different people who opened any page in the window (signed in; a count, no names). Blank on rows written before 17 Dec. |
 
 Cost: ~144 appends a day (≈0.1 a minute) on the same service account; users never wait for it. Rows older than
 30 days are trimmed once a day.
@@ -170,8 +171,17 @@ per click: the numbers are kept in memory and the Traffic_Log writer appends **o
 | Avg app work (s) | The rest: the app's own work (menu, calculations, building the page). High = the page itself is heavy. |
 | Google requests per open | Requests sent by the run; near 0 = served from the app's memory. |
 | Cut short | Runs ended early by a page switch or a rerun (their time still counts). |
+| Users (col. M, 17 Dec) | Different people who opened the page in the window. A count only. |
+| By role (opens · avg s) (col. N, 17 Dec) | Per role (Sales, Warehouse, Owner, Creator, Avo only): opens and their average seconds, slowest role first, e.g. `Owner 5 · 3.9 s; Sales 8 · 1.1 s`. A role with one person describes that person. |
 
 Cost: about one extra append every 10 minutes; users never wait for it.
+
+**New columns go at the end (17 Dec).** Users, By role (Page_Timing M, N) and Active users (Traffic_Log W) were
+added to the right of the existing columns. On its first write after the deploy the app reads each tab's header
+row and, only when it is the start of the expected header (nothing changed by hand), widens the tab and writes the
+missing headings into the next empty cells (`traffic_log.ensure_head`). Rows already written are not touched: they
+are blank under the new headings. No column moves, so filters, formats and formulas keep working. Add any future
+column the same way: at the end of `HEAD`.
 
 #### Reading the Page_Timing rows
 
@@ -192,9 +202,13 @@ Cost: about one extra append every 10 minutes; users never wait for it.
   - *Slowest seconds* far above *Avg seconds*: one slow open (often a 429 retry wait); look at *Slowest at* and that
     minute on Traffic_Log.
 - Few *Opens* (1-2) say little; compare the same page over several windows or a whole morning.
+- **Users and By role**: *Opens* 20 with *Users* 1 is one person clicking; *Users* 20 is what everyone sees. A page
+  slow for one role only (e.g. Owners, who see every city) is a different fix from a page slow for everyone. Read a
+  slow window together with Traffic_Log's *Active users*: many people on at once share one server and one Google
+  allowance, so every page slows down a little.
 - The times are the server's: the browser needs a little longer to draw the page (about 0.1-0.5 s more).
 
-**Worked example** (first rows on live, 16 Dec 2026, a minute after a reboot):
+**Worked example** (first rows on live, 16 Dec 2026, a minute after a reboot; before the Users / By role columns):
 
 | Page | Opens | Avg s | Slowest s | Waiting for Google (s) | App work (s) | Google requests per open | Cut short |
 |---|---|---|---|---|---|---|---|
@@ -272,7 +286,7 @@ fields.
 - `app.py`: the `?hourly=run` handler adds `quota_report()` to the `HOURLY-RESULT` line.
 - `core/sheets.py`: `SHEET_STATS`, `_count_sheet`, `_install_sheet_counter`, `sheet_report` (per sheet, 16 Dec).
 - `core/traffic_log.py`: `note`, `tab_of`, `row`, `start` (the 10-minute writer); fed by `sheets._log_traffic`.
-- `core/page_timing.py`: `begin` / `end` (called by `app.py`), `add_google` (fed by the same gspread hook and `sheets._wait`), `rows` (written by the Traffic_Log writer to `Page_Timing`).
+- `core/page_timing.py`: `begin` / `end` (called by `app.py`), `add_google` (fed by the same gspread hook and `sheets._wait`), `rows` (written by the Traffic_Log writer to `Page_Timing`), `take_active` (Active users on Traffic_Log). `traffic_log.ensure_head` adds new headings at the end of an existing tab.
 - `core/sheet_registry.py`: `SHEETS`, `NEEDS`, `label`, `check_tabs`, `daily_tab_check`; `app.py` adds the
   `tabs:` part to the line at the 8 AM run.
 - Tests: `tests/test_google_backend.py` (the `quota` tests), `tests/test_sheet_registry.py` (register, push

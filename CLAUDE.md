@@ -1383,6 +1383,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   "MT Indent - Traffic Log" sheet (one append): opens, avg / slowest seconds, waiting for Google, app work, Google
   requests per open, cut short. Survives reboots like Traffic_Log (at most 10 minutes lost). Measurement only.
   See `docs/sheets-monitoring.md`.
+- **17 Dec (user): Users, By role, Active users**, added at the END of each tab (Page_Timing M "Users", N "By role
+  (opens · avg s)"; Traffic_Log W "Active users"); counts only, never a name or e-mail. The writer adds missing
+  headings to an existing tab once (`traffic_log.ensure_head`; only when row 1 is the start of `HEAD`); older rows
+  stay blank there. New log columns always go at the end of `HEAD`.
 
 ### 16 Dec (user-approved preview, live + trial): Delete indent on the card; Chennai one indent per facility
 

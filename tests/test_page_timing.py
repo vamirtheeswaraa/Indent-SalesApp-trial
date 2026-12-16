@@ -13,9 +13,11 @@ from core import traffic_log as tl
 @pytest.fixture(autouse=True)
 def _clean():
     pt.take()
+    pt.take_active()
     pt._state()["local"].t0 = None
     yield
     pt.take()
+    pt.take_active()
     pt._state()["local"].t0 = None
 
 
@@ -91,6 +93,9 @@ def test_the_ten_minute_writer_appends_page_rows_once(monkeypatch):
         def col_values(self, i):
             return []
 
+        def row_values(self, i):
+            return list(pt.HEAD if self.name == pt.TAB else tl.HEAD)
+
         def freeze(self, **k):
             pass
 
@@ -121,6 +126,9 @@ def test_a_failed_page_write_keeps_the_rows(monkeypatch):
         def col_values(self, i):
             return []
 
+        def row_values(self, i):
+            return []                      # an empty header row: left as it is
+
     class Client:
         def open_by_key(self, sid):
             class SS:
@@ -142,3 +150,83 @@ def test_google_requests_and_retry_waits_reach_the_page(monkeypatch):
     pt.end("Home")
     p = pt.take()["pages"]["Home"]
     assert p["calls"] == 1 and p["g"] == pytest.approx(min(4.25, p["t"]))
+
+
+# ------------------------------------------------------------------ 17 Dec: users, roles, active users, new headings
+
+class U:
+    def __init__(self, email, role):
+        self.email, self.role = email, role
+
+
+def test_users_and_by_role_per_page_and_no_email_in_the_row():
+    pt.record("Dashboard", 1.0, 0, 0, user=U("a@x.in", "sales"))
+    pt.record("Dashboard", 1.2, 0, 0, user=U("A@x.in", "sales"))        # same person, other case
+    pt.record("Dashboard", 4.0, 0, 0, user=U("b@x.in", "owner"))
+    pt.record("Dashboard", 5.0, 0, 0, user=U("c@x.in", "owner_full"))
+    pt.record("Home", 1.0, 0, 0, user=U("d@x.in", "avo"))
+    w = pt.take()
+    rows = {r[3]: dict(zip(pt.HEAD, r)) for r in pt.rows(w, datetime(2026, 12, 17, 9, 10, tzinfo=tl.IST), "live")}
+    d = rows["Dashboard"]
+    assert d["Users"] == 3 and d["Opens"] == 4
+    assert d["By role (opens · avg s)"] == "Creator 1 · 5.0 s; Owner 1 · 4.0 s; Sales 2 · 1.1 s"
+    assert rows["Home"]["By role (opens · avg s)"] == "Avo only 1 · 1.0 s"
+    assert "@" not in str(list(rows.values()))
+    assert len(pt.HEAD) == len(rows["Home"])
+    assert pt.take_active() == {"a@x.in", "b@x.in", "c@x.in", "d@x.in"} and pt.take_active() == set()
+
+
+def test_no_user_known_gives_dash_and_zero():
+    pt.record("Start", 0.3, 0, 0)
+    r = dict(zip(pt.HEAD, pt.rows(pt.take(), datetime(2026, 12, 17, 9, 10, tzinfo=tl.IST), "live")[0]))
+    assert r["Users"] == 0 and r["By role (opens · avg s)"] == "-"
+
+
+def test_users_kept_when_rows_are_given_back():
+    pt.record("Home", 1.0, 0, 0, user=U("a@x.in", "sales"))
+    w = pt.take()
+    pt.record("Home", 2.0, 0, 0, user=U("b@x.in", "owner"))
+    pt.give_back(w)
+    p = pt.take()["pages"]["Home"]
+    assert len(p["users"]) == 2 and p["roles"] == {"Sales": [1, 1.0], "Owner": [1, 2.0]}
+
+
+class HeadWS:
+    def __init__(self, head, cols):
+        self.head, self.col_count, self.calls = list(head), cols, []
+
+    def row_values(self, i):
+        return list(self.head)
+
+    def add_cols(self, n):
+        self.calls.append(("add_cols", n))
+        self.col_count += n
+
+    def update(self, values, rng, **k):
+        self.calls.append(("update", rng, values))
+        self.head += values[0]
+
+
+def test_new_headings_go_at_the_end_once():
+    old = pt.HEAD[:12]                              # the tab as made on 16 Dec (A..L)
+    ws = HeadWS(old, 12)
+    assert tl.ensure_head(ws, pt.HEAD) == "added Users, By role (opens · avg s)"
+    assert ws.calls == [("add_cols", 2), ("update", "M1:N1", [["Users", "By role (opens · avg s)"]])]
+    assert ws.head == pt.HEAD
+    assert tl.ensure_head(ws, pt.HEAD) == "ok" and len(ws.calls) == 2      # nothing more the next time
+
+    tws = HeadWS(tl.HEAD[:22], 30)                  # Traffic_Log A..V, already wide enough
+    assert tl.ensure_head(tws, tl.HEAD) == "added Active users"
+    assert tws.calls == [("update", "W1:W1", [["Active users"]])]
+
+
+def test_a_heading_changed_by_hand_is_left_alone():
+    ws = HeadWS(["Window start (IST)", "My own column"], 12)
+    assert tl.ensure_head(ws, pt.HEAD) == "left as it is" and ws.calls == []
+
+
+def test_traffic_row_carries_active_users_last():
+    w = tl._new()
+    r = tl.row(w, datetime(2026, 12, 17, 9, 10, tzinfo=tl.IST), "live", 7)
+    assert len(r) == len(tl.HEAD) and r[-1] == 7 and tl.HEAD[-1] == "Active users"
+    assert tl.HEAD[:22][-1] == "Per tab"                                  # the old columns did not move
