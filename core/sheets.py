@@ -372,13 +372,65 @@ def retried(src: str, fn, *args, **kwargs):
         raise err
 
 
+# Per sheet (16 Dec): every request the app sends to Google Sheets, counted per spreadsheet at the one place
+# all of them pass (gspread's HTTPClient.request), so a sheet added later is counted without any extra code.
+# GET = read, anything else = write. Each retry is its own request, as Google counts it. The short names come
+# from core/sheet_registry.py; an unregistered sheet shows as "unlisted:<first 6 of its ID>".
+SHEET_STATS: dict[str, list[int]] = {}     # short name -> [reads, writes]
+_SHEET_URL = re.compile(r"/spreadsheets/([A-Za-z0-9_-]{20,})")
+
+
+def _count_sheet(method: str, url: str) -> None:
+    try:
+        m = _SHEET_URL.search(str(url or ""))
+        if not m:
+            return
+        from core import sheet_registry
+        name = sheet_registry.label(m.group(1))
+        SHEET_STATS.setdefault(name, [0, 0])[0 if str(method).upper() == "GET" else 1] += 1
+    except Exception:  # noqa: BLE001 - counting never gets in the way of a request
+        pass
+
+
+def _install_sheet_counter() -> None:
+    """Wrap gspread's single request method once per process (measurement only; same call, same answer)."""
+    try:
+        from gspread.http_client import HTTPClient
+    except Exception:  # noqa: BLE001
+        return
+    if getattr(HTTPClient.request, "_mt_counted", False):
+        return
+    orig = HTTPClient.request
+
+    def request(self, method, endpoint, *args, **kwargs):
+        _count_sheet(method, endpoint)
+        return orig(self, method, endpoint, *args, **kwargs)
+
+    request._mt_counted = True
+    request.__wrapped__ = orig
+    HTTPClient.request = request
+
+
+_install_sheet_counter()
+
+
+def sheet_report(reset: bool = True) -> str:
+    """'quota_sheets=main:120r/30w;ops_blr:8r/4w;...' busiest first."""
+    items = sorted(SHEET_STATS.items(), key=lambda kv: (-(kv[1][0] + kv[1][1]), kv[0]))
+    if reset:
+        SHEET_STATS.clear()
+    body = ";".join(f"{k}:{r}r/{w}w" for k, (r, w) in items)
+    return f"quota_sheets={body or '-'}"
+
+
 def quota_report(reset: bool = True) -> str:
     """Compact summary for the hourly result line."""
     s = dict(QUOTA_STATS)
     if reset:
         for k in QUOTA_STATS:
             QUOTA_STATS[k] = 0
-    return " ".join(f"quota_{k}={v}" for k, v in s.items()) + " " + tab_report(reset)
+    return (" ".join(f"quota_{k}={v}" for k, v in s.items()) + " " + tab_report(reset)
+            + " " + sheet_report(reset))
 
 
 class GoogleBackend(_Base):

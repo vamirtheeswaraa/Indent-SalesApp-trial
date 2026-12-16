@@ -74,6 +74,7 @@ The line is built **after** the e-mail has been sent; it is never part of the e-
 | `quota_net_gaveup` | **Connection dropped or timed out** → the request did not happen. | Main path or dispatch after all retries, or mapping at once. |
 
 | `quota_tabs` | **Per tab** (9 Dec): requests to each tab, split into reads (`r`) and writes (`w`), busiest first. | See "Per-tab counts" below. |
+| `quota_sheets` | **Per spreadsheet** (16 Dec): every request to each Google Sheet the app touches, reads (`r` = GET) and writes (`w`), busiest first, by the short names of `core/sheet_registry.py`. | See "Per-sheet counts" below. |
 
 ### Per-tab counts (`quota_tabs`)
 
@@ -117,6 +118,29 @@ total = quota_calls + quota_calls_dispatch + quota_calls_mapping
 
 `quota_calls` keeps its original meaning (main path only) so that reports from before and after
 these fields were added can be compared.
+
+### Per-sheet counts (`quota_sheets`)
+
+`quota_sheets=main:120r/30w;ops_blr:8r/4w;prod_mum:2r/3w;…` counts **every** request the app sent to
+Google Sheets since the last report, per spreadsheet. It is counted at the one place all of them pass,
+gspread's `HTTPClient.request` (`sheets._install_sheet_counter`), so the main path, the dispatch sync,
+New Mapping, the production masters (`core/auto_sheet.py`) and Avo Monitoring (`core/avo.py`) are all in it,
+including the last two, which no other counter sees. Each retry is its own request, as Google counts it. A
+sheet that is not in the register shows as `unlisted:<first 6 of its ID>`; add it to the register.
+
+### The 8 AM tab check (`tabs:`)
+
+Once a day, at the 8 AM hourly run (7:50-8:59 IST, once per day per app process), the result line gets
+`tabs: all present (12 sheets)` or `tabs: MISSING prod_hyd:"Auto" | cannot open ops_mum (403)`: the tabs the app
+needs (`sheet_registry.NEEDS` + each city's dispatch / production tab from the settings; a dispatch tab counts
+as present by its gid even after a rename) and the sheets it cannot open. Cost: one small metadata read per
+sheet (tab names only), about 12 reads a day.
+
+### The sheet register and the push check
+
+`core/sheet_registry.py` lists every spreadsheet (short name, default ID, what it is). `tests/test_sheet_registry.py`
+(GitHub App checks, every push and PR) fails when the code names a sheet ID that is not registered, a
+registered sheet has no row in `docs/sheets/sheet-inventory.md`, or code calls the Sheets API around gspread.
 
 ## Which period a report covers
 
@@ -164,4 +188,8 @@ fields.
 - `core/mapping_sheet.py`: each direct Google request goes through `counted("mapping", …)`, which passes the result or the same error on
   unchanged.
 - `app.py`: the `?hourly=run` handler adds `quota_report()` to the `HOURLY-RESULT` line.
-- Tests: `tests/test_google_backend.py` (the `quota` tests).
+- `core/sheets.py`: `SHEET_STATS`, `_count_sheet`, `_install_sheet_counter`, `sheet_report` (per sheet, 16 Dec).
+- `core/sheet_registry.py`: `SHEETS`, `NEEDS`, `label`, `check_tabs`, `daily_tab_check`; `app.py` adds the
+  `tabs:` part to the line at the 8 AM run.
+- Tests: `tests/test_google_backend.py` (the `quota` tests), `tests/test_sheet_registry.py` (register, push
+  check, per-sheet counts, tab check).

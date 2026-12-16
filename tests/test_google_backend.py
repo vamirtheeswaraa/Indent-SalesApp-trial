@@ -439,7 +439,8 @@ def test_quota_report_keeps_old_fields_first_and_stays_green(monkeypatch):
     assert names[:4] == ["quota_calls", "quota_retry", "quota_gaveup", "quota_mapping_fallback"]
     assert names[4:] == ["quota_calls_dispatch", "quota_calls_mapping", "quota_down_retry",
                          "quota_down_gaveup", "quota_net_retry", "quota_net_gaveup",
-                         "quota_tabs"]                    # 9 Dec: per-tab tally, always last
+                         "quota_tabs",                    # 9 Dec: per-tab tally
+                         "quota_sheets"]                  # 16 Dec: per-sheet tally, always last
     line = f"HOURLY-RESULT: nothing to do | dispatch sheet: ok: up to date | {rep}"
     assert "failed" not in line and " error " not in f" {line} "
 
@@ -458,7 +459,7 @@ def test_tab_counter_splits_reads_and_writes_per_tab(gb, monkeypatch):
     assert t["Access"] == [2, 2] and t["Indent_Lines"] == [1, 0]
     assert sum(r + w for r, w in t.values()) >= sheets.QUOTA_STATS["calls"] - t.get("(sheet info)", [0, 0])[0]
     rep = sheets.quota_report()
-    tabs = rep.split("quota_tabs=")[1].split(";")
+    tabs = rep.split("quota_tabs=")[1].split()[0].split(";")
     assert tabs[0] == "Access:2r/2w" and "Indent_Lines:1r/0w" in tabs      # busiest first
     assert sheets.TAB_STATS == {} and sheets.tab_report() == "quota_tabs=-"
     assert "failed" not in rep and " error " not in f" {rep} "

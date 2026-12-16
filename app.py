@@ -84,8 +84,11 @@ if st.query_params.get("hourly") == "run":
     except Exception as _e:  # noqa: BLE001 - reported back to the workflow log
         _txt = f"error {type(_e).__name__}: {_e}"
     from core import dispatch_sync as _ds
+    from core import sheet_registry as _reg
     from core.sheets import quota_report
-    _txt = (_txt or "nothing to do") + f" | dispatch sheet: {_ds.sync()} | {quota_report()}"
+    _tabs = _reg.daily_tab_check()     # 16 Dec: once a day (8 AM run): tabs the app needs, still there?
+    _txt = ((_txt or "nothing to do") + f" | dispatch sheet: {_ds.sync()}" + (f" | {_tabs}" if _tabs else "")
+            + f" | {quota_report()}")
     st.text(f"HOURLY-RESULT: {_txt}")
     st.stop()
 

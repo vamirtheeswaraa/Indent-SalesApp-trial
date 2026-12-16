@@ -26,6 +26,16 @@ The live user list and e-mail lists are NOT kept here (this repo is public); see
 > minutes). If you cannot, say so in the plan and mark every schema claim as
 > unconfirmed rather than presenting a stale tab list as a checked one.
 
+> **Adding a Google Sheet to the code? Register it in the same change.** Every spreadsheet the app
+> opens must be listed in **`core/sheet_registry.py`** (`SHEETS`: a short name such as `ops_pun`, its ID,
+> what it is; plus any tabs the app needs in `NEEDS`) **and** have a row in
+> **`docs/sheets/sheet-inventory.md`** (the row must show the start of the ID). If you forget,
+> `python -m pytest -q` fails with *"A Google Sheet in the code is not in the sheet register"* and names
+> the ID and file: add those two lines and run the tests again. Run the tests **before** pushing: GitHub
+> runs the same check after a push to `main` (red ✗ + e-mail), but by then the code is already on `main`.
+> Every request to a registered sheet is counted in the hourly line (`quota_sheets=`), and the 8 AM run
+> reports missing tabs (`tabs:`). See `docs/sheets-monitoring.md`.
+
 ---
 
 ## 1. What the app is
@@ -1341,3 +1351,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **PTP Hyderabad** facilities **Packhouse** (default), **DP World**, **Bulk Facility**, **SL Veggies** (`config.facilities` default;
   with a store step like Chennai / Delhi, not direct facilities). A `facilities` secret, if set, wins over this default.
+### 16 Dec (user-approved plan): sheet register, traffic per sheet, 8 AM tab check
+
+- **Every Google Sheet the app touches is in `core/sheet_registry.py`** (`SHEETS`: short name, default ID, what it
+  is; 12 on 16 Dec, incl. the Hyderabad ops + production sheets added 15 Dec). **Adding a sheet = a line there + a
+  row in `docs/sheets/sheet-inventory.md`**: `tests/test_sheet_registry.py` (GitHub App checks) fails otherwise.
+- **Traffic per sheet**: every Sheets request is counted at gspread's `HTTPClient.request` (`sheets._install_sheet_counter`),
+  so the hourly result line ends with `quota_sheets=main:…r/…w;ops_blr:…` (incl. the production masters and Avo,
+  which no other counter saw). Measurement only: same request, same answer.
+- **8 AM run, once a day**: `tabs: all present (12 sheets)` or `tabs: MISSING <sheet>:"<tab>" | cannot open …`
+  (`sheet_registry.daily_tab_check`; tabs in `NEEDS` + each city's dispatch / production tab). ~12 small reads a day.
+
