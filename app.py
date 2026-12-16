@@ -117,6 +117,20 @@ def _views_once() -> bool:
 
 
 _views_once()
+
+
+@st.cache_resource(show_spinner=False)
+def _traffic_log_once() -> bool:
+    """16 Dec: start the 10-minute Traffic_Log writer once per server process (core/traffic_log.py)."""
+    try:
+        from core import traffic_log
+        from core.sheets import get_backend
+        return traffic_log.start(get_backend())
+    except Exception:  # noqa: BLE001 - measurement never stops the app
+        return False
+
+
+_traffic_log_once()
 # every address the app has ever had: signed out they show the sign-in form, signed in an
 # address this user has no page for goes to his first page (no "Page not found", 21 Nov)
 GATE_PATHS = ("dashboard", "home", "indent", "bulk-indents", "delivery-times", "upload-po", "upload-po-new", "tracker", "indents", "production",

@@ -36,6 +36,7 @@ SHEETS: dict[str, tuple[str, str]] = {
     "prod_chn": ("1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "03CHN_Production Actual Master"),
     "prod_hyd": ("1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "04HYD_Production Actual Master"),
     "avo": ("1UrUFxv4qrQfmTs3U7l9NQeWhFlVdG-PV1sBQde0PVwk", "Avo Monitoring Master"),
+    "traffic": ("19vcCfjjKEFCRKfPsS8rDWHZVJabVjkLz2Tl3EpTxRC8", "MT Indent - Traffic Log (Google traffic every 10 min)"),
 }
 
 # Tabs the app needs to find by name, per sheet (the team keeps them; the app cannot work without them).
@@ -86,6 +87,11 @@ def _configured() -> dict[str, str]:
     except Exception:  # noqa: BLE001
         pass
     try:
+        from core import traffic_log
+        out[traffic_log.sheet_id()] = "traffic"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         from core import avo
         out[avo.sheet_id()] = "avo"
     except Exception:  # noqa: BLE001
@@ -95,20 +101,51 @@ def _configured() -> dict[str, str]:
 
 
 def labels() -> dict[str, str]:
-    """{spreadsheet ID: short name}: the defaults above, then the running settings on top (kept 10 minutes)."""
+    """{spreadsheet ID: short name} of the REGISTERED sheets, plus the sheet this app runs on as "main" (the trial
+    copy's own sheet). A sheet a secret adds or moves without a line in SHEETS is NOT given a name: it shows as
+    `unlisted:<first 6>` in the traffic counts and is named in the 8 AM line (`unregistered`). Kept 10 minutes."""
     if time.time() - _CACHE["at"] > 600 or not _CACHE["map"]:
         m = {sid: name for name, (sid, _) in SHEETS.items()}
-        m.update(_configured())
+        try:
+            from core import config
+            if config.sheet_id() and config.sheet_id() not in m:
+                m[config.sheet_id()] = "main"
+                m[config.LIVE_SHEET_ID] = "live_main"
+        except Exception:  # noqa: BLE001
+            pass
         _CACHE.update(at=time.time(), map=m)
     return _CACHE["map"]
+
+
+SEEN_UNLISTED: set[str] = set()     # IDs the app sent requests to that are not in the register (since start)
 
 
 def label(sheet_id: str) -> str:
     """The short name of a spreadsheet for the traffic counters; `unlisted:<first 6>` when it is not registered."""
     try:
-        return labels().get(sheet_id) or f"unlisted:{sheet_id[:6]}"
+        name = labels().get(sheet_id)
+        if name:
+            return name
+        SEEN_UNLISTED.add(sheet_id)
     except Exception:  # noqa: BLE001 - counting must never break a request
-        return f"unlisted:{sheet_id[:6]}"
+        pass
+    return f"unlisted:{sheet_id[:6]}"
+
+
+def unregistered() -> list[str]:
+    """Sheets in use that are not in SHEETS: set by a secret only (no code change, so the push check cannot see
+    them), or met in a request. ['ops_pun 1AbCdE (setting)', '1XyZab (used)']."""
+    known = {sid for sid, _ in SHEETS.values()}
+    out, said = [], set()
+    try:
+        for sid, name in _configured().items():
+            if sid not in known and name not in {"main", "live_main"}:
+                out.append(f"{name} {sid[:6]} (setting)")
+                said.add(sid)
+    except Exception:  # noqa: BLE001
+        pass
+    out += [f"{sid[:6]} (used)" for sid in sorted(SEEN_UNLISTED - said - known)]
+    return out
 
 
 # ------------------------------------------------------------------ the 8 AM missing-tab check
@@ -203,6 +240,8 @@ def daily_tab_check(now: datetime | None = None) -> str:
         if client is None:
             return "tabs: skipped (no Google connection)"
         fields = {"fields": "sheets.properties(title,sheetId)"}     # tab names only: a small answer
-        return check_tabs(lambda sid: client.http_client.fetch_sheet_metadata(sid, params=fields))
+        line = check_tabs(lambda sid: client.http_client.fetch_sheet_metadata(sid, params=fields))
+        extra = unregistered()
+        return line + (" | NOT IN REGISTER: " + "; ".join(extra) if extra else "")
     except Exception as e:  # noqa: BLE001
         return f"tabs: check failed ({type(e).__name__})"

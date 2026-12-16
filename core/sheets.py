@@ -392,6 +392,20 @@ def _count_sheet(method: str, url: str) -> None:
         pass
 
 
+def _log_traffic(method, url, args, kwargs, status) -> None:
+    """The same request for the 10-minute Traffic_Log (core/traffic_log.py), with its answer code."""
+    try:
+        m = _SHEET_URL.search(str(url or ""))
+        if not m:
+            return
+        from core import sheet_registry, traffic_log
+        params = kwargs.get("params", args[0] if len(args) > 0 else None)
+        body = kwargs.get("json", args[2] if len(args) > 2 else None)
+        traffic_log.note(sheet_registry.label(m.group(1)), method, url, params, body, int(status or 0))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _install_sheet_counter() -> None:
     """Wrap gspread's single request method once per process (measurement only; same call, same answer)."""
     try:
@@ -404,7 +418,16 @@ def _install_sheet_counter() -> None:
 
     def request(self, method, endpoint, *args, **kwargs):
         _count_sheet(method, endpoint)
-        return orig(self, method, endpoint, *args, **kwargs)
+        status = 200
+        try:
+            resp = orig(self, method, endpoint, *args, **kwargs)
+            status = getattr(resp, "status_code", 200)
+            return resp
+        except Exception as e:  # noqa: BLE001 - noted, then passed on unchanged
+            status = getattr(getattr(e, "response", None), "status_code", 0) or 0
+            raise
+        finally:
+            _log_traffic(method, endpoint, args, kwargs, status)
 
     request._mt_counted = True
     request.__wrapped__ = orig
@@ -427,6 +450,11 @@ def quota_report(reset: bool = True) -> str:
     """Compact summary for the hourly result line."""
     s = dict(QUOTA_STATS)
     if reset:
+        try:                                          # 16 Dec: the 10-minute Traffic_Log keeps these counts
+            from core import traffic_log
+            traffic_log.absorb_reset(s)
+        except Exception:  # noqa: BLE001
+            pass
         for k in QUOTA_STATS:
             QUOTA_STATS[k] = 0
     return (" ".join(f"quota_{k}={v}" for k, v in s.items()) + " " + tab_report(reset)

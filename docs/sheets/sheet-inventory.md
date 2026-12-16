@@ -28,6 +28,7 @@ estate they cover.
 | 10 | `1UrUFxv4qrQ…de0PVwk` | **Avo Monitoring Master** — its own data, incl. photos | Read + write (Editor), `Avo_*` tabs only | `core/avo.py` |
 | 11 | `1zkGzZh5…uia4dY4` | **04aHYD FF Ops - Tracker** (Hyderabad; added to the code 15 Dec) | Write one tab | `core/dispatch_sync.py` |
 | 12 | `1zz1Bsr-…rN6K1v7M` | **04HYD_Production Actual Master** (tab "Auto"; added to the code 15 Dec) | Write, **with formulas** | `core/auto_sheet.py` |
+| 13 | `19vcCfjj…l3EpTxRC8` | **MT Indent - Traffic Log** (16 Dec; owned by the MT Direct Sales lead, not the team Drive) | Write one tab, `Traffic_Log`, one row every 10 min | `core/traffic_log.py` |
 
 **The register (16 Dec).** Every sheet above is also listed in `core/sheet_registry.py` with a short name
 (`main`, `mapping`, `ops_blr` … `ops_hyd`, `prod_blr` … `prod_hyd`, `avo`). GitHub's App checks fail when the

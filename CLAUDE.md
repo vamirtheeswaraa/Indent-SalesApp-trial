@@ -1362,3 +1362,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **8 AM run, once a day**: `tabs: all present (12 sheets)` or `tabs: MISSING <sheet>:"<tab>" | cannot open …`
   (`sheet_registry.daily_tab_check`; tabs in `NEEDS` + each city's dispatch / production tab). ~12 small reads a day.
 
+### 16 Dec evening (user): Traffic_Log every 10 minutes, in its own sheet
+
+- The in-memory counters were wiped by every reboot (7-8 on 16 Dec) and the hourly line covers only 8 AM-2 PM. Now
+  `core/traffic_log.py` notes every Sheets request (same gspread hook) and a background thread appends ONE row every
+  10 minutes to tab `Traffic_Log` of **"MT Indent - Traffic Log"** `19vcCfjjKEFCRKfPsS8rDWHZVJabVjkLz2Tl3EpTxRC8`
+  (owned by the user, service account Editor; secret `traffic_log_sheet_id`; register `traffic`; trial: off unless
+  the secret is set). Columns: window, app, app started (a reboot shows), reads, writes, refused (429), peak minute,
+  peak reads/min, peak writes/min, per sheet, per tab. ~144 writes a day; never blocks a user; a failed write is
+  carried to the next row; 30 days kept. See `docs/sheets-monitoring.md`.
+- Google's limit is per **service account** (60 reads + 60 writes a minute), shared by every sheet; the project allows
+  300. A second service account (same project) would add 60 more: decide from what Traffic_Log shows.
+

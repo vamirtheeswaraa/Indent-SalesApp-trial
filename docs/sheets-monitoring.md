@@ -128,12 +128,40 @@ New Mapping, the production masters (`core/auto_sheet.py`) and Avo Monitoring (`
 including the last two, which no other counter sees. Each retry is its own request, as Google counts it. A
 sheet that is not in the register shows as `unlisted:<first 6 of its ID>`; add it to the register.
 
+### The 10-minute Traffic_Log (16 Dec)
+
+The counters above live in the app's memory, so a reboot wipes them, and the hourly line only covers
+8 AM-2 PM. So every request is also noted by `core/traffic_log.py` (from the same gspread hook), and every
+10 minutes a background thread appends **one row** to the tab `Traffic_Log` of the sheet "MT Indent - Traffic
+Log" (secret `traffic_log_sheet_id`; register name `traffic`; the trial copy writes nothing unless the secret
+is set). A reboot loses at most the last 10 minutes.
+
+The first columns are the **Run log of the "Google Sheets traffic log" doc**, so a row compares one to one
+with an hourly run; the columns after them are new.
+
+| Column | Meaning |
+|---|---|
+| Window start / end (IST) | The 10 minutes the row covers. Longer when an earlier row could not be written (its counts are carried, never lost). |
+| App / App started | live or trial; when this server process started: a new value = a reboot or restart. |
+| Main / Dispatch / Mapping requests, Total, 429 retries, 429 gave up, Mapping fallback, Outage and Network retry / gave up | As in the doc's Run log and the hourly line (`quota_calls`, `quota_calls_dispatch`, `quota_calls_mapping`, `quota_retry`, …), for these 10 minutes. Not wiped by the hourly reset. |
+| All reads / All writes | Every request to every sheet (GET = read), retries included, as Google counts them: also the production masters and Avo, which the columns before do not see. |
+| Refused by Google (429) | Requests Google answered "too many requests". |
+| Peak minute, Requests in peak minute | The busiest minute of the window and its total. |
+| Peak reads/min, Peak writes/min | The most reads (and writes) in any one minute: compare with Google's 60 a minute per account. |
+| Per sheet / Per tab | `main 73r/20w; …` and `Indent_Lines · main 66r/0w; …`, busiest first (`(sheet info)` = tab list, `(changes)` = formatting / structure). |
+
+Cost: ~144 appends a day (≈0.1 a minute) on the same service account; users never wait for it. Rows older than
+30 days are trimmed once a day.
+
 ### The 8 AM tab check (`tabs:`)
 
 Once a day, at the 8 AM hourly run (7:50-8:59 IST, once per day per app process), the result line gets
 `tabs: all present (12 sheets)` or `tabs: MISSING prod_hyd:"Auto" | cannot open ops_mum (403)`: the tabs the app
 needs (`sheet_registry.NEEDS` + each city's dispatch / production tab from the settings; a dispatch tab counts
-as present by its gid even after a rename) and the sheets it cannot open. Cost: one small metadata read per
+as present by its gid even after a rename) and the sheets it cannot open. It also adds
+`NOT IN REGISTER: ops_pun 1AbCdE (setting); 1XyZab (used)` for a sheet that a **secret** adds or moves (no code
+change, so the push check cannot see it) or that the app sent requests to without it being registered; such a
+sheet is counted as `unlisted:<first 6>` in `quota_sheets` and the Traffic_Log until it is registered. Cost: one small metadata read per
 sheet (tab names only), about 12 reads a day.
 
 ### The sheet register and the push check
@@ -189,6 +217,7 @@ fields.
   unchanged.
 - `app.py`: the `?hourly=run` handler adds `quota_report()` to the `HOURLY-RESULT` line.
 - `core/sheets.py`: `SHEET_STATS`, `_count_sheet`, `_install_sheet_counter`, `sheet_report` (per sheet, 16 Dec).
+- `core/traffic_log.py`: `note`, `tab_of`, `row`, `start` (the 10-minute writer); fed by `sheets._log_traffic`.
 - `core/sheet_registry.py`: `SHEETS`, `NEEDS`, `label`, `check_tabs`, `daily_tab_check`; `app.py` adds the
   `tabs:` part to the line at the 8 AM run.
 - Tests: `tests/test_google_backend.py` (the `quota` tests), `tests/test_sheet_registry.py` (register, push

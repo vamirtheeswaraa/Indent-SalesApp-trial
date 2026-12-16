@@ -12,8 +12,14 @@ from core import sheets
 
 ROOT = Path(__file__).resolve().parent.parent
 CODE = [ROOT / "app.py", *sorted((ROOT / "core").rglob("*.py")), *sorted((ROOT / "pages_src").rglob("*.py")),
-        *sorted((ROOT / "scripts").rglob("*.py"))]
-SHEET_ID = re.compile(r"""["'](1[A-Za-z0-9_-]{40,46})["']""")
+        *sorted((ROOT / "scripts").rglob("*.py")), *sorted((ROOT / "pages_src").rglob("*.html")),
+        *sorted((ROOT / ".github" / "workflows").glob("*.yml")), *sorted((ROOT / ".streamlit").glob("*.example"))]
+# a spreadsheet ID: 40-46 letters / digits / - / _, in quotes or inside a sheet link (".../spreadsheets/d/<id>/")
+SHEET_ID = re.compile(r"""(?:["'=]|/spreadsheets/d/)([A-Za-z0-9_-]{40,46})(?=["'/?#\s]|$)""")
+
+
+def _looks_like_id(s: str) -> bool:
+    return bool(re.search(r"[0-9]", s) and re.search(r"[A-Z]", s) and re.search(r"[a-z]", s))
 DOC = ROOT / "docs" / "sheets" / "sheet-inventory.md"
 
 
@@ -22,7 +28,7 @@ def _ids_in_code() -> dict[str, str]:
     found = {}
     for f in CODE:
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-            for sid in SHEET_ID.findall(line):
+            for sid in filter(_looks_like_id, SHEET_ID.findall(line)):
                 found.setdefault(sid, f"{f.relative_to(ROOT)}:{n}")
     return found
 
@@ -104,12 +110,25 @@ def test_counter_is_installed_once_and_hourly_line_carries_it():
     assert "quota_sheets=" in sheets.quota_report()
 
 
-def test_labels_follow_the_running_settings(monkeypatch):
-    monkeypatch.setattr(reg, "_configured", lambda: {"1MovedByASecretXXXXXXXXXXXXXXXXXXXXXXXXXXX": "ops_blr"})
+def test_a_sheet_set_by_a_secret_only_is_flagged(monkeypatch):
+    """A secret can add a sheet without any code change (so no push check sees it): it is counted as
+    unlisted and named in the 8 AM line until it is registered."""
+    new = "1PuneOpsTrackerViaSecretAbCdEfGhIjKlMnOpQ"
+    monkeypatch.setattr(reg, "_configured", lambda: {new: "ops_pun", reg.SHEETS["main"][0]: "main"})
     reg._CACHE.update(at=0.0, map={})
-    assert reg.label("1MovedByASecretXXXXXXXXXXXXXXXXXXXXXXXXXXX") == "ops_blr"
+    reg.SEEN_UNLISTED.clear()
+    assert reg.label(new) == "unlisted:1PuneO"
     assert reg.label(reg.SHEETS["prod_hyd"][0]) == "prod_hyd"
+    assert reg.label("1SomethingElseNobodyKnowsAbCdEfGhIjKlMnOp") == "unlisted:1Somet"
+    assert reg.unregistered() == ["ops_pun 1PuneO (setting)", "1Somet (used)"]
+    reg.SEEN_UNLISTED.clear()
     reg._CACHE.update(at=0.0, map={})
+
+
+def test_push_check_finds_ids_in_links_too():
+    line = 'URL = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit"'
+    assert list(filter(_looks_like_id, SHEET_ID.findall(line))) == ["1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd"]
+    assert list(filter(_looks_like_id, SHEET_ID.findall('x = "' + "-" * 44 + '"'))) == []
 
 
 def test_default_settings_name_each_city_sheet():
