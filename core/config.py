@@ -455,7 +455,7 @@ def facility_of(city: str, value="") -> str:
 def facility_split(city: str) -> bool:
     """11 Dec (user, Bangalore): the same store can get one indent per facility on a day (Zepto
     Yalachanayakanapura from Cheemasandra and from Fusion). Secret `facility_split_cities`."""
-    v = get("facility_split_cities", ["Bangalore"])
+    v = get("facility_split_cities", ["Bangalore", "Chennai"])   # 16 Dec (user): Chennai too (Kern + Packhouse)
     v = [v] if isinstance(v, str) else list(v or [])
     c = _ckey(city)
     return bool(c) and bool(facilities(city)) and any(_ckey(w) and _ckey(w) in c for w in v)

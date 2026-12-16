@@ -165,7 +165,7 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
                     _ask_line("del", cur, x.customer_sku_name)
         if not live:
             st.caption("No items with qty.")
-        b = st.columns([1, 1, 1, 3], vertical_alignment="center")
+        b = st.columns([1, 1, 1, 1.2, 2], vertical_alignment="center")
         if editable and b[0].button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}", width="stretch"):
             _ask_line("add", cur, "")
         more_po = has_po and indents.is_multi_po(cur.header.customer, cur.indent_id)      # the dialog checks End of POs
@@ -178,11 +178,19 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
                        help="Versions, change log, PO, lock, change date"):
             st.session_state["mi_open"] = indent_id
             st.rerun()
+        # 16 Dec (user): the whole-indent Delete is on the card too (it was only inside Open), e.g. an indent
+        # placed at the wrong facility: delete it and place it again. Same rule as in Open.
+        if cur.status != "Cancelled" and user.can_delete_indent and indents.owner_can_delete(h.delivery_date) \
+                and b[3].button("Delete indent", icon=":material/delete_forever:", key=f"cd_x_{indent_id}",
+                                width="stretch", help="Delete the whole indent (until 2 days after the "
+                                                      "delivery date, also after a PO)"):
+            st.session_state.pop("mi_line", None)
+            indent_actions.ask("delete", indent_id)
         note = [f"{gone} item(s) removed (qty 0)"] if gone else []
         if why:
             note.append(why)
         if note:
-            b[3].caption(" · ".join(note))
+            b[4].caption(" · ".join(note))
 
 
 def _ask_line(kind: str, cur, name: str) -> None:

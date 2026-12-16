@@ -1374,3 +1374,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Google's limit is per **service account** (60 reads + 60 writes a minute), shared by every sheet; the project allows
   300. A second service account (same project) would add 60 more: decide from what Traffic_Log shows.
 
+
+### 16 Dec (user-approved preview, live + trial): Delete indent on the card; Chennai one indent per facility
+
+- **Delete indent** button on every All indents card, next to Open (it was only inside Open): for everyone who may
+  delete (`user.can_delete_indent`: Owners, Creators, Sales) while `indents.owner_can_delete` holds (until 2 days
+  after the delivery date, also after a PO). Same confirm dialog (`indent_actions.ask("delete")`).
+- **Chennai: one indent per city + customer + store + date + facility** (`config.facility_split` default is now
+  Bangalore, Chennai), so the same customer can have a PTP_Kern and a PTP_Packhouse indent on one day.

@@ -20,3 +20,11 @@ def test_header_keeps_facility_but_does_not_require_it():
     h = IndentHeader("2026-11-27", "PTP Bangalore", "Reliance", "PTP_Fusion_Huskur", "10:00", "PTP_Fusion_Huskur")
     assert h.to_dict()["facility"] == "PTP_Fusion_Huskur" and h.missing() == []
     assert IndentHeader.from_dict({"city": "x"}).facility == ""
+
+
+def test_chennai_one_indent_per_facility():
+    """16 Dec (user): the same Chennai customer / store can have a Kern and a Packhouse indent on a day."""
+    from core import config
+    assert config.facility_split("PTP Chennai")
+    assert config.facility_split("PTP Bangalore")
+    assert not config.facility_split("PTP Hyderabad")
