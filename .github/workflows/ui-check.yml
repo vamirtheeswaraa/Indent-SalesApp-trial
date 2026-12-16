@@ -6,10 +6,14 @@ name: App checks
 #    no Google sheet, no real users, no mails), signs in and checks every menu page on a laptop and a phone
 #    screen (ui_tests/ui_check.py). Screenshots are kept with the run ("ui-screenshots").
 # The live app is never touched. "Run workflow" on the Actions tab runs it by hand.
+# 16 Dec (user): faster UI check: the runner's own Chrome (no browser download), no long fixed waits, laptop
+# and phone side by side (two jobs), and no run at all when only notes / docs change.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
 
 jobs:
@@ -28,21 +32,36 @@ jobs:
         run: python -m pytest -q
 
   ui:
+    name: ui (${{ matrix.size }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [laptop, phone]
+    env:
+      UI_SIZES: ${{ matrix.size }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt playwright && python -m playwright install --with-deps chromium
+      - run: pip install -r requirements.txt playwright
+      - name: Browser (the runner's Chrome; download Chromium only if it has none)
+        run: |
+          if command -v google-chrome >/dev/null; then
+            echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+            google-chrome --version
+          else
+            python -m playwright install --with-deps chromium
+          fi
       - name: Sample data and a throw-away sign-in
         run: python ui_tests/seed.py
       - name: Start the app
         run: |
           nohup python -m streamlit run app.py --server.headless true --server.port 8501 > streamlit.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8501/_stcore/health && break; sleep 2; done
-      - name: UI check (laptop + phone)
+      - name: UI check (${{ matrix.size }})
         run: python ui_tests/ui_check.py http://localhost:8501
       - name: App log
         if: always()
@@ -50,6 +69,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-screenshots
+          name: ui-screenshots-${{ matrix.size }}
           path: ui_shots/
           retention-days: 14

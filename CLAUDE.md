@@ -1395,3 +1395,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   after the delivery date, also after a PO). Same confirm dialog (`indent_actions.ask("delete")`).
 - **Chennai: one indent per city + customer + store + date + facility** (`config.facility_split` default is now
   Bangalore, Chennai), so the same customer can have a PTP_Kern and a PTP_Packhouse indent on one day.
+
+### 16 Dec night (user): faster "App checks" UI check
+
+- `.github/workflows/ui-check.yml`: the UI check uses the runner's own Chrome (`CHROME_PATH`; Chromium is downloaded
+  only when the runner has none), runs **laptop and phone as two jobs side by side** (matrix `size`, env
+  `UI_SIZES`; screenshots `ui-screenshots-laptop` / `-phone`), and the whole workflow is **skipped when only
+  `*.md` / `docs/` change** (`paths-ignore`). `ui_tests/ui_check.py` `settle()` waits for Streamlit's own
+  "run finished" mark (`data-test-script-state = notRunning`) instead of fixed 0.8-2 s sleeps. Was about 3 min.

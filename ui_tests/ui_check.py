@@ -11,7 +11,9 @@ What it checks:
   shows on the first PO; a blank item stops Add and freeze; Esc drops what was typed (reopens empty).
 
 Screenshots of every page go to ui_shots/ (kept with the run on GitHub).
-Run: python ui_tests/ui_check.py [base_url]   (default http://localhost:8501)"""
+Run: python ui_tests/ui_check.py [base_url]   (default http://localhost:8501)
+Env UI_SIZES=laptop or phone checks one screen only (GitHub runs the two side by side, 16 Dec);
+CHROME_PATH = a Chrome already on the machine (GitHub's runner has one), so no browser download."""
 from __future__ import annotations
 
 import os
@@ -27,6 +29,9 @@ from seed import EMAIL, PIN  # noqa: E402
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8501").rstrip("/")
 SHOTS = Path("ui_shots")
 SIZES = {"laptop": {"width": 1440, "height": 900}, "phone": {"width": 390, "height": 844}}
+_ONLY = [x.strip() for x in os.environ.get("UI_SIZES", "").split(",") if x.strip()]
+if _ONLY:
+    SIZES = {k: v for k, v in SIZES.items() if k in _ONLY}
 TOL = 3          # px: boxes on one row may differ this much
 PHONE_LOT = 780  # px: an opened lot on Production Detail Process should fit about one phone screen
 
@@ -39,12 +44,28 @@ def check(ok: bool, what: str) -> None:
     print(("  ok    " if ok else "  FAIL  ") + what)
 
 
-def settle(page: Page, extra: float = 0.8) -> None:
-    """Wait until Streamlit has finished running the page."""
+_STATE = "document.querySelector('[data-testid=\"stApp\"]')?.getAttribute('data-test-script-state')"
+_has_state: list[bool] = []
+
+
+def settle(page: Page, extra: float = 0.25) -> None:
+    """Wait until Streamlit has finished running the page (16 Dec: no long fixed sleeps).
+    Streamlit marks the app 'running' / 'notRunning' (data-test-script-state); a click is given up to 0.6 s
+    to start its run, then we wait for the run to end. Older pages without the mark: the status widget."""
     page.wait_for_load_state("networkidle")
+    if not _has_state:
+        _has_state.append(bool(page.evaluate(f"() => !!{_STATE}")))
     try:
-        page.wait_for_function("() => !document.querySelector('[data-testid=\"stStatusWidget\"]')",
-                               timeout=30000)
+        if _has_state[0]:
+            try:
+                page.wait_for_function(f"() => {{ const s = {_STATE}; return s && s !== 'notRunning'; }}",
+                                       timeout=600)
+            except Exception:  # noqa: BLE001  (the run was quicker than we could see, or nothing reran)
+                pass
+            page.wait_for_function(f"() => {_STATE} === 'notRunning'", timeout=30000)
+        else:
+            page.wait_for_function("() => !document.querySelector('[data-testid=\"stStatusWidget\"]')",
+                                   timeout=30000)
     except Exception:  # noqa: BLE001
         pass
     page.wait_for_timeout(int(extra * 1000))
@@ -57,11 +78,11 @@ def box(page: Page, selector: str):
 
 def sign_in(page: Page) -> None:
     page.goto(BASE + "/")
-    settle(page, 1.5)
+    settle(page, 0.5)
     page.get_by_label("Work email").fill(EMAIL)
     page.get_by_label("PIN").fill(PIN)
     page.get_by_role("button", name="Sign in").click()
-    settle(page, 2)
+    settle(page, 0.8)
     close_popups(page)
 
 
@@ -187,7 +208,7 @@ def check_po_window(page: Page, size: str) -> None:
         return
     btn.last.scroll_into_view_if_needed()
     btn.last.click()
-    settle(page, 1.5)
+    settle(page, 0.5)
     d = page.locator('[role="dialog"]')
     qty = d.locator('[class*="st-key-poqty"] input')
     check(qty.count() == 3, f"{tag}: one yellow qty box per item ({qty.count()})")
@@ -204,12 +225,12 @@ def check_po_window(page: Page, size: str) -> None:
     check(err.count() == 1, f"{tag}: blanks stop the freeze")
     page.screenshot(path=str(SHOTS / f"{size}_upload_po_window.png"), full_page=True)
     page.keyboard.press("Escape")
-    settle(page, 1.2)
+    settle(page, 0.3)
     check(page.locator('[role="dialog"]').count() == 0, f"{tag}: Esc closes it")
     btn = page.locator('button:has-text("Upload PO")').last
     btn.scroll_into_view_if_needed()
     btn.click()
-    settle(page, 1.5)
+    settle(page, 0.5)
     d = page.locator('[role="dialog"]')
     vals = [d.locator('[class*="st-key-poqty"] input').nth(i).input_value() for i in range(3)]
     check(vals == ["", "", ""] and d.get_by_label("PO number").input_value() == "",
@@ -240,13 +261,13 @@ def main() -> int:
                 btn = page.locator('[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] button')
                 if btn.count():
                     btn.first.click()
-                    page.wait_for_timeout(600)
+                    page.wait_for_timeout(300)
                 pages = menu_pages(page)
             check(len(pages) > 0, f"{size}: menu has pages ({len(pages)})")
             for href, name in pages:
                 url = href if href.startswith("http") else BASE + "/" + href.lstrip("/")
                 page.goto(url)
-                settle(page, 1.2)
+                settle(page, 0.3)
                 close_popups(page)
                 no_error(page, name, size)
                 slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
