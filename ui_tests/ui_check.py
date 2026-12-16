@@ -211,6 +211,10 @@ def check_po_window(page: Page, size: str) -> None:
     settle(page, 0.5)
     d = page.locator('[role="dialog"]')
     qty = d.locator('[class*="st-key-poqty"] input')
+    try:   # the window draws its boxes a moment after it opens: wait for them, not a fixed time
+        qty.first.wait_for(timeout=15000)
+    except Exception:  # noqa: BLE001
+        pass
     check(qty.count() == 3, f"{tag}: one yellow qty box per item ({qty.count()})")
     for b in ("Add PO", "Add and freeze", "Cancel"):
         check(d.get_by_role("button", name=b).count() == 1, f"{tag}: '{b}' button")
@@ -225,13 +229,17 @@ def check_po_window(page: Page, size: str) -> None:
     check(err.count() == 1, f"{tag}: blanks stop the freeze")
     page.screenshot(path=str(SHOTS / f"{size}_upload_po_window.png"), full_page=True)
     page.keyboard.press("Escape")
-    settle(page, 0.3)
+    settle(page, 1.2)   # Esc clears the boxes in a rerun of its own: give it the old full wait
     check(page.locator('[role="dialog"]').count() == 0, f"{tag}: Esc closes it")
     btn = page.locator('button:has-text("Upload PO")').last
     btn.scroll_into_view_if_needed()
     btn.click()
-    settle(page, 0.5)
+    settle(page, 1.5)
     d = page.locator('[role="dialog"]')
+    try:
+        d.locator('[class*="st-key-poqty"] input').first.wait_for(timeout=15000)
+    except Exception:  # noqa: BLE001
+        pass
     vals = [d.locator('[class*="st-key-poqty"] input').nth(i).input_value() for i in range(3)]
     check(vals == ["", "", ""] and d.get_by_label("PO number").input_value() == "",
           f"{tag}: reopens empty after Esc")
