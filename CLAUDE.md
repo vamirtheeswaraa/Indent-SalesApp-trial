@@ -1375,6 +1375,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   300. A second service account (same project) would add 60 more: decide from what Traffic_Log shows.
 
 
+### 17 Dec (user): Page_Timing, how long each page takes
+
+- `core/page_timing.py`: `app.py` times every full page run (`_pt.begin()` at the top, `_run_timed(nav)` at the
+  end); Google requests and retry waits during that run are added up (thread-local, so background jobs never
+  count). Every 10 minutes the Traffic_Log writer appends one row per page opened to tab **Page_Timing** of the same
+  "MT Indent - Traffic Log" sheet (one append): opens, avg / slowest seconds, waiting for Google, app work, Google
+  requests per open, cut short. Survives reboots like Traffic_Log (at most 10 minutes lost). Measurement only.
+  See `docs/sheets-monitoring.md`.
+
 ### 16 Dec (user-approved preview, live + trial): Delete indent on the card; Chennai one indent per facility
 
 - **Delete indent** button on every All indents card, next to Open (it was only inside Open): for everyone who may

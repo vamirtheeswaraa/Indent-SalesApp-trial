@@ -203,6 +203,7 @@ def app_name() -> str:
 class _Writer:
     def __init__(self, client, sid: str):
         self.client, self.sid, self.ws, self.trimmed = client, sid, None, None
+        self.pws = None
 
     def _tab(self):
         if self.ws is None:
@@ -224,7 +225,38 @@ class _Writer:
             self.ws = None
             return f"not written ({type(e).__name__}); carried to the next row"
         self._trim()
-        return "written"
+        return "written" + self._pages()
+
+    def _page_tab(self):
+        """17 Dec: the Page_Timing tab of the same sheet (core/page_timing.py); made on first use."""
+        from core import page_timing as pt
+        if self.pws is None:
+            ss = self.client.open_by_key(self.sid)
+            try:
+                self.pws = ss.worksheet(pt.TAB)
+            except Exception:  # noqa: BLE001 - first run: make it
+                self.pws = ss.add_worksheet(pt.TAB, rows=500, cols=len(pt.HEAD))
+                self.pws.append_row(pt.HEAD, value_input_option="RAW")
+                self.pws.freeze(rows=1)
+        return self.pws
+
+    def _pages(self) -> str:
+        """One row per page opened in these 10 minutes, all in ONE append; kept for the next row on an error."""
+        try:
+            from core import page_timing as pt
+        except Exception:  # noqa: BLE001
+            return ""
+        w = pt.take()
+        out = pt.rows(w, _now(), app_name())
+        if not out:
+            return ""
+        try:
+            self._page_tab().append_rows(out, value_input_option="RAW")
+        except Exception as e:  # noqa: BLE001
+            pt.give_back(w)
+            self.pws = None
+            return f"; pages not written ({type(e).__name__})"
+        return f"; {len(out)} page rows"
 
     def _trim(self) -> None:
         today = _now().date()

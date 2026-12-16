@@ -153,6 +153,26 @@ with an hourly run; the columns after them are new.
 Cost: ~144 appends a day (≈0.1 a minute) on the same service account; users never wait for it. Rows older than
 30 days are trimmed once a day.
 
+### Page_Timing: how long each page takes (17 Dec)
+
+`app.py` times every full run of a page (a menu click, a button, a refresh) from the top of `app.py` to the end of
+the page (`core/page_timing.py`). During that run the time spent on Google requests, and the waits before a retry
+after "too many requests", are added up for that run only (background jobs are not counted). Nothing is written
+per click: the numbers are kept in memory and the Traffic_Log writer appends **one row per page opened** in those
+10 minutes to the tab `Page_Timing` of the same sheet, in one append. A reboot loses at most the last 10 minutes.
+
+| Column | Meaning |
+|---|---|
+| Page | Menu title · address. |
+| Opens | Full runs of the page in the window (a fragment rerunning on its own is not counted). |
+| Avg seconds / Slowest seconds / Slowest at | Server time for the run. The browser's own drawing time is not included. |
+| Avg waiting for Google (s) | Requests + retry waits during the run. High = Google (or the 60-a-minute limit) is the cause. |
+| Avg app work (s) | The rest: the app's own work (menu, calculations, building the page). High = the page itself is heavy. |
+| Google requests per open | Requests sent by the run; near 0 = served from the app's memory. |
+| Cut short | Runs ended early by a page switch or a rerun (their time still counts). |
+
+Cost: about one extra append every 10 minutes; users never wait for it.
+
 ### The 8 AM tab check (`tabs:`)
 
 Once a day, at the 8 AM hourly run (7:50-8:59 IST, once per day per app process), the result line gets
@@ -218,6 +238,7 @@ fields.
 - `app.py`: the `?hourly=run` handler adds `quota_report()` to the `HOURLY-RESULT` line.
 - `core/sheets.py`: `SHEET_STATS`, `_count_sheet`, `_install_sheet_counter`, `sheet_report` (per sheet, 16 Dec).
 - `core/traffic_log.py`: `note`, `tab_of`, `row`, `start` (the 10-minute writer); fed by `sheets._log_traffic`.
+- `core/page_timing.py`: `begin` / `end` (called by `app.py`), `add_google` (fed by the same gspread hook and `sheets._wait`), `rows` (written by the Traffic_Log writer to `Page_Timing`).
 - `core/sheet_registry.py`: `SHEETS`, `NEEDS`, `label`, `check_tabs`, `daily_tab_check`; `app.py` adds the
   `tabs:` part to the line at the 8 AM run.
 - Tests: `tests/test_google_backend.py` (the `quota` tests), `tests/test_sheet_registry.py` (register, push

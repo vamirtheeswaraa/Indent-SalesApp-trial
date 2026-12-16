@@ -366,7 +366,7 @@ def retried(src: str, fn, *args, **kwargs):
             err, code, kind, retry = e, None, _kind(None, network=True), True
         if retry and attempt < len(_RETRY_DELAYS):
             _note("retry", kind, code, op, src, attempt=attempt + 1)
-            time.sleep(_RETRY_DELAYS[attempt])
+            _wait(_RETRY_DELAYS[attempt])
             continue
         _note("gaveup", kind, code, op, src, attempts=attempt + 1)
         raise err
@@ -406,6 +406,21 @@ def _log_traffic(method, url, args, kwargs, status) -> None:
         pass
 
 
+def _page_google(seconds: float, call: bool) -> None:
+    """17 Dec: time the page being opened spent on Google (core/page_timing.py). Never raises."""
+    try:
+        from core import page_timing
+        page_timing.add_google(seconds, call)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _wait(seconds: float) -> None:
+    """The wait before a retry; it counts as time waiting for Google for the page being opened."""
+    time.sleep(seconds)
+    _page_google(seconds, False)
+
+
 def _install_sheet_counter() -> None:
     """Wrap gspread's single request method once per process (measurement only; same call, same answer)."""
     try:
@@ -419,6 +434,7 @@ def _install_sheet_counter() -> None:
     def request(self, method, endpoint, *args, **kwargs):
         _count_sheet(method, endpoint)
         status = 200
+        t0 = time.perf_counter()
         try:
             resp = orig(self, method, endpoint, *args, **kwargs)
             status = getattr(resp, "status_code", 200)
@@ -428,6 +444,7 @@ def _install_sheet_counter() -> None:
             raise
         finally:
             _log_traffic(method, endpoint, args, kwargs, status)
+            _page_google(time.perf_counter() - t0, True)
 
     request._mt_counted = True
     request.__wrapped__ = orig
@@ -495,7 +512,7 @@ class GoogleBackend(_Base):
                 if code in _RETRY_CODES and attempt < len(_RETRY_DELAYS):
                     _note("retry", _kind(code), code, getattr(fn, "__name__", "?"), "main",
                           attempt=attempt + 1)
-                    time.sleep(_RETRY_DELAYS[attempt])
+                    _wait(_RETRY_DELAYS[attempt])
                     continue
                 _note("gaveup", _kind(code), code, getattr(fn, "__name__", "?"), "main",
                       attempts=attempt + 1)
@@ -504,7 +521,7 @@ class GoogleBackend(_Base):
                 if attempt < len(_RETRY_DELAYS):
                     _note("retry", _kind(None, network=True), None, getattr(fn, "__name__", "?"), "main",
                           attempt=attempt + 1)
-                    time.sleep(_RETRY_DELAYS[attempt])
+                    _wait(_RETRY_DELAYS[attempt])
                     continue
                 _note("gaveup", _kind(None, network=True), None, getattr(fn, "__name__", "?"), "main",
                       attempts=attempt + 1)
