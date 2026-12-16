@@ -173,6 +173,40 @@ per click: the numbers are kept in memory and the Traffic_Log writer appends **o
 
 Cost: about one extra append every 10 minutes; users never wait for it.
 
+#### Reading the Page_Timing rows
+
+- **The window starts at the first page opened**, not on the 10-minute mark: a row reading 21:09 → 21:10 means
+  the first page after the last row (here, after a reboot) was opened at 21:09. It always ends on the 10-minute mark.
+- **"Start"** is not a real page: it is the invisible landing step when someone opens the app's bare address
+  (`/`), which only sends them on to their first page (Dashboard for most people). It is always **cut short = 1
+  per open** (it ends by switching page), and it is quick. Opening the app costs **Start + the first page**.
+  Other "cut short" runs are pages left by a page switch or a button that reruns the page: their time still counts.
+- **Right after a reboot or a redeploy, pages are slower**: the app's memory is empty, so the first opens fetch
+  everything from Google (indents are kept 1 minute, master data 5 minutes). Judge a page on normal-hour rows,
+  not on the first rows after "App started" changes on Traffic_Log.
+- **Use the split to find the cause:**
+  - *Waiting for Google* high (and *Google requests per open* above 0): Google, or the 60-a-minute limit, is the
+    cause. Check Traffic_Log's "Refused by Google (429)" for the same window.
+  - *Waiting for Google* near 0 with *Google requests per open* near 0 but *App work* high: the page was served
+    from memory and the page itself is heavy (its calculations or how much it draws). That is a code change.
+  - *Slowest seconds* far above *Avg seconds*: one slow open (often a 429 retry wait); look at *Slowest at* and that
+    minute on Traffic_Log.
+- Few *Opens* (1-2) say little; compare the same page over several windows or a whole morning.
+- The times are the server's: the browser needs a little longer to draw the page (about 0.1-0.5 s more).
+
+**Worked example** (first rows on live, 16 Dec 2026, a minute after a reboot):
+
+| Page | Opens | Avg s | Slowest s | Waiting for Google (s) | App work (s) | Google requests per open | Cut short |
+|---|---|---|---|---|---|---|---|
+| Dashboard · /dashboard | 2 | 2.31 | 2.73 | 0.92 | 1.39 | 1.5 | 0 |
+| Start | 1 | 0.34 | 0.34 | 0.27 | 0.07 | 1 | 1 |
+
+Reading: opening the app took about 2.6 s (Start 0.3 + Dashboard 2.3). Of the Dashboard's 2.3 s, about 40 % was
+fetching from Google, which is expected right after a reboot (empty memory, 1-2 requests per open), and about 60 %
+(1.4 s) was the Dashboard's own work (menu, sign-in check, boxes per customer). On normal-hour rows the Google part
+should fall towards 0 on most opens; if the app work stays around 1.4 s, the Dashboard's own calculation is the
+part to slim. Start being cut short is normal.
+
 ### The 8 AM tab check (`tabs:`)
 
 Once a day, at the 8 AM hourly run (7:50-8:59 IST, once per day per app process), the result line gets
