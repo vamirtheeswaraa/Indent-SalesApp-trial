@@ -16,7 +16,7 @@ import threading
 
 import pandas as pd
 
-from core import config, handles
+from core import accounts, config, handles
 from core import processed as pr
 from core import processed2 as p2
 
@@ -167,6 +167,7 @@ def publish(backend=None, cities=None) -> str:
         client = getattr(b, "client", None)
         if client is None or not sheet_id():
             return "skipped: no Google connection"
+        client = accounts.client_for(sheet_id(), client)     # 17 Dec: second account when listed (core/accounts.py)
         data = rows(pa.read(b), p2.read(b))
         cat = cat_rows(pa.read(b), p2.read(b))
 
@@ -397,6 +398,7 @@ def publish_new(backend=None, cities=None) -> str:
             continue
         try:
             data = new_rows(lots, saved, word)
+            use = accounts.client_for(t["id"], client)       # 17 Dec: second account when listed (core/accounts.py)
 
             def apply(ws, data=data):
                 need = len(data) + 2
@@ -407,8 +409,8 @@ def publish_new(backend=None, cities=None) -> str:
                     ws.update(f"A2:{NEW_LAST}{len(data) + 1}", data, value_input_option="USER_ENTERED")
 
             # 17 Dec: the tab's handle is kept (was 2 tab-list reads per city per publish), see core/handles.py
-            handles.run(("auto_new", id(client), t["id"], t["tab"]),
-                        lambda t=t: _new_tab(client.open_by_key(t["id"]), t["tab"]), apply)
+            handles.run(("auto_new", id(use), t["id"], t["tab"]),
+                        lambda t=t, use=use: _new_tab(use.open_by_key(t["id"]), t["tab"]), apply)
             notes.append(f"{word}: {len(data)} rows")
         except Exception as e:  # noqa: BLE001 - e.g. the sheet is not shared with the app yet
             notes.append(f"{word}: error {type(e).__name__}: {e}")

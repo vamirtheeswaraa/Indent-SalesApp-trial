@@ -21,6 +21,13 @@ the extra ones with **HTTP 429 — "too many requests"**. That limit is the "quo
 Google can also answer **500, 502, 503 or 504 — "temporarily unavailable"** (a problem on Google's
 side), and the network connection between the app and Google can **drop or time out**.
 
+**Second account (17 Dec).** The limit is per service account. `core/accounts.py` sends the sheets listed in
+the secret `account_2_sheets` (only `ops_*` and `prod_*`) through a second account (`gcp_service_account_json_2`),
+always, never as a retry. Their requests are counted as `<name>@2` (e.g. `ops_del@2 40r/3w`) in the hourly
+line and the Traffic_Log "Per sheet" / "Per tab" columns, and the hourly line ends with `account2=<names>`
+(`account2=NO KEY (...)` when the key is missing: those sheets then use account 1). The 8 AM tab check reads
+each sheet through the account that uses it, so a sheet not shared with account 2 shows there.
+
 ## The retry mechanism
 
 Most of the app reaches Google through one function, `GoogleBackend._call()` in `core/sheets.py`

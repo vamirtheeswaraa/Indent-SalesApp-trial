@@ -107,6 +107,8 @@ if st.query_params.get("hourly") == "run":
     _tabs = _reg.daily_tab_check()     # 16 Dec: once a day (8 AM run): tabs the app needs, still there?
     _txt = ((_txt or "nothing to do") + f" | dispatch sheet: {_ds.sync()}" + (f" | {_tabs}" if _tabs else "")
             + f" | {quota_report()}")
+    from core import accounts as _acc            # 17 Dec: which sheets use the second service account
+    _txt += f" | {_acc.summary()}"
     st.text(f"HOURLY-RESULT: {_txt}")
     st.stop()
 

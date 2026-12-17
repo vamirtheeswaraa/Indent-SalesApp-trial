@@ -23,7 +23,7 @@ import datetime as dt
 
 import pandas as pd
 
-from core import config, handles
+from core import accounts, config, handles
 from core.sheets import current_tabs, retried, tab_scope
 
 WIDTH = 14          # A..N once the tab has its Facility column (27 Nov); A..M before that
@@ -365,8 +365,10 @@ def sync(backend=None, lines: pd.DataFrame | None = None, m=None, today: dt.date
                 continue
             label = (tgt.get("cities") or ["?"])[0]
             try:
+                # 17 Dec: a sheet listed in `account_2_sheets` goes through the second service account (core/accounts.py)
+                use = accounts.client_for(str(tgt.get("id") or sheet_id()), client)
                 with tab_scope(f"Ops:{label}", "r"):    # measurement only; write() counts its own as writes
-                    out.append(f"{label}: {_sync_one(client, tgt, lines, m, today)}")
+                    out.append(f"{label}: {_sync_one(use, tgt, lines, m, today)}")
             except Exception as e:  # noqa: BLE001 - one tab failing must not stop the others
                 out.append(f"{label} error {type(e).__name__}: {e}")
         return "ok: " + " | ".join(out) if out else "skipped: no targets"

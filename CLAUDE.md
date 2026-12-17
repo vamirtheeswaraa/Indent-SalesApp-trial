@@ -1423,3 +1423,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - `core/handles.py` prints `[handles] kept handle failed …` with the error when a kept sheet handle fails (17 Dec:
   the Chennai / Hyderabad production sheets were looked up afresh on every write; cause not known yet).
 - Tests `tests/test_traffic_fixes.py`.
+
+### 17 Dec evening (user): second service account for the feeds, pilot Delhi
+
+- `core/accounts.py`: the sheets named in secret **`account_2_sheets`** (short names from `core/sheet_registry.py`;
+  only `ops_*` and `prod_*`, anything else is ignored) go through a **second service account**, secret
+  **`gcp_service_account_json_2`** (same form as the first key). Fixed routing: a listed sheet always uses account
+  2, a failed request is retried on the same account, never re-sent through account 1. Only fallback: no usable
+  second key -> account 1 (server log `[accounts] ...` once). Used by `dispatch_sync.sync`, `auto_sheet.publish` /
+  `publish_new` and the 8 AM `daily_tab_check`. Traffic counted as `<name>@2`; hourly line ends `account2=...`.
+- Pilot (user 17 Dec): **05aDEL FF Ops - Tracker** (`ops_del`, no ops data typed yet), shared with the new account
+  as Editor. Then the other 4 trackers; the 4 production masters also need the new e-mail on their protected
+  Auto / Auto New tabs. Tests `tests/test_accounts.py`.
+

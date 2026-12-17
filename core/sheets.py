@@ -419,19 +419,19 @@ SHEET_STATS: dict[str, list[int]] = {}     # short name -> [reads, writes]
 _SHEET_URL = re.compile(r"/spreadsheets/([A-Za-z0-9_-]{20,})")
 
 
-def _count_sheet(method: str, url: str) -> None:
+def _count_sheet(method: str, url: str, account: int = 1) -> None:
     try:
         m = _SHEET_URL.search(str(url or ""))
         if not m:
             return
         from core import sheet_registry
-        name = sheet_registry.label(m.group(1))
+        name = sheet_registry.label(m.group(1)) + ("@2" if account == 2 else "")
         SHEET_STATS.setdefault(name, [0, 0])[0 if str(method).upper() == "GET" else 1] += 1
     except Exception:  # noqa: BLE001 - counting never gets in the way of a request
         pass
 
 
-def _log_traffic(method, url, args, kwargs, status) -> None:
+def _log_traffic(method, url, args, kwargs, status, account: int = 1) -> None:
     """The same request for the 10-minute Traffic_Log (core/traffic_log.py), with its answer code."""
     try:
         m = _SHEET_URL.search(str(url or ""))
@@ -440,7 +440,8 @@ def _log_traffic(method, url, args, kwargs, status) -> None:
         from core import sheet_registry, traffic_log
         params = kwargs.get("params", args[0] if len(args) > 0 else None)
         body = kwargs.get("json", args[2] if len(args) > 2 else None)
-        traffic_log.note(sheet_registry.label(m.group(1)), method, url, params, body, int(status or 0))
+        name = sheet_registry.label(m.group(1)) + ("@2" if account == 2 else "")   # 17 Dec: second account
+        traffic_log.note(name, method, url, params, body, int(status or 0))
     except Exception:  # noqa: BLE001
         pass
 
@@ -471,7 +472,8 @@ def _install_sheet_counter() -> None:
     orig = HTTPClient.request
 
     def request(self, method, endpoint, *args, **kwargs):
-        _count_sheet(method, endpoint)
+        account = getattr(self, "_mt_account", 1)          # 17 Dec: 2 = the second service account (core/accounts.py)
+        _count_sheet(method, endpoint, account)
         status = 200
         t0 = time.perf_counter()
         try:
@@ -482,7 +484,7 @@ def _install_sheet_counter() -> None:
             status = getattr(getattr(e, "response", None), "status_code", 0) or 0
             raise
         finally:
-            _log_traffic(method, endpoint, args, kwargs, status)
+            _log_traffic(method, endpoint, args, kwargs, status, account)
             _page_google(time.perf_counter() - t0, True)
 
     request._mt_counted = True

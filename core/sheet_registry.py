@@ -240,7 +240,9 @@ def daily_tab_check(now: datetime | None = None) -> str:
         if client is None:
             return "tabs: skipped (no Google connection)"
         fields = {"fields": "sheets.properties(title,sheetId)"}     # tab names only: a small answer
-        line = check_tabs(lambda sid: client.http_client.fetch_sheet_metadata(sid, params=fields))
+        from core import accounts       # 17 Dec: each sheet checked through the account that uses it
+        line = check_tabs(lambda sid: accounts.client_for(sid, client).http_client.fetch_sheet_metadata(
+            sid, params=fields))
         extra = unregistered()
         return line + (" | NOT IN REGISTER: " + "; ".join(extra) if extra else "")
     except Exception as e:  # noqa: BLE001
