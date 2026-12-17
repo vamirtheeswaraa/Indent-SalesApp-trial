@@ -107,8 +107,47 @@ def _parse_updated_range(rng: str) -> tuple[int, int]:
     return first, last
 
 
+# 17 Dec: a version number per tab, raised by every write that goes through a backend (any user, any page:
+# the whole app is one process). Cached reads are keyed by it (indents._cached_tab), so a save shows to
+# everyone at once and a save never throws away the cached copies of the tabs it did not touch. Before, every
+# save cleared every cached tab for every user, so at busy times each page re-read everything from Google.
+_VERSIONS: dict[str, int] = {}
+_VLOCK = threading.Lock()
+
+
+def tab_version(tab: str) -> int:
+    return _VERSIONS.get(tab, 0)
+
+
+def bump(tab: str) -> None:
+    with _VLOCK:
+        _VERSIONS[tab] = _VERSIONS.get(tab, 0) + 1
+
+
+_RAW_WRITES = ("_append_raw", "_update_raw", "_delete_raw", "_replace_raw", "_create_tab", "_set_header")
+
+
 class _Base:
     mode = "base"
+
+    def __init_subclass__(cls, **kw):
+        """Every backend's raw writes raise the tab's version (after the write, also when it fails half way),
+        including the few callers that use the raw methods directly (master_add, bulk_import, fill_new)."""
+        super().__init_subclass__(**kw)
+        for name in _RAW_WRITES:
+            fn = cls.__dict__.get(name)
+            if fn is None or getattr(fn, "_bumps", False):
+                continue
+
+            def wrap(self, tab, *a, _fn=fn, **k):
+                try:
+                    return _fn(self, tab, *a, **k)
+                finally:
+                    bump(tab)
+            wrap._bumps = True
+            wrap.__name__ = fn.__name__
+            wrap.__doc__ = fn.__doc__
+            setattr(cls, name, wrap)
 
     def __init__(self):
         self._headers: dict[str, list[str]] = {}

@@ -61,5 +61,9 @@ def run(key, resolve, fn):
         drop(key)
         if fresh:
             raise
+        # 17 Dec: say why a kept handle failed (the Chennai / Hyderabad production tabs were opened afresh on
+        # every write on 17 Dec, 16 tab-list reads in 10 minutes, and nothing showed why)
+        print(f"[handles] kept handle failed, opening afresh: {key[0]} {key[2:] if len(key) > 2 else ''}: "
+              f"{type(e).__name__}: {str(e)[:200]}", flush=True)
     h, _ = get(key, resolve)
     return fn(h)

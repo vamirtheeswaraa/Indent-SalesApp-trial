@@ -511,8 +511,8 @@ def _after_save(backend, entries: list[dict], user: str, stamp: str, strict: boo
     except Exception:  # noqa: BLE001  (the name list is a help, never blocks the save)
         pass
     from core import processed2
-    try:
-        processed2.publish(backend)      # the Production_Tracking_2 tab follows every save
+    try:                                 # the Production_Tracking_2 tab + that city's production tab (17 Dec:
+        processed2.publish_soon(backend, {e.get("city") for e in entries})   # background, at most once a minute)
     except Exception:  # noqa: BLE001
         if strict:
             raise
@@ -550,6 +550,7 @@ def update_entries(backend, changes: dict[str, dict], user: str) -> int:
             n += 1
     if n:
         stamp = config.now_iso()
+        city_of: dict = {}
         try:
             city_of = {str(r[col]).strip(): (r[head.index("city")] if "city" in head and len(r) > head.index("city")
                                              else "") for r in values[1:] if len(r) > col}
@@ -559,9 +560,9 @@ def update_entries(backend, changes: dict[str, dict], user: str) -> int:
                 backend.append_dicts(GRADING_EXECUTIVES, add)
         except Exception:  # noqa: BLE001
             pass
-        try:
-            from core import tracking_sheet
-            tracking_sheet.publish(backend)
+        try:                         # 17 Dec: was `tracking_sheet.publish`, a module that does not exist, so a
+            from core import processed2      # corrected line never reached the production tabs until the next save
+            processed2.publish_soon(backend, ({city_of.get(e, "") for e in changes} - {""}) or None)
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -588,9 +589,9 @@ def delete_entries(backend, ids: list[str]) -> int:
     if rows:
         for fn in ("tracking", "cache"):
             try:
-                if fn == "tracking":
-                    from core import tracking_sheet
-                    tracking_sheet.publish(backend)
+                if fn == "tracking":         # 17 Dec: was the missing `tracking_sheet` module (see update_entries)
+                    from core import processed2
+                    processed2.publish_soon(backend)
                 else:
                     from core import indents
                     indents.clear_cache()

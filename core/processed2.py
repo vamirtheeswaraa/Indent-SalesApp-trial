@@ -166,7 +166,7 @@ def save(backend, rows: list[dict]) -> int:
             indents.clear_cache()
         except Exception:  # noqa: BLE001
             pass
-        publish(backend)
+        publish_soon(backend, {r.get("city") for r in rows})
     return len(rows)
 
 
@@ -348,8 +348,9 @@ def track_rows(lots: pd.DataFrame, saved: pd.DataFrame) -> list[list]:
     return rows
 
 
-def publish(backend=None) -> int:
-    """Rewrite the Production_Tracking_2 tab. Never raises."""
+def publish(backend=None, cities=None) -> int:
+    """Rewrite the Production_Tracking_2 tab, then the teams' production tabs of `cities` (city names such as
+    "PTP Chennai"; None = every city). Never raises."""
     try:
         from core import indents
         from core import prod_actual as pa
@@ -358,9 +359,45 @@ def publish(backend=None) -> int:
         b.replace_tab(TRACK_TAB, [TRACK_HEAD] + rows)
         try:                                   # 4 Dec (user): also the team's "Auto" tab (BLR_Production Actual Master)
             from core import auto_sheet
-            auto_sheet.publish_soon(b)
+            auto_sheet.publish_soon(b, cities)
         except Exception:  # noqa: BLE001
             pass
         return len(rows)
     except Exception:  # noqa: BLE001
         return -1
+
+
+def _publish_job(backend, cities):
+    from core import auto_sheet
+    try:
+        from core import indents
+        from core import prod_actual as pa
+        b = backend or indents.get_backend()
+        b.replace_tab(TRACK_TAB, [TRACK_HEAD] + track_rows(pa.read(b), read(b)))
+    except Exception:  # noqa: BLE001
+        pass
+    if not getattr(config, "trial_copy", lambda: False)():
+        auto_sheet.publish(backend, cities)
+
+
+_JOB = None
+
+
+def publish_soon(backend=None, cities=None) -> None:
+    """17 Dec: after a save. Production_Tracking_2 and the production tabs of the cities that were saved are
+    rewritten in the background, at most once a minute (core/later.py); saves in between are folded in and the
+    cities added up. Before, every save rewrote Production_Tracking_2 while the user waited, and every city's
+    production tab. On the local test backend: at once. Never raises."""
+    global _JOB
+    try:
+        from core import indents
+        b = backend or indents.get_backend()
+    except Exception:  # noqa: BLE001
+        return
+    if type(b).__name__ != "GoogleBackend":
+        publish(b, cities)
+        return
+    from core import later
+    if _JOB is None:
+        _JOB = later.Job("production-tabs", _publish_job)
+    _JOB.request(b, None if cities is None else {str(c) for c in cities if c})

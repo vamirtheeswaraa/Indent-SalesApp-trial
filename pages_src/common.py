@@ -463,7 +463,7 @@ def sign_out(message: str | None = None) -> None:
 
 def refresh_data() -> None:
     masters.clear_cache()
-    indents.clear_cache()
+    indents.refresh_all()
 
 
 def sheet_error(e: Exception, what: str = "") -> None:

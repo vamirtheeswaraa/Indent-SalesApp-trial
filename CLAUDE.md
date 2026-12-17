@@ -1403,3 +1403,23 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `UI_SIZES`; screenshots `ui-screenshots-laptop` / `-phone`), and the whole workflow is **skipped when only
   `*.md` / `docs/` change** (`paths-ignore`). `ui_tests/ui_check.py` `settle()` waits for Streamlit's own
   "run finished" mark (`data-test-script-state = notRunning`) instead of fixed 0.8-2 s sleeps. Was about 3 min.
+
+### 17 Dec (user-approved): fewer Google requests at busy times (traffic log 17 Dec 10:40-11:00, 123 req/min)
+
+- **Cached reads follow writes, per tab** (`core/sheets.py` `tab_version` / `bump`: every backend raw write,
+  incl. direct `_append_raw` callers, raises that tab's version; `indents._cached_tab` / `_cached_lines` are keyed
+  by it). A save shows to every user at once and **no longer throws away every cached tab for everyone**:
+  `indents.clear_cache()` is now a no-op kept for the ~30 callers; the Refresh button uses `indents.refresh_all()`.
+  Edits typed straight into the Google Sheet still show within 60 s, as before.
+- **Production tabs: background, at most once a minute, only the cities saved** (`core/later.py` `Job`,
+  `processed2.publish_soon(backend, cities)`): Production_Tracking_2 (was rewritten while the user waited, on
+  every save) + Bangalore's "Auto Production Summary" (only when Bangalore saved) + each city's "Auto" / "Auto New"
+  (`auto_sheet.publish(..., cities)`, `_wanted`). The manual "Update sheet tab" button still writes at once.
+  `prod_actual.update_entries` / `delete_entries` called a module that does not exist (`tracking_sheet`), so
+  corrected / deleted lines reached the production tabs only with the next save: now `processed2.publish_soon`.
+- **PO uploads**: alerts write their Mail_Log lines in one append (`recipients.log_many`; was one write per person
+  per alert); the e-mail list (`recipients.read_all`) and the alert devices (`webpush.subscriptions`, also read by
+  every page's alert check) come from the cached copy.
+- `core/handles.py` prints `[handles] kept handle failed …` with the error when a kept sheet handle fails (17 Dec:
+  the Chennai / Hyderabad production sheets were looked up afresh on every write; cause not known yet).
+- Tests `tests/test_traffic_fixes.py`.

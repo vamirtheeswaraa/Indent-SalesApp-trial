@@ -154,15 +154,16 @@ def send(to: list[str], msgs: list[dict], ref: str = "") -> list[tuple[str, str,
     if config.trial_copy():          # the trial app sends no alerts
         return []
     from core import recipients as rec
-    results = []
+    results, lines = [], []
     for msg in msgs:
         for email in (spec_to() if msg["kind"] == "spec" else to):
             ok, why = publish(email, msg["title"], msg["lines"], kind=msg["kind"])
             results.append((email, msg["title"], ok, why))
-            try:
-                rec.log("alert", f"{ref} {msg['kind']}".strip(), email, ok, f"{msg['title']} · {why}")
-            except Exception:  # noqa: BLE001
-                pass
+            lines.append(("alert", f"{ref} {msg['kind']}".strip(), email, ok, f"{msg['title']} · {why}"))
+    try:        # 17 Dec: one Mail_Log write for the whole PO (was one write per person per alert, 14+ a PO)
+        rec.log_many(lines)
+    except Exception:  # noqa: BLE001
+        pass
     return results
 
 

@@ -169,7 +169,10 @@ def subscriptions(email: str | None = None) -> list[dict]:
     b = get_backend()
     if PUSH_SUBS not in b.list_tabs():
         return []
-    df = b.read(PUSH_SUBS)
+    # 17 Dec: the cached copy (a new or dropped device is written through the app, which refreshes it at once);
+    # was a Google read on every page's alert check and on every alert sent
+    from core import indents
+    df = indents._cached_tab(PUSH_SUBS)
     if df is None or df.empty:
         return []
     out = {}

@@ -175,14 +175,27 @@ def created_at(df: pd.DataFrame, indent_id: str) -> str:
 CACHE_SECONDS = 60   # other users' changes show within a minute; your own saves clear it at once
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
-def _cached_tab(tab: str) -> pd.DataFrame:
+# 17 Dec: cached reads are keyed by the tab's write version (core/sheets.py `tab_version`): a write to a tab
+# (by anyone, through the app) makes the next read of THAT tab fresh; other tabs keep their copy. Changes typed
+# straight into the Google Sheet still show within CACHE_SECONDS, as before.
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False, max_entries=200)
+def _cached_tab_v(tab: str, version: int) -> pd.DataFrame:
     return get_backend().read(tab)
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
-def _cached_lines() -> pd.DataFrame:
+def _cached_tab(tab: str) -> pd.DataFrame:
+    from core.sheets import tab_version
+    return _cached_tab_v(tab, tab_version(tab))
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False, max_entries=20)
+def _cached_lines_v(version: int) -> pd.DataFrame:
     return prepare(get_backend().read(INDENT_LINES))
+
+
+def _cached_lines() -> pd.DataFrame:
+    from core.sheets import tab_version
+    return _cached_lines_v(tab_version(INDENT_LINES))
 
 
 def read_lines(fresh: bool = False) -> pd.DataFrame:
@@ -205,8 +218,16 @@ def read_po_freeze() -> pd.DataFrame:
 
 
 def clear_cache() -> None:
-    _cached_tab.clear()
-    _cached_lines.clear()
+    """Called after every save. 17 Dec: a save through the app already refreshes the tabs it wrote (their
+    version went up), so this no longer throws away every cached tab for every user; see `refresh_all` for
+    the Refresh button."""
+    return None
+
+
+def refresh_all() -> None:
+    """Forget every cached tab (Refresh button; tests that change the files behind the app's back)."""
+    _cached_tab_v.clear()
+    _cached_lines_v.clear()
 
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:

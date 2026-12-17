@@ -147,8 +147,19 @@ def _worksheet(client):
         return ss, ss.worksheet("Auto Production Summary")
 
 
-def publish(backend=None) -> str:
-    """Rewrite the Auto Production Summary tab (row 2 down). Never raises."""
+def _wanted(word: str, cities) -> bool:
+    """17 Dec: is this city's tab to be rewritten? `cities` = the cities saved (None = all)."""
+    if cities is None:
+        return True
+    w = str(word).casefold()
+    return any(w in str(c).casefold() for c in cities)
+
+
+def publish(backend=None, cities=None) -> str:
+    """Rewrite the Auto Production Summary tab (row 2 down; Bangalore's) and the new-layout tab of each city in
+    `cities` (None = every city). Never raises."""
+    if not _wanted("Bangalore", cities):
+        return f"skipped: not Bangalore | new: {publish_new(backend, cities)}"
     try:
         from core import indents
         from core import prod_actual as pa
@@ -182,14 +193,15 @@ def publish(backend=None) -> str:
         note = f"ok: {len(data)} rows, {len(cat) - 1} category rows"
     except Exception as e:  # noqa: BLE001 - a copy for the team; the next save tries again
         note = f"error {type(e).__name__}: {e}"
-    return f"{note} | new: {publish_new(backend)}"      # 11 Dec: the Mumbai-layout tabs, whatever happened above
+    return f"{note} | new: {publish_new(backend, cities)}"   # 11 Dec: the Mumbai-layout tabs, whatever happened above
 
 
-def publish_soon(backend=None) -> None:
-    """Write in the background so a save is never slowed down. The trial app never writes here."""
+def publish_soon(backend=None, cities=None) -> None:
+    """Write in the background so a save is never slowed down. The trial app never writes here.
+    (After a save the call comes from processed2's once-a-minute job, which is already in the background.)"""
     if getattr(config, "trial_copy", lambda: False)():
         return
-    threading.Thread(target=publish, args=(backend,), daemon=True).start()
+    threading.Thread(target=publish, args=(backend, cities), daemon=True).start()
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -366,7 +378,7 @@ def _new_tab(ss, name: str):
         return ws
 
 
-def publish_new(backend=None) -> str:
+def publish_new(backend=None, cities=None) -> str:
     """Rewrite each city's new-layout tab (row 2 down; the head is written only when the tab is made).
     Never raises; one city failing (no access yet) does not stop the other."""
     try:
@@ -381,7 +393,7 @@ def publish_new(backend=None) -> str:
         return f"error {type(e).__name__}: {e}"
     notes = []
     for word, t in new_targets().items():
-        if not (t.get("id") and t.get("tab")):
+        if not (t.get("id") and t.get("tab")) or not _wanted(word, cities):   # 17 Dec: only the cities saved
             continue
         try:
             data = new_rows(lots, saved, word)
