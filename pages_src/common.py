@@ -408,7 +408,7 @@ def _sign_in_with(token: str) -> auth.User | None:
     from pages_src import state
     sign_in(user)
     # the stored sign-in keeps its original expiry: the PIN is asked again after session_hours
-    state.restore_from_sheet(user.email)   # the draft is back on Create indent; no banner
+    state.restore_later(user.email)   # the draft is back on Create indent (fetched there)
     return user
 
 

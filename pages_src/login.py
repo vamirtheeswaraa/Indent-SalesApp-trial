@@ -67,7 +67,7 @@ def _do_login(email: str, pin: str) -> None:
         st.session_state["must_change_pin"] = True
     common.sign_in(user)
     common.remember_login(user)
-    state.restore_from_sheet(user.email)   # any unsaved draft is back on Create indent
+    state.restore_later(user.email)   # the draft is back on Create indent (fetched there)
     st.rerun()
 
 

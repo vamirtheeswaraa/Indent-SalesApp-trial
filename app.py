@@ -154,6 +154,20 @@ def _traffic_log_once() -> bool:
 
 
 _traffic_log_once()
+
+
+@st.cache_resource(show_spinner=False)
+def _masters_warm_once() -> bool:
+    """18 Dec: read the masters in the background when the process starts, so the first sign-in finds them."""
+    try:
+        from core import masters as _m
+        _m.warm_soon()
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
+_masters_warm_once()
 # every address the app has ever had: signed out they show the sign-in form, signed in an
 # address this user has no page for goes to his first page (no "Page not found", 21 Nov)
 GATE_PATHS = ("dashboard", "home", "indent", "bulk-indents", "delivery-times", "upload-po", "upload-po-new", "tracker", "indents", "production",

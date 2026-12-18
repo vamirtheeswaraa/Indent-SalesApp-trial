@@ -1444,3 +1444,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (`signin_arrived` / `signin_pin_ok` / `signin_first_page`); "(just after restart)" = within 3 min of the process
   start. Measurement only. Tests `tests/test_signin_timing.py`.
 
+
+### 18 Dec evening (user): sign-in no longer waits on Google
+
+- **Masters = stale-while-revalidate** (`core/masters.py` `_bundle`, `_STORE`): kept in memory; past
+  `master_refresh_minutes` the old copy is served at once and ONE background thread reads them again
+  (`_start_bg`; a failed read keeps the old copy and is retried after 30 s). Read while the user waits only on the
+  first load of a process, after `masters.clear_cache()` (an app change to masters: next read is fresh, as before)
+  or when the copy is older than `STALE_LIMIT` (6) x the refresh time. `app._masters_warm_once` reads them in the
+  background when the process starts. Access changes (revoke / new user typed in the sheet) still show within one
+  refresh time + one click.
+- **The saved draft is fetched when the indent form is first used** (`state.restore_later`, `_restore_pending` in
+  `state.get()`), not during sign-in; `start_new` / `open_for_edit` / `clear_after_submit` drop a pending restore.
+- Tests `tests/test_fast_signin.py`.
