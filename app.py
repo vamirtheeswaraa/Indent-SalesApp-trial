@@ -63,7 +63,10 @@ def _run_timed(nav_, who=None) -> None:
         cut = type(e).__name__ == "RerunException"
         raise
     finally:
-        _pt.end(f"{nav_.title} · /{nav_.url_path}" if nav_.url_path else str(nav_.title), cut, who)
+        got = _pt.end(f"{nav_.title} · /{nav_.url_path}" if nav_.url_path else str(nav_.title), cut, who)
+        if not cut and ("_pt_t0" in st.session_state or "_pt_pin" in st.session_state):
+            g, n = (got[1], got[2]) if got else (0.0, 0)
+            _pt.signin_first_page(st.session_state, g, n, who)   # 18 Dec: sign-in total, until this first page
 
 
 st.set_page_config(page_title="MT Indent", page_icon="🧾", layout="wide")
@@ -161,14 +164,29 @@ user = common.current_user()
 common.flush_cookie()
 
 if user is None:
-    if common.browser_sign_in() == common.WAITING:   # 15 Dec: the stored sign-in, handed over in the page
+    _pt.signin_arrived(st.session_state)              # 18 Dec: the sign-in is timed (core/page_timing.py)
+    try:
+        _waiting = common.browser_sign_in() == common.WAITING   # 15 Dec: the stored sign-in, handed over in the page
+    except BaseException as _e:
+        if type(_e).__name__ == "RerunException":    # the saved sign-in was good: on to the page
+            _pt.signin_step(st.session_state, "saved sign-in checked", cut=True)
+        raise
+    if _waiting:
+        _pt.signin_step(st.session_state, "waiting for the browser")
         st.stop()                                     # (no reload); only "Signing in…" until it answers
     # every page address shows the sign-in form (no "Page not found" after a refresh),
     # and once signed in the user lands on the page they were on
     gate = [st.Page(login.render, title="Sign in", icon="🔐", url_path="login", default=True)]
     for path in ("signin",) + GATE_PATHS:   # the default page only answers "/", so /signin needs its own
         gate.append(st.Page(lambda: login.render(), title="Sign in", icon="🔐", url_path=path))
-    st.navigation(gate, position="hidden").run()
+    try:
+        st.navigation(gate, position="hidden").run()
+    except BaseException as _e:
+        if type(_e).__name__ == "RerunException" and st.session_state.get("user"):   # PIN accepted
+            _pt.signin_step(st.session_state, "PIN checked", cut=True)
+            _pt.signin_pin_ok(st.session_state)
+        raise
+    _pt.signin_step(st.session_state, "form shown")
     st.stop()
 
 # 11 Dec: someone only on Avo Access sees Avo Monitoring and nothing else

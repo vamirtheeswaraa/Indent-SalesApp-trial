@@ -1436,3 +1436,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   as Editor. Then the other 4 trackers; the 4 production masters also need the new e-mail on their protected
   Auto / Auto New tabs. Tests `tests/test_accounts.py`.
 
+### 18 Dec (user): sign-in timing in Page_Timing
+
+- The sign-in path (signed out: browser hand-over, saved sign-in check, form, PIN) stopped before `_run_timed`, so
+  it was never measured. `app.py` now ends each sign-in run as a `Sign-in · <step>` row
+  (`page_timing.signin_step`) and records one total per person until their first page
+  (`signin_arrived` / `signin_pin_ok` / `signin_first_page`); "(just after restart)" = within 3 min of the process
+  start. Measurement only. Tests `tests/test_signin_timing.py`.
+

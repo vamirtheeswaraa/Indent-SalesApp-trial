@@ -12,6 +12,14 @@ sheet, in ONE append with the Traffic_Log row's own writer thread. A reboot lose
 per role (By role); the Traffic_Log row counts the people on the app at all (Active users). Only counts are
 written, never a name or an e-mail.
 
+18 Dec (user): the sign-in is timed too (it stops before a page runs, so it was never measured). Each step of it
+is a row whose Page starts "Sign-in ·": "waiting for the browser" (the white "Signing in…" screen asks the
+browser for its saved sign-in), "saved sign-in checked" (checking it against Access and restoring the draft),
+"form shown", "PIN checked"; and two totals per person: "saved sign-in, until first page" (from the first run
+to the end of the first page) and "after PIN, until first page". A step within 3 minutes of an app restart
+ends in "(just after restart)", so a slow cold start shows apart from a slow Google.
+Not measured: Streamlit Cloud waking a sleeping app before app.py runs at all, and
+
 Not measured: a fragment rerunning on its own (a filter inside a fragment), and the time the browser takes to
 draw the page after the server has sent it. Measurement only: no page behaves differently.
 """
@@ -39,6 +47,7 @@ def _state() -> dict:
     if st is None:
         st = {"lock": threading.Lock(), "local": threading.local(), "start": None, "pages": {}}
         home._mt_pages = st
+    st.setdefault("proc_start", time.time())   # 18 Dec: when this server process started (cold start label)
     st.setdefault("active", set())         # 17 Dec: people who opened any page since the last Traffic_Log row
     return st
 
@@ -78,18 +87,75 @@ def add_google(seconds: float, call: bool = True) -> None:
         loc.calls += 1
 
 
-def end(page: str, cut: bool = False, user=None) -> None:
-    """End of the page run: add it to this window's numbers. Never raises."""
+def end(page: str, cut: bool = False, user=None) -> tuple[float, float, int] | None:
+    """End of the page run: add it to this window's numbers. Returns (seconds, Google seconds, requests).
+    Never raises."""
     try:
         st = _state()
         loc = st["local"]
         t0 = getattr(loc, "t0", None)
         if t0 is None or not page:
-            return
+            return None
         total = time.perf_counter() - t0
         g, n = loc.google, loc.calls
         loc.t0 = None
         record(page, total, g, n, cut, user)
+        return total, g, n
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ------------------------------------------------------------------ 18 Dec: the sign-in
+
+COLD_SECONDS = 180
+
+
+def _cold() -> str:
+    try:
+        return " (just after restart)" if time.time() - _state()["proc_start"] < COLD_SECONDS else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def signin_step(session: dict, label: str, cut: bool = False) -> None:
+    """End this run as one sign-in step ("Sign-in · <label>") and add its time to the person's sign-in total."""
+    try:
+        got = end(f"Sign-in · {label}{_cold()}", cut)
+        if got:
+            tot = session.setdefault("_pt_signin", [0.0, 0])
+            tot[0] += got[1]
+            tot[1] += got[2]
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def signin_arrived(session: dict) -> None:
+    """First signed-out run of this browser session: the clock for "until first page" starts."""
+    try:
+        session.setdefault("_pt_t0", time.time())
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def signin_pin_ok(session: dict) -> None:
+    """The PIN was accepted: the total is then counted from here (time spent typing is not the app's)."""
+    try:
+        session["_pt_pin"] = time.time()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def signin_first_page(session: dict, page_google: float = 0.0, page_calls: int = 0, user=None) -> None:
+    """End of the first page after a sign-in: one total row, then the clock is cleared."""
+    try:
+        t0 = session.pop("_pt_t0", None)
+        pin = session.pop("_pt_pin", None)
+        g, n = session.pop("_pt_signin", [0.0, 0])
+        start, label = (pin, "after PIN, until first page") if pin else (t0, "saved sign-in, until first page")
+        if start is None:
+            return
+        record(f"Sign-in · {label}{_cold()}", max(0.0, time.time() - start), g + page_google, n + page_calls,
+               False, user)
     except Exception:  # noqa: BLE001
         pass
 

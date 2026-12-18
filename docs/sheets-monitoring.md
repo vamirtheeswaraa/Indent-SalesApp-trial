@@ -298,3 +298,10 @@ fields.
   `tabs:` part to the line at the 8 AM run.
 - Tests: `tests/test_google_backend.py` (the `quota` tests), `tests/test_sheet_registry.py` (register, push
   check, per-sheet counts, tab check).
+
+**Sign-in timing (18 Dec).** The sign-in stops before a page runs, so Page_Timing never saw it. It now has rows
+whose Page starts with `Sign-in ·`: `waiting for the browser` (the white "Signing in…" screen), `saved sign-in
+checked` (checking the saved sign-in against Access and restoring the draft), `form shown`, `PIN checked`, and two
+totals per person, `saved sign-in, until first page` and `after PIN, until first page` (typing time not counted).
+A row ending `(just after restart)` comes from the first 3 minutes after the app started. Still not measured:
+Streamlit Cloud waking a sleeping app before app.py runs, and the browser drawing the page.
