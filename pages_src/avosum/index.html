@@ -1,0 +1,89 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body{margin:0;font-family:"Source Sans Pro","Source Sans 3",system-ui,sans-serif;background:transparent;color:#1f1f1f}
+  .wrap{border:1px solid #DADCE0;border-radius:12px;background:#fff}
+  table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13px}
+  th{background:#f6f8f7;font-weight:600;text-align:left;padding:9px 10px;color:#5f6368;font-size:12.5px;border-bottom:1px solid #DADCE0}
+  th:first-child{border-top-left-radius:12px} th:last-child{border-top-right-radius:12px}
+  td{vertical-align:top;padding:8px 10px;border-bottom:1px solid #EEF0F2;border-right:1px solid #EEF0F2;line-height:1.45}
+  td:last-child{border-right:0} tr:last-child td{border-bottom:0}
+  td.nm{position:relative;white-space:nowrap;cursor:default}
+  td.nm .t{display:block;overflow:hidden;text-overflow:ellipsis}
+  td.nm .tip{display:none;position:absolute;left:6px;top:calc(100% - 4px);z-index:5;background:#fff;border:1px solid #c9cdd2;
+    border-radius:8px;padding:5px 9px;font-size:12.5px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  td.nm:hover .tip, td.nm:focus .tip{display:block}
+  .ts{display:block;font-size:11.5px;color:#6b7280;margin-bottom:2px}
+  td.ed{cursor:text} td.ed:hover{background:#f6f8f7}
+  td.ed:focus-within{box-shadow:inset 0 0 0 1.5px #0b57d0;background:#fff}
+  .tx{outline:none;min-height:18px;display:block;word-wrap:break-word;white-space:pre-wrap}
+  td.ed .tx:empty:before{content:attr(data-ph);color:#9aa0a6}
+  td.busy{opacity:.55}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+  .none{padding:14px;color:#6b7280;font-size:13px}
+</style></head>
+<body><div id="root"></div>
+<script>
+(function(){
+  const post = (type, extra) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, extra || {}), "*");
+  const root = document.getElementById("root");
+  const HEAD = [["Facility",""],["Chamber",""],["Xavier's input","#378ADD"],["Dhanush's input","#7F77DD"],
+                ["Ops input","#1D9E75"],["Action output","#1D9E75"]];
+  const W = ["12%","10%","19.5%","19.5%","19.5%","19.5%"];
+  let sig = "", editing = false;
+  const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt !== undefined) e.textContent = txt; return e; };
+  const height = () => post("streamlit:setFrameHeight", {height: root.scrollHeight + 12});
+  function draw(rows){
+    root.innerHTML = "";
+    const wrap = el("div", "wrap"), tb = el("table"), cg = el("colgroup");
+    W.forEach(w => { const c = el("col"); c.style.width = w; cg.appendChild(c); });
+    tb.appendChild(cg);
+    const hr = el("tr");
+    HEAD.forEach(([h, col]) => { const th = el("th"); if (col) { const d = el("span", "dot"); d.style.background = col; th.appendChild(d); }
+      th.appendChild(document.createTextNode(h)); hr.appendChild(th); });
+    const thead = el("thead"); thead.appendChild(hr); tb.appendChild(thead);
+    const body = el("tbody");
+    rows.forEach((r, ri) => {
+      const tr = el("tr");
+      [r.facility, r.chamber].forEach(n => { const td = el("td", "nm"); td.tabIndex = 0;
+        td.appendChild(el("span", "t", n)); td.appendChild(el("span", "tip", n)); tr.appendChild(td); });
+      r.cells.forEach((c, ci) => {
+        const td = el("td", c.ok ? "ed" : "lo");
+        if (c.ts) td.appendChild(el("span", "ts", c.ts));
+        const tx = el("span", "tx", c.text || "");
+        if (c.ok) {
+          tx.contentEditable = "true"; tx.dataset.ph = c.text ? "" : "Type here";
+          td.onclick = () => tx.focus();
+          tx.onfocus = () => { editing = true; };
+          tx.onblur = () => { editing = false; };
+          tx.addEventListener("keydown", e => {
+            if (e.key === "Escape") { tx.textContent = c.text || ""; tx.blur(); return; }
+            if (e.key !== "Enter" || e.shiftKey) return;
+            e.preventDefault();
+            const v = tx.innerText.replace(/\s+/g, " ").trim();
+            if (!v || v === (c.text || "").trim()) { tx.blur(); return; }
+            td.classList.add("busy"); tx.contentEditable = "false"; editing = false;
+            post("streamlit:setComponentValue", {value: {id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+                  row: ri, col: ci, text: v}, dataType: "json"});
+          });
+        }
+        td.appendChild(tx); tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    tb.appendChild(body); wrap.appendChild(tb);
+    root.appendChild(rows.length ? wrap : el("div", "none", "No chambers here."));
+    height();
+  }
+  window.addEventListener("message", ev => {
+    const d = ev.data || {};
+    if (d.type !== "streamlit:render") return;
+    const rows = (d.args || {}).rows || [];
+    const s = JSON.stringify(rows);
+    if (s === sig && editing) return;      // don't wipe what is being typed
+    sig = s; draw(rows);
+  });
+  window.addEventListener("resize", height);
+  post("streamlit:componentReady", {apiVersion: 1});
+})();
+</script></body></html>

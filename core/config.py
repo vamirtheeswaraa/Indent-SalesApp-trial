@@ -25,6 +25,16 @@ def get(key: str, default=None):
     return _secrets().get(key, default)
 
 
+LIVE_SHEET_ID = "1cxOtb4Q4CQsgkYzdnCgetsQsibKFlpmzsKeV6yUoTuA"
+
+
+def trial_copy() -> bool:
+    """Secret `trial_copy = true`: the trial app (15 Dec: branch `trial` of this repo). E-mails, PO alerts and the
+    ops-sheet sync are switched off, it refuses to run on the live Google Sheet, and it copies the live data into
+    its own sheet every hour (core/trial_mirror.py). Never set on the live app."""
+    return str(get("trial_copy", "") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def sheet_id() -> str:
     """Accepts either `sheet_id` or a full `sheet_url` in secrets."""
     conn = dict(get("connections") or {}).get("gsheets") or {}
@@ -119,8 +129,9 @@ def delivery_days_ahead() -> int:
 
 
 def delivery_window() -> tuple[str, str]:
-    """Earliest and latest expected delivery time (HH:MM), default 10 AM-8 PM."""
-    return str(get("delivery_from", "10:00")), str(get("delivery_to", "20:00"))
+    """Earliest and latest expected delivery time (HH:MM). 15 Dec (user): the whole day, every city,
+    in 30-minute slots (was 10 AM-8 PM). Secrets `delivery_from` / `delivery_to` still win."""
+    return str(get("delivery_from", "00:00")), str(get("delivery_to", "23:59"))
 
 
 def po_drive_folder_id() -> str:
@@ -167,10 +178,78 @@ def customer_cutoff_hours() -> dict[str, int]:
 def multi_po_customers() -> set[str]:
     """Customers that may send several POs for one indent (e.g. one per SKU); the
     indent stays open for more POs until someone presses End of POs.
-    Secret `multi_po_customers`, default ["Swiggy"]."""
-    v = get("multi_po_customers", ["Swiggy"])
+    Secret `multi_po_customers`, default ["Swiggy", "Zepto", "Zomato"] (30 Nov, user: Zepto and Zomato
+    also send their POs in parts)."""
+    v = get("multi_po_customers", ["Swiggy", "Zepto", "Zomato"])
     v = [v] if isinstance(v, str) else list(v or [])
     return {str(x).strip().casefold() for x in v if str(x).strip()}
+
+
+def po_window(city: str) -> bool:
+    """Cities whose Upload PO window is the common one for EVERY customer: upload a file or type the
+    quantities, then **Add PO** (the indent stays open for more POs) or **Add and freeze**; no Freeze /
+    End of POs choice in the window. 7 Dec: Mumbai first; **10 Dec (user): every city**. Secret
+    `po_window_cities` (words of the city; "*" = every city), default ["*"]."""
+    v = get("po_window_cities", ["*"])
+    v = [v] if isinstance(v, str) else list(v or [])
+    c = " ".join(str(city or "").split()).casefold()
+    return bool(c) and any(str(w).strip() == "*" or " ".join(str(w).split()).casefold() in c
+                           for w in v if str(w).strip())
+
+
+def po_window_from(city: str = "") -> str:
+    """Delivery date (YYYY-MM-DD) from which `po_window` applies in a city; older indents keep the old
+    rules, so no earlier figure changes. Mumbai: secret `po_window_from`, default 2026-12-07. Every other
+    city (10 Dec): secret `po_window_from_all`, default 2026-12-10."""
+    first = str(get("po_window_from", "2026-12-07") or "")[:10]
+    if "mumbai" in str(city or "").casefold():
+        return first
+    return str(get("po_window_from_all", "2026-12-10") or "")[:10]
+
+
+PO_NUMBER_CUSTOMERS = ["Swiggy", "Zepto", "Zomato", "Amazon", "Flipkart"]
+
+
+def po_number_needed(city: str, customer: str) -> bool:
+    """PO window: customers whose PO number must be typed (the others may leave it blank; a number they
+    type is still saved). Secret `po_number_required` {word of the city or "*": [customers]}; a city's own
+    entry wins over "*". Default (user 10 Dec): every city: Swiggy, Zepto, Zomato, Amazon, Flipkart."""
+    v = get("po_number_required", {"*": PO_NUMBER_CUSTOMERS}) or {}
+    c = " ".join(str(city or "").split()).casefold()
+    try:
+        items = list(dict(v).items())
+    except (TypeError, ValueError):
+        return False
+    items.sort(key=lambda kv: str(kv[0]).strip() == "*")          # a named city before "*"
+    for word, names in items:
+        w = " ".join(str(word).split()).casefold()
+        if c and (w == "*" or w in c):
+            names = [names] if isinstance(names, str) else list(names or [])
+            return _first_word_in(customer, {str(n).strip().casefold() for n in names if str(n).strip()})
+    return False
+
+
+def typed_store_cities() -> set[str]:
+    """Cities where Create indent shows only the customers and the store is typed by
+    the user (25 Nov: Mumbai start). A typed store is saved to the Customer List on
+    Submit and offered next time. Secret `typed_store_cities`, default ["PTP Mumbai"]."""
+    v = get("typed_store_cities", ["PTP Mumbai"])
+    v = [v] if isinstance(v, str) else list(v or [])
+    return {" ".join(str(x).split()).casefold() for x in v if str(x).strip()}
+
+
+def typed_store_customers(city: str) -> list[str]:
+    """Customers offered on Create indent in a typed-store city (25 Nov, user: Mumbai =
+    Zepto, Swiggy, Zomato). Empty = every customer of the city. Secret
+    `typed_store_customers` {city: [customers]}."""
+    v = get("typed_store_customers", {"PTP Mumbai": ["Zepto", "Swiggy", "Zomato", "Flipkart", "Amazon",
+                                                     "Bigbasket", "Reliance", "Trent", "KPN"]}) or {}   # 6 Dec: + Trent, 7 Dec: + KPN (user)
+    key = " ".join(str(city or "").split()).casefold()
+    for c, names in dict(v).items():
+        if " ".join(str(c).split()).casefold() == key:
+            names = [names] if isinstance(names, str) else list(names or [])
+            return [" ".join(str(x).split()) for x in names if str(x).strip()]
+    return []
 
 
 def no_po_customers() -> set[str]:
@@ -197,7 +276,7 @@ def can_freeze(customer: str) -> bool:
 def po_first(customer: str) -> bool:
     """Freeze customers whose dialog starts on Upload PO (secret `po_first_customers`,
     default Amazon: upload their PO when they send one, else type the qty and Freeze)."""
-    v = get("po_first_customers", ["Amazon", "Namdhari", "Firstclub"])
+    v = get("po_first_customers", ["Amazon", "Firstclub"])   # 27 Nov (user): Namdhari starts on Freeze
     v = [v] if isinstance(v, str) else list(v or [])
     return _first_word_in(customer, {str(x).strip().casefold() for x in v if str(x).strip()})
 
@@ -247,6 +326,12 @@ def tray_parents() -> list[str]:
     list. Secret `tray_parents`, default ["Avocado", "Blueberry"]."""
     v = get("tray_parents", ["Avocado", "Blueberry"])
     return [str(x).strip() for x in ([v] if isinstance(v, str) else (v or [])) if str(x).strip()]
+
+
+def tray_customers() -> list[str]:
+    """Customers whose 'Box' is a 'Tray' (1 Box = 1 Tray). Secret `tray_customers`, default ["GT Sale"]."""
+    v = get("tray_customers", ["GT Sale"])
+    return [str(x) for x in (v if isinstance(v, (list, tuple)) else [v]) if str(x).strip()]
 
 
 def punnets_per_tray() -> dict[str, int]:
@@ -320,3 +405,95 @@ def now_ist() -> datetime:
 
 def now_iso() -> str:
     return now_ist().isoformat()
+
+
+def _ckey(v) -> str:
+    return " ".join(str(v or "").split()).casefold()
+
+
+def facilities(city: str) -> list[str]:
+    """27 Nov (user): facilities of a city, picked on Create indent after the city. Secret
+    `facilities` {word of the city: [names]}; the first one is the default (old indents)."""
+    v = get("facilities", {"Bangalore": ["PTP_Cheemchandra", "PTP_Spar", "PTP_Fusion_Huskur"],
+                         "Mumbai": ["PTP_Nishigandha", "PTP_Satyaraj", "PTP_Hiravathi"],   # Mumbai: user 5 Dec
+                         "Chennai": ["PTP_Kern", "PTP_Packhouse"],   # Chennai dispatch facilities: user 12 Dec
+                         "Delhi": ["DS Cold Packhouse", "DS Cold Primary"],   # Delhi: user 14 Dec (Primary added 14 Dec night)
+                         "Hyderabad": ["Packhouse", "DP World", "Bulk Facility", "SL Veggies"]})   # Hyderabad: user 15 Dec
+    try:
+        items = dict(v).items()
+    except (TypeError, ValueError):
+        return []
+    c = _ckey(city)
+    for word, names in items:
+        if c and _ckey(word) in c:
+            names = [names] if isinstance(names, str) else list(names or [])
+            return [str(n).strip() for n in names if str(n).strip()]
+    return []
+
+
+def direct_facilities() -> set[str]:
+    """Facilities with no store step: facility -> customer -> items (the facility is the delivery
+    point). Secret `direct_facilities`, default Spar and Fusion Huskur."""
+    v = get("direct_facilities", ["PTP_Spar", "PTP_Fusion_Huskur"])   # 5 Dec: Mumbai, no store step yet (user)
+    v = [v] if isinstance(v, str) else list(v or [])
+    return {_ckey(x) for x in v if str(x).strip()}
+
+
+def is_direct_facility(name: str) -> bool:
+    return bool(_ckey(name)) and _ckey(name) in direct_facilities()
+
+
+def facility_of(city: str, value="") -> str:
+    """The facility of an indent row: its own value, else the city's first facility ('' if none)."""
+    s = "" if value is None or (isinstance(value, float) and value != value) else str(value).strip()
+    if s:
+        return s
+    f = facilities(city)
+    return f[0] if f else ""
+
+
+def facility_split(city: str) -> bool:
+    """11 Dec (user, Bangalore): the same store can get one indent per facility on a day (Zepto
+    Yalachanayakanapura from Cheemasandra and from Fusion). Secret `facility_split_cities`."""
+    v = get("facility_split_cities", ["Bangalore", "Chennai"])   # 16 Dec (user): Chennai too (Kern + Packhouse)
+    v = [v] if isinstance(v, str) else list(v or [])
+    c = _ckey(city)
+    return bool(c) and bool(facilities(city)) and any(_ckey(w) and _ckey(w) in c for w in v)
+
+
+def _by_city_word(key: str, default: dict, city: str) -> list[str]:
+    """A secret {word of the city: [names]} -> the names for this city ([] when none)."""
+    v = get(key, default)
+    try:
+        items = dict(v).items()
+    except (TypeError, ValueError):
+        return []
+    c = _ckey(city)
+    for word, names in items:
+        if c and _ckey(word) in c:
+            names = [names] if isinstance(names, str) else list(names or [])
+            return [" ".join(str(n).split()) for n in names if str(n).strip()]
+    return []
+
+
+def stock_facilities(city: str) -> list[str]:
+    """5 Dec (user): the warehouses stock is taken from, picked by the warehouse per batching line
+    ('Take from') and on Pre-Production Actual ('Taken from'). Sales never pick these. Secret
+    `stock_facilities` {word of the city: [names]}; the first is the transfer hub."""
+    return _by_city_word("stock_facilities", {"Mumbai": ["R Cold", "Unit 5", "Hiravati"]}, city)
+
+
+def customer_cities(city: str) -> list[str]:
+    """5 Dec (user): on Create indent, the city the customer's delivery point is in (Zepto Ahmedabad is
+    supplied from Mumbai). The indent's own city first. Secret `customer_cities` {word of the city: [cities]}."""
+    got = _by_city_word("customer_cities", {"Mumbai": ["PTP Mumbai", "PTP Ahmedabad", "PTP Pune"]}, city)
+    if not got:
+        return []
+    own = " ".join(str(city or "").split())
+    return [own] + [c for c in got if _ckey(c) != _ckey(own)]
+
+
+def customer_city_of(city: str, value="") -> str:
+    """The customer city of an indent row: its own value, else the indent's city."""
+    s = "" if value is None or (isinstance(value, float) and value != value) else " ".join(str(value).split())
+    return s or " ".join(str(city or "").split())

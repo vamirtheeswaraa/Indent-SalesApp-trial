@@ -59,3 +59,28 @@ def test_bloom_never_matches_a_non_bloom_sku():
     lines = r.match([r.POLine("Bloom Grapes Red Globe Imported - 250 GRAM", 52),
                      r.POLine("Grapes Red Globe Imported - 250 GRAM", 22)], cands)
     assert [x.sku for x in lines] == ["250gm - Bloom Grapes Red globe", "250gm - Grapes Red Globe Imported"]
+
+
+AMAZON_TABLE = [["External Id", "Model Number", "Title", "Quantity\nRequested", "Accepted\nquantity"],
+                ["B0HFJ362KS", "", "Fresh Pear Green Beauty Buying,\n2pc Pack (Approx.280g)", "46", "46"],
+                ["B0DFM45Q1R", "", "Fresh Lemon Seedless, 1Pc Pack\nBuying", "98", "90"],
+                ["Total:", None, None, "144", "136"]]
+
+
+def test_amazon_packing_slip_accepted_qty():
+    lines = r._table_lines(AMAZON_TABLE)
+    assert [(x.code, x.qty) for x in lines] == [("B0HFJ362KS", 46), ("B0DFM45Q1R", 90)]
+    assert lines[0].name == "Fresh Pear Green Beauty Buying, 2pc Pack (Approx.280g)"
+
+
+def test_amazon_requested_when_nothing_accepted():
+    blank = [AMAZON_TABLE[0], ["B0HFJ362KS", "", "Fresh Pear, 2pc Pack", "46", ""]]
+    assert [x.qty for x in r._table_lines(blank)] == [46]
+    zero = [AMAZON_TABLE[0], ["B0HFJ362KS", "", "Fresh Pear, 2pc Pack", "46", "0"],
+            ["B0DFM45Q1R", "", "Fresh Lemon, 1Pc Pack", "98", "0"]]
+    assert [x.qty for x in r._table_lines(zero)] == [46, 98]
+
+
+def test_amazon_po_number():
+    assert r._po_number("Order Details\nPO # 2U1GWF1L\nOrder Placed 12/05/2026") == "2U1GWF1L"
+    assert r._po_number("PO No : MBFPO177755\nPO Date") == "MBFPO177755"

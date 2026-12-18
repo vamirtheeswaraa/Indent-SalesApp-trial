@@ -7,6 +7,8 @@ pure functions over the DataFrames so they are easy to test.
 from __future__ import annotations
 
 import re
+import threading
+import time
 from dataclasses import dataclass
 
 import pandas as pd
@@ -29,6 +31,9 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
 def _key(s: str) -> str:
     """Matching key: case-insensitive, extra spaces ignored."""
     return " ".join(str(s or "").split()).casefold()
+
+
+HIDDEN_CITIES = ["PTP Nashik", "PTP Trichy"]   # 12 Dec (user): removed from the app
 
 
 @dataclass
@@ -77,8 +82,11 @@ class Masters:
                   & (df["Customer SKU Name"] != "")]
 
     def cities(self) -> list[str]:
-        """Cities in the order they appear in the sheet (stores first)."""
-        return _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+        """Cities in the order they appear in the sheet (stores first). 12 Dec (user): cities in secret
+        `hidden_cities` (default PTP Nashik, PTP Trichy) are left out everywhere; their sheet rows stay."""
+        hidden = {_key(c) for c in (config.get("hidden_cities", HIDDEN_CITIES) or [])}
+        return [c for c in _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+                if _key(c) not in hidden]
 
     def customers(self, city: str) -> list[str]:
         """Customers mapped for the city in the sheet (Customer List first,
@@ -362,8 +370,7 @@ def frames_from_values(raw: dict[str, list[list]]) -> tuple[dict[str, pd.DataFra
     return frames, source
 
 
-@st.cache_data(ttl=config.master_cache_seconds(), show_spinner="Loading master data…")
-def _load_frames() -> tuple[dict[str, pd.DataFrame], str]:
+def _read_frames() -> tuple[dict[str, pd.DataFrame], str]:
     from core.sheets import get_backend
 
     backend = get_backend()
@@ -373,15 +380,13 @@ def _load_frames() -> tuple[dict[str, pd.DataFrame], str]:
     return frames_from_values(backend.read_values_many(tabs))
 
 
-@st.cache_data(ttl=config.master_cache_seconds(), show_spinner=False)
-def _new_mapping_sku() -> pd.DataFrame | None:
+def _new_mapping_sku(frames: dict[str, pd.DataFrame]) -> pd.DataFrame | None:
     """Old SKU map + Combination 1 names (New Mapping sheet), or None when it cannot be read."""
     from core import mapping_sheet
     try:
         combos, _ = mapping_sheet.load()
     except Exception:  # noqa: BLE001 - the old sheet keeps working when the new one cannot be read
         return None
-    frames, _ = _load_frames()
     old = _clean(frames[SKU_MAP])
     cities = {mapping_sheet._k(c) for c in list(old["City"]) + list(_clean(frames[STORE_MAP])["City"]) if str(c).strip()}
     return mapping_sheet.sku_rows(combos, old, cities)
@@ -392,7 +397,6 @@ def _variety_key(m: Masters) -> tuple:
     return tuple((p, tuple(m.varieties_for(p))) for p in config.variety_parents())
 
 
-@st.cache_data(ttl=config.master_cache_seconds(), show_spinner=False)
 def _variety_maps(key: tuple) -> tuple[dict, dict, dict]:
     """24 Nov: built once per master refresh, not on every click (it scans all of Combination 1)."""
     base = {_key(p): list(v) for p, v in key}
@@ -489,22 +493,104 @@ def combo_varieties(combos: pd.DataFrame, varieties_for) -> dict:
     return {k: next(iter(v)) for k, v in found.items() if len(v) == 1}
 
 
-def load_masters() -> Masters:
+# 18 Dec (sign-in was slow): the masters are kept in memory and served at once. When they are older than
+# master_refresh_minutes the old copy is still served and ONE background thread reads them again
+# (stale-while-revalidate), so nobody signing in waits on Google. Read while the user waits, as before, only:
+# the first load of a process, after clear_cache() (someone added SKUs / users), or a copy older than
+# STALE_LIMIT x the refresh time. A process start also warms them in the background (warm_soon).
+STALE_LIMIT = 6
+_STORE: dict = {"data": None, "at": 0.0, "gen": 0, "busy": False, "failed": 0.0}
+_LOCK = threading.Lock()        # guards _STORE
+_LOAD = threading.Lock()        # one Google read of the masters at a time
+
+
+def _build() -> tuple:
+    """(frames, source, sku or None, variety maps or None): everything load_masters needs, read from Google."""
     from core import mapping_sheet
-    frames, source = _load_frames()
-    m = masters_from_frames(frames, source)
+    frames, source = _read_frames()
+    sku = maps = None
     if mapping_sheet.use_new():
-        sku = _new_mapping_sku()
-        m.parent_varieties, m.combo_variety, m.combo_spec = _variety_maps(_variety_key(m))
-        if sku is not None:
-            m.sku = sku
-            m.sku_source = f"{source} + New Mapping (Combination 1)"
+        sku = _new_mapping_sku(frames)
+        maps = _variety_maps(_variety_key(masters_from_frames(frames, source)))
+    return frames, source, sku, maps
+
+
+def _refresh(gen: int) -> tuple:
+    """Read the masters (one reader at a time); kept unless clear_cache() ran meanwhile."""
+    with _LOAD:
+        with _LOCK:
+            if _STORE["gen"] == gen and _STORE["data"] is not None and \
+                    time.time() - _STORE["at"] < config.master_cache_seconds():
+                return _STORE["data"]            # another thread has just read them
+        data = _build()
+        with _LOCK:
+            if _STORE["gen"] == gen:
+                _STORE["data"], _STORE["at"] = data, time.time()
+        return data
+
+
+def _refresh_bg(gen: int) -> None:
+    try:
+        _refresh(gen)
+    except Exception:  # noqa: BLE001 - keep serving the old copy; try again a little later
+        with _LOCK:
+            _STORE["failed"] = time.time()
+    finally:
+        with _LOCK:
+            _STORE["busy"] = False
+
+
+def _start_bg(gen: int) -> bool:
+    with _LOCK:
+        if _STORE["busy"] or time.time() - _STORE["failed"] < 30:
+            return False
+        _STORE["busy"] = True
+    threading.Thread(target=_refresh_bg, args=(gen,), name="masters-refresh", daemon=True).start()
+    return True
+
+
+def _bundle() -> tuple:
+    ttl = config.master_cache_seconds()
+    with _LOCK:
+        data, age, gen = _STORE["data"], time.time() - _STORE["at"], _STORE["gen"]
+    if data is not None and age < ttl:
+        return data
+    if data is not None and age < STALE_LIMIT * ttl:
+        _start_bg(gen)
+        return data                              # the old copy now, the new one from the next click
+    try:
+        with st.spinner("Loading master data…"):
+            return _refresh(gen)
+    except Exception:
+        if data is not None:
+            return data                          # Google down: a very old copy beats an error
+        raise
+
+
+def warm_soon() -> None:
+    """Process start: read the masters in the background so the first sign-in finds them ready."""
+    with _LOCK:
+        if _STORE["data"] is not None:
+            return
+        gen = _STORE["gen"]
+    _start_bg(gen)
+
+
+def load_masters() -> Masters:
+    frames, source, sku, maps = _bundle()
+    m = masters_from_frames(frames, source)
+    if maps is not None:
+        m.parent_varieties, m.combo_variety, m.combo_spec = maps
+    if sku is not None:
+        m.sku = sku
+        m.sku_source = f"{source} + New Mapping (Combination 1)"
     return m
 
 
 def clear_cache() -> None:
+    """Someone changed a master from the app: the next read waits for the new data (as before)."""
     from core import mapping_sheet
-    _load_frames.clear()
-    _new_mapping_sku.clear()
-    _variety_maps.clear()
+    with _LOCK:
+        _STORE["data"], _STORE["at"], _STORE["failed"] = None, 0.0, 0.0
+        _STORE["gen"] += 1
     mapping_sheet.clear_cache()

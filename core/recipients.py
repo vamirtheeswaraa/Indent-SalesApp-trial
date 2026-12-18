@@ -64,7 +64,10 @@ class Recipient:
 
 
 def read_all() -> list[Recipient]:
-    df = get_backend().read(MAIL_RECIPIENTS)
+    # 17 Dec: the cached copy (refreshed at once when the list is changed in the app; was a Google read on every
+    # PO and every hourly run)
+    from core import indents
+    df = indents._cached_tab(MAIL_RECIPIENTS)
     out = []
     for r in df.to_dict("records"):
         email = str(r.get("Email", "") or "").strip().lower()
@@ -128,12 +131,21 @@ def ground() -> list[Recipient]:
 
 # ------------------------------------------------------------------ log
 
-def log(kind: str, slot: str, to: list[str] | str, ok: bool, detail: str) -> None:
-    try:
-        get_backend().append_dicts(MAIL_LOG, [{
-            "sent_at": config.now_iso(), "kind": kind, "slot": slot,
+def _log_row(kind: str, slot: str, to: list[str] | str, ok: bool, detail: str) -> dict:
+    return {"sent_at": config.now_iso(), "kind": kind, "slot": slot,
             "to": to if isinstance(to, str) else ", ".join(to),
-            "status": "sent" if ok else "failed", "detail": str(detail)[:400]}])
+            "status": "sent" if ok else "failed", "detail": str(detail)[:400]}
+
+
+def log(kind: str, slot: str, to: list[str] | str, ok: bool, detail: str) -> None:
+    log_many([(kind, slot, to, ok, detail)])
+
+
+def log_many(lines: list[tuple]) -> None:
+    """17 Dec: several log lines in one write. Each line = (kind, slot, to, ok, detail)."""
+    try:
+        if lines:
+            get_backend().append_dicts(MAIL_LOG, [_log_row(*x) for x in lines])
     except Exception:
         pass   # the e-mail itself matters more than its log line
 

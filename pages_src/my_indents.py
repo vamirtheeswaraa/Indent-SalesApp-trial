@@ -10,7 +10,7 @@ import streamlit as st
 
 from core import config, indents, masters
 from core.lots import lot_size
-from core.models import IndentLine, fmt_num, fmt_q, to_number
+from core.models import IndentLine, clean_remark, fmt_num, fmt_q, to_number
 from core.auth import User
 from core.schema import STATUS_FROZEN, STATUS_LOCKED
 from core.sheets import SheetError
@@ -138,7 +138,9 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
         top = st.columns([3, 2], vertical_alignment="center")
         top[0].markdown(f"**{escape(indent_id)} · {escape(h.customer)} · {escape(h.store)}** &nbsp; "
                         f"{common.badge(cur.status)}", unsafe_allow_html=True)
-        top[1].markdown(f"<div class='mt-muted' style='text-align:right'>{escape(h.city)} · {h.delivery_date} · "
+        cc = getattr(h, "customer_city", "") or ""
+        route = f" → {escape(cc)}" if cc and cc.strip().casefold() != (h.city or "").strip().casefold() else ""
+        top[1].markdown(f"<div class='mt-muted' style='text-align:right'>{escape(h.city)}{route} · {h.delivery_date} · "
                         f"{escape(h.expected_time)} · v{cur.version} · {len(live)} item(s) · "
                         f"{fmt_num(qty)} qty</div>", unsafe_allow_html=True)
         head = st.columns(_CW)
@@ -151,7 +153,8 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
             n += 1
             c = st.columns(_CW, vertical_alignment="center")
             c[0].markdown(common.num_label(n, x.parent_sku), unsafe_allow_html=True)
-            c[1].write(x.customer_sku_name + (f" · {x.variety}" if x.variety else ""))
+            c[1].markdown(escape(x.customer_sku_name + (f" · {x.variety}" if x.variety else "")) + _remark(x),
+                          unsafe_allow_html=True)
             c[2].write(lot_size(x.customer_sku_name) or x.lot)
             c[3].markdown(f"<span class='num'>{fmt_q(x.qty)}</span>", unsafe_allow_html=True)
             c[4].markdown(f"<span class='num'>{x.price:,.2f}</span>", unsafe_allow_html=True)
@@ -162,22 +165,32 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
                     _ask_line("del", cur, x.customer_sku_name)
         if not live:
             st.caption("No items with qty.")
-        b = st.columns([1, 1, 1, 3], vertical_alignment="center")
+        b = st.columns([1, 1, 1, 1.2, 2], vertical_alignment="center")
         if editable and b[0].button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}", width="stretch"):
             _ask_line("add", cur, "")
-        if not has_po and cur.status != "Cancelled" and b[1].button(
-                "Upload PO", icon=":material/upload_file:", key=f"cd_p_{indent_id}", width="stretch"):
+        more_po = has_po and indents.is_multi_po(cur.header.customer, cur.indent_id)      # the dialog checks End of POs
+        if (not has_po or more_po) and cur.status != "Cancelled" and b[1].button(
+                "Add PO" if more_po else "Upload PO", icon=":material/upload_file:", key=f"cd_p_{indent_id}",
+                width="stretch"):
             st.session_state.pop("mi_line", None)
             indent_actions.ask("po", indent_id)
         if b[2].button("Open", icon=":material/open_in_full:", key=f"cd_o_{indent_id}", width="stretch",
                        help="Versions, change log, PO, lock, change date"):
             st.session_state["mi_open"] = indent_id
             st.rerun()
+        # 16 Dec (user): the whole-indent Delete is on the card too (it was only inside Open), e.g. an indent
+        # placed at the wrong facility: delete it and place it again. Same rule as in Open.
+        if cur.status != "Cancelled" and user.can_delete_indent and indents.owner_can_delete(h.delivery_date) \
+                and b[3].button("Delete indent", icon=":material/delete_forever:", key=f"cd_x_{indent_id}",
+                                width="stretch", help="Delete the whole indent (until 2 days after the "
+                                                      "delivery date, also after a PO)"):
+            st.session_state.pop("mi_line", None)
+            indent_actions.ask("delete", indent_id)
         note = [f"{gone} item(s) removed (qty 0)"] if gone else []
         if why:
             note.append(why)
         if note:
-            b[3].caption(" · ".join(note))
+            b[4].caption(" · ".join(note))
 
 
 def _ask_line(kind: str, cur, name: str) -> None:
@@ -209,8 +222,8 @@ def _filters(summ: pd.DataFrame) -> pd.DataFrame:
     from datetime import timedelta
     from core import config
     today = config.now_ist().date()
-    days = {"Yesterday": today - timedelta(days=1), "Today": today, "Tomorrow": today + timedelta(days=1)}
-    labels = [f"{k} · {v.strftime('%d %b')}" for k, v in days.items()] + ["All dates"]
+    days = {k: today + timedelta(days=k) for k in (-1, 0, 1, 2)}      # 6 Dec (user): the dates themselves, D-1 .. D+2
+    labels = [v.strftime("%a %d %b") for v in days.values()] + ["All dates"]
     pick = st.pills("Delivery date", labels, default=labels[1], key="mi_day")
     view = summ
     if pick and pick != "All dates":
@@ -219,10 +232,17 @@ def _filters(summ: pd.DataFrame) -> pd.DataFrame:
     cities = sorted(summ["city"].unique())
     if len(cities) > 1:
         keep_c = st.session_state.get("mi_city_keep", "All")
-        c = st.pills("City", cities + ["All"], default=keep_c if keep_c in cities else "All", key="mi_city")
+        c = st.pills("Dispatch City", cities + ["All"], default=keep_c if keep_c in cities else "All", key="mi_city")
         st.session_state["mi_city_keep"] = c or "All"
         if c and c != "All":
             view = view[view["city"] == c]
+    one_city = sorted(view["city"].unique()) if len(cities) > 1 else cities
+    facs = config.facilities(one_city[0]) if len(one_city) == 1 else []
+    if facs and "facility" in view.columns:     # 27 Nov: each facility's indents listed apart
+        keep_f = st.session_state.get("mi_fac_keep", facs[0])
+        fc = st.pills("Dispatch Facility", facs, default=keep_f if keep_f in facs else facs[0], key="mi_fac") or facs[0]
+        st.session_state["mi_fac_keep"] = fc
+        view = view[view["facility"] == fc]
     counts = view["customer"].value_counts()
     opts = [f"All · {len(view)}"] + [f"{k} · {n}" for k, n in sorted(counts.items())]
     keep = st.session_state.get("mi_cust_keep", "")      # survives saves (full reruns)
@@ -234,6 +254,23 @@ def _filters(summ: pd.DataFrame) -> pd.DataFrame:
     st.session_state["mi_cust_keep"] = cu.rsplit(" · ", 1)[0] if cu and not cu.startswith("All · ") else ""
     if cu and not cu.startswith("All · "):
         view = view[view["customer"] == cu.rsplit(" · ", 1)[0]]
+    # 6 Dec (user): the same order as Create indent: ... customer -> customer city -> delivery point
+    if "customer_city" in view.columns:
+        ccs = sorted({str(x).strip() for x in view["customer_city"]
+                      if str(x).strip() and str(x).strip().lower() != "nan"})
+        if st.session_state.get("mi_ccity") not in ["All"] + ccs:
+            st.session_state.pop("mi_ccity", None)
+        if len(ccs) > 1:
+            cc = st.pills("Cux City", ["All"] + ccs, default="All", key="mi_ccity") or "All"
+            if cc != "All":
+                view = view[view["customer_city"].astype(str).str.strip() == cc]
+    pts = sorted(set(view["store"].astype(str)))
+    if st.session_state.get("mi_point") not in ["All"] + pts:
+        st.session_state.pop("mi_point", None)
+    if 1 < len(pts) <= 12:
+        dp = st.pills("Cux Delivery Point", ["All"] + pts, default="All", key="mi_point") or "All"
+        if dp != "All":
+            view = view[view["store"].astype(str) == dp]
     f = st.columns([2, 1])
     q = f[0].text_input("Search", placeholder="Indent id, store, item…", label_visibility="collapsed")
     status = f[1].selectbox("Status", ["All status", "Submitted", "Locked", "Frozen", "Cancelled"],
@@ -291,23 +328,27 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                        help="Open the indent on the Indent page to change delivery details or add items"
                        if can else why):
             _request_open(cur)
-        can_replace = has_po and user.is_owner and not indents.is_multi_po(h.customer)
-        if c[1].button("Replace PO" if can_replace else "Upload PO", icon=":material/upload_file:",
-                       disabled=has_po and not can_replace,
-                       help="Owner: upload the PO again; the new one replaces the old" if can_replace
+        can_replace = has_po and user.can_fix_po and not indents.is_multi_po(h.customer, indent_id)
+        can_add = has_po and indents.can_add_po(h.customer, cur.status,
+                                               indents.po_info(indents.read_po_freeze(), indent_id), indent_id)
+        if c[1].button("Replace PO" if can_replace else "Add PO" if can_add else "Upload PO",
+                       icon=":material/upload_file:", disabled=has_po and not (can_replace or can_add),
+                       help="Upload the PO again; the new one replaces the old" if can_replace
+                       else "This customer sends several POs: add the next one" if can_add
                        else "Upload the customer's PO (PDF)" if not has_po else "PO already uploaded"):
             indent_actions.ask("po", indent_id)
         if not frozen and c[3].button("Lock", icon=":material/lock:", key=f"lock_{indent_id}",
                                       help="Processing started: stop all edits. The PO can still be "
                                            "uploaded later."):
             indent_actions.ask("lock", indent_id)
-        if not has_po and indents.is_multi_po(h.customer) and c[3].button(
+        if not has_po and indents.is_multi_po(h.customer, indent_id) and not indents.po_window(indent_id) \
+                and c[3].button(
                 "End of POs", icon=":material/done_all:", key=f"endpo_{indent_id}",
                 help="No more POs for this indent: freeze it and show the differences"):
             indent_actions.ask("end", indent_id)
-        if user.is_owner and indents.owner_can_delete(cur.header.delivery_date):
+        if user.can_delete_indent and indents.owner_can_delete(cur.header.delivery_date):
             if c[2].button("Delete", icon=":material/delete:", key=f"own_del_{indent_id}",
-                           help="Owner: delete this indent (allowed until 2 days after the delivery date, "
+                           help="Delete this indent (allowed until 2 days after the delivery date, "
                                 "also after the cutoff and after a PO)"):
                 indent_actions.ask("delete", indent_id)
         if user.is_owner:
@@ -404,8 +445,10 @@ def _po(cur, user: User) -> None:
         "PO number": mine["po_number"], "File": mine["po_file_name"],
         "Qty": mine["po_total_qty"], "By": mine["confirmed_by"],
         "At": mine["confirmed_at"].map(fmt_ts)}), hide_index=True, width="stretch")
-    if indents.is_multi_po(cur.header.customer) and not info["ended"]:
-        st.caption("More POs can still be added. Press **End of POs** after the last one.")
+    if indents.is_multi_po(cur.header.customer, cur.indent_id) and not info["ended"]:
+        st.caption("More POs can still be added. Use **Add and freeze** on the last one."
+                   if indents.po_window(cur.indent_id) else
+                   "More POs can still be added. Press **End of POs** after the last one.")
     rows = indents.po_vs_indent(cur.lines, info, customer=cur.header.customer)
     bad = [r for r in rows if not r["ok"]]
     if bad:
@@ -439,6 +482,11 @@ def _po(cur, user: User) -> None:
 _W = [1.0, 2.5, 0.9, 0.6, 0.9, 0.6, 0.8, 0.9, 0.85, 0.95]
 
 
+def _remark(x) -> str:
+    """30 Nov: the item's remark as a small muted line under its name ('' when none)."""
+    return f"<div class='mt-muted' style='font-size:0.8rem'>Remarks: {escape(x.remarks)}</div>" if x.remarks else ""
+
+
 def _line_rows(cur, user: User, editable: bool, why: str = "") -> None:
     with st.container(key=f"mtmob_lines_{cur.indent_id}"):
         for i, x in enumerate(cur.lines):
@@ -449,7 +497,8 @@ def _line_rows(cur, user: User, editable: bool, why: str = "") -> None:
                     f"<div class='mt-card-head'><b>{escape(x.customer_sku_name)}</b></div>"
                     f"<div class='mt-muted'>{escape(x.parent_sku)}{' · ' + escape(x.variety) if x.variety else ''}"
                     f"{' · ' + escape(size) if size else ''}</div>"
-                    f"<div>Qty <b>{qty}</b> {escape(x.lot)} × ₹{x.price:,.2f} = <b>₹{x.amount:,.2f}</b></div>",
+                    f"<div>Qty <b>{qty}</b> {escape(x.lot)} × ₹{x.price:,.2f} = <b>₹{x.amount:,.2f}</b></div>"
+                    + _remark(x),
                     unsafe_allow_html=True)
                 if st.button("Edit qty / price", icon=":material/edit:", key=f"lme_{cur.indent_id}_{i}",
                              disabled=not editable, width="stretch"):
@@ -479,7 +528,7 @@ def _line_table(cur, editable: bool, why: str) -> None:
     for i, x in enumerate(cur.lines):
         c = st.columns(_W, vertical_alignment="center")
         c[0].markdown(common.num_label(i + 1, x.parent_sku), unsafe_allow_html=True)
-        c[1].write(x.customer_sku_name)
+        c[1].markdown(escape(x.customer_sku_name) + _remark(x), unsafe_allow_html=True)
         c[2].write(x.variety if has_variety else "")
         c[3].write(x.lot)
         c[4].write(lot_size(x.customer_sku_name) or "—")
@@ -535,9 +584,12 @@ def _edit_line_dialog(cur, name: str, user: User) -> None:
                             value=int(line.qty) if float(line.qty).is_integer() and line.qty >= 0 else 0,
                             help="Set 0 when there is no indent for this item. Items cannot be removed.")
     price = c[1].number_input("Price / lot", min_value=0.01, step=1.0, value=float(line.price) or 0.01)
+    remarks = clean_remark(st.text_input("Remarks", value=line.remarks, max_chars=200, placeholder="Optional"))
     new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
-                     lot=line.lot, qty=float(qty), price=float(price))
+                     lot=line.lot, qty=float(qty), price=float(price), remarks=remarks)
     changes = []
+    if remarks != line.remarks:
+        changes.append(f"Remarks: {line.remarks or '—'} → {remarks or '—'}")
     if int(to_number(line.qty)) != int(qty):
         changes.append(f"Qty: {line.qty:g} → {qty}")
     if round(line.price, 2) != round(float(price), 2):
@@ -567,7 +619,7 @@ def _remove_line_dialog(cur, name: str, user: User) -> None:
     b = st.columns(2)
     if b[0].button("Delete item", type="primary", icon=":material/delete:", width="stretch"):
         gone = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=line.variety,
-                          lot=line.lot, qty=0.0, price=float(line.price))
+                          lot=line.lot, qty=0.0, price=float(line.price), remarks=line.remarks)
         _save_lines(cur, [gone if x.customer_sku_name == name else x for x in cur.lines], user, "Item deleted:")
     if b[1].button("Cancel", width="stretch"):
         st.session_state.pop("mi_line", None)
@@ -599,11 +651,13 @@ def _add_line_dialog(cur, user: User) -> None:
     c = st.columns(2)
     qty = c[0].number_input("Qty", min_value=1, step=1, format="%d", value=1)
     price = c[1].number_input("Price / lot", min_value=0.01, step=1.0, value=1.0)
+    remarks = clean_remark(st.text_input("Remarks", max_chars=200, placeholder="Optional"))
     b = st.columns(2)
     ok = bool(name) and (not (parent and mm.needs_variety(parent)) or bool(variety))
     if b[0].button("Add item", type="primary", icon=":material/add:", width="stretch", disabled=not ok):
         new = IndentLine(parent_sku=parent, customer_sku_name=name, variety=variety,
-                         lot=mm.lot_for(h.city, h.customer, name), qty=float(qty), price=float(price))
+                         lot=mm.lot_for(h.city, h.customer, name), qty=float(qty), price=float(price),
+                         remarks=remarks)
         lines = [x for x in cur.lines if key(x.customer_sku_name) != key(name)] + [new]
         _save_lines(cur, lines, user, f"{name} added:")
     if b[1].button("Cancel", width="stretch"):

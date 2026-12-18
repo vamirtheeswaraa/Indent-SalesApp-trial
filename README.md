@@ -140,6 +140,12 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
 - All users share the service account's quota (about 60 requests per minute per user; see Google's current limits). The app batches master reads into one call, writes each submit in one append, and saves qty/price edits at most every 15 s. If Google answers "busy", it retries with back-off, then shows a clear message. The draft is kept, and nothing is ever reported as submitted unless the write succeeded.
 - Two people saving the same indent at the same moment: the second save is detected after writing, its rows are removed, and the user is asked to reopen the indent and re-apply their change.
 
+### Adding a Google Sheet
+
+Every spreadsheet the app opens is listed in `core/sheet_registry.py` and in `docs/sheets/sheet-inventory.md`.
+When you add one to the code, add it to both in the same change; otherwise the tests (`python -m pytest -q`,
+and GitHub's App checks after a push) fail and say exactly which sheet to add.
+
 ## Run locally
 
 ```bash

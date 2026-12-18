@@ -47,7 +47,7 @@ def _slots() -> list[str]:
     return out
 
 
-TIME_SLOTS = _slots()  # 10:00 AM ... 8:00 PM in 30-minute steps
+TIME_SLOTS = _slots()  # 12:00 AM ... 11:30 PM in 30-minute steps (15 Dec: whole day)
 
 
 def parse_time(text: str) -> str | None:
@@ -172,10 +172,15 @@ def _duplicate_notice(hdr) -> bool:
 def _my_stores(m: Masters, city: str, customer: str) -> list[str]:
     """Stores of this city + customer the user may use (store-limited sales users)."""
     stores = m.stores_for(city, customer) if city and customer else []
+    names = {" ".join(x.split()).casefold() for x in config.facilities(city)}
+    stores = [x for x in stores if " ".join(x.split()).casefold() not in names]
+    if typed_store(city):       # Mumbai: the stand-in "Zepto - Mumbai" names are never delivery points
+        stores = [x for x in stores if not _placeholder(x, customer, city)]
     u = st.session_state.get("user") or {}
     allowed = {x.casefold() for x in (u.get("stores") or [])}
     if u.get("role") not in ("owner", "owner_full") and allowed:
         stores = [x for x in stores if " ".join(x.split()).casefold() in allowed]
+    # 11 Dec (user): a facility name is never a Cux delivery point, at Spar / Fusion Huskur too
     new = new_party()
     if new and _same(new["city"], city) and _same(new["customer"], customer) and \
             not any(_same(x, new["store"]) for x in stores):
@@ -184,6 +189,15 @@ def _my_stores(m: Masters, city: str, customer: str) -> list[str]:
 
 
 NEW_PARTY = "mt_new_party"
+
+
+def _facility(city: str) -> str:
+    """The facility chosen on Create indent ('' when the city has none)."""
+    facs = config.facilities(city)
+    if not facs:
+        return ""
+    cur = state.header().facility
+    return cur if cur in facs else facs[0]
 
 
 def _same(a, b) -> bool:
@@ -199,6 +213,9 @@ def new_party() -> dict | None:
 def _my_customers(m: Masters, city: str) -> list[str]:
     """Customers that have at least one store this user may use (all, if unrestricted)."""
     customers = m.customers(city) if city else []
+    only = config.typed_store_customers(city) if typed_store(city) else []
+    if only:   # Mumbai: just these customers, in this order
+        customers = [next((c for c in customers if _same(c, x)), x) for x in only]
     u = st.session_state.get("user") or {}
     if u.get("role") not in ("owner", "owner_full") and u.get("stores"):
         customers = [c for c in customers if _my_stores(m, city, c)]
@@ -208,18 +225,98 @@ def _my_customers(m: Masters, city: str) -> list[str]:
     return customers
 
 
-def _new_party_box(hdr) -> None:
-    """＋ New customer / store: typed names; the store is added to the Customer List on Submit."""
-    with st.popover("＋ New customer / store"):
-        cust = st.text_input("Customer", value=hdr.customer or "", key=_k("new_cust"))
-        store = st.text_input("Store", key=_k("new_store"), placeholder="e.g. Bigbasket - PTP Hyderabad")
-        if st.button("Use", type="primary", key=_k("new_use"), disabled=not (cust.strip() and store.strip())):
-            st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": " ".join(cust.split()),
-                                           "store": " ".join(store.split())}
-            state.set_header_field("customer", " ".join(cust.split()))
-            state.set_header_field("store", " ".join(store.split()))
-            _bump()
-            st.rerun()
+NEW_DONE = "mt_new_party_done"
+
+
+@st.dialog("Add store location")
+def _new_party_dialog(m: Masters) -> None:
+    """15 Dec (user): the customer is the one picked (shown, not typed); type the delivery point, see what
+    will be made, Create closes the window and the new point is picked for this indent."""
+    hdr = state.header()
+    st.markdown(f"**Customer**  \n{escape(hdr.customer)}")
+    store = " ".join(str(st.text_input("Delivery point name", key=_k("new_store"),
+                                       placeholder=f"e.g. {hdr.customer} - {hdr.city.replace('PTP', '').strip()}")
+                         or "").split())
+    known = list(m.stores_for(hdr.city, hdr.customer))
+    same = next((x for x in known if _same(x, store)), "") if store else ""
+    if store:
+        rows = [("City", hdr.city)] + ([("Dispatch facility", hdr.facility)] if hdr.facility else []) + \
+               [("Customer", hdr.customer), ("Delivery point", same or store)]
+        st.markdown("".join(f"<div style='display:flex;gap:10px;padding:3px 0'><span style='width:140px;"
+                            f"color:#667'>{escape(a)}</span><b>{escape(b)}</b></div>" for a, b in rows),
+                    unsafe_allow_html=True)
+        if same:
+            st.info(f"'{same}' is already a delivery point of {hdr.customer}: it will just be picked.")
+        else:
+            st.caption("New: it is added to the Customer List when this indent is submitted.")
+    c = st.columns(2)
+    if c[0].button("Create", type="primary", width="stretch", key=_k("new_use"), disabled=not store):
+        if same:
+            st.session_state.pop(NEW_PARTY, None)
+        else:
+            st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": store}
+        state.set_header_field("store", same or store)
+        st.session_state[NEW_DONE] = (same or store, hdr.customer, bool(same))
+        _bump()
+        st.rerun()
+    if c[1].button("Cancel", width="stretch", key=_k("new_cancel")):
+        st.rerun()
+
+
+def _new_party_box(hdr, m: Masters) -> None:
+    """＋ Add store location: opens the window above (a customer must be picked first)."""
+    if st.button("＋ Add store location", key=_k("new_open"), disabled=not hdr.customer,
+                 help=None if hdr.customer else "Pick the customer first"):
+        _new_party_dialog(m)
+    done = st.session_state.pop(NEW_DONE, None)
+    if done:
+        name, cust, existed = done
+        st.success(f"Delivery point **{name}** {'picked' if existed else 'created'} for {cust}. "
+                   "Add the items below and submit the indent.", icon=":material/check_circle:")
+
+
+def typed_store(city: str) -> bool:
+    """Mumbai (25 Nov): the store is typed, not picked from the Customer List."""
+    return " ".join(str(city or "").split()).casefold() in config.typed_store_cities()
+
+
+def _placeholder(store: str, customer: str, city: str) -> bool:
+    """'Zepto - Mumbai': the stand-in stores added on 18 Nov, never offered."""
+    word = str(city or "").replace("PTP", "").strip()
+    return _same(store, f"{customer} - {word}") or _same(store, f"{customer} - {city}")
+
+
+def _on_typed_store(key: str, stores: list[str]) -> None:
+    hdr = state.header()
+    val = " ".join(str(st.session_state.get(key) or "").split())
+    if not val or _same(val, hdr.store):
+        return
+    new = new_party()
+    typed_before = new and _same(new["city"], hdr.city) and _same(new["customer"], hdr.customer) \
+        and _same(new["store"], val)
+    known = next((x for x in stores if _same(x, val)), None)
+    if known and not typed_before:
+        st.session_state.pop(NEW_PARTY, None)     # a store already in the Customer List
+        state.set_header_field("store", known)
+    else:   # new name: saved to the Customer List on Submit (items._add_new_party)
+        st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": val}
+        state.set_header_field("store", val)
+    _bump()
+
+
+def _typed_store_box(m: Masters, hdr, stores: list[str], label) -> None:
+    """Store typed by the user; names saved before are offered."""
+    opts = [x for x in stores if not _placeholder(x, hdr.customer, hdr.city)]
+    if hdr.store and hdr.store not in opts:
+        opts = opts + [hdr.store]
+    k = _k("store_typed")
+    st.selectbox("Cux Delivery Point", opts, index=_index(opts, hdr.store), key=k,
+                 format_func=label, accept_new_options=True,
+                 placeholder="Type the store name, or pick one used before",
+                 on_change=_on_typed_store, args=(k, opts))
+    if not opts:
+        st.caption("Type the store name and press Enter. It is saved when you submit, "
+                   "and offered here next time.")
 
 
 def _date_options() -> list[str]:
@@ -229,7 +326,7 @@ def _date_options() -> list[str]:
     days = []
     d = lo
     while d <= hi:
-        if indents.can_edit(d.isoformat()):
+        if d < config.now_ist().date() or indents.can_edit(d.isoformat()):
             days.append(d.isoformat())
         d = date.fromordinal(d.toordinal() + 1)
     keep = state.keep_date()
@@ -243,9 +340,7 @@ def _fmt_day(iso: str) -> str:
         d = date.fromisoformat(iso)
     except ValueError:
         return iso
-    today = config.now_ist().date()
-    word = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get((d - today).days, d.strftime("%a"))
-    return f"{word} · {d:%a %d %b}"
+    return f"{d:%a %d %b}"       # 6 Dec (user): the date with its weekday, no Today / Tomorrow
 
 
 def _on_pick(key: str, field: str) -> None:
@@ -257,9 +352,15 @@ def _on_pick(key: str, field: str) -> None:
         return
     state.set_header_field(field, new)
     if field == "city":
+        state.set_header_field("facility", "")
+        state.set_header_field("customer_city", "")
         state.set_header_field("customer", "")
         state.set_header_field("store", "")
         _clear_items("City")
+    elif field == "facility":
+        state.set_header_field("customer", "")
+        state.set_header_field("store", "")
+        _clear_items("Facility")
     elif field == "customer":
         state.set_header_field("store", "")
         _clear_items("Customer")
@@ -279,6 +380,9 @@ def _placed_map(day: str, city: str, customer: str) -> dict[str, tuple[str, str]
     norm = lambda v: " ".join(str(v).split()).casefold()  # noqa: E731
     sub = cur[(cur["delivery_date"].astype(str) == day) & (cur["city"].map(norm) == norm(city))
               & (cur["customer"].map(norm) == norm(customer))]
+    if config.facility_split(city) and "facility" in sub.columns:   # 11 Dec: only this facility's indents
+        mine = norm(_facility(city))
+        sub = sub[[norm(config.facility_of(city, x)) == mine for x in sub["facility"]]]
     out = {}
     for r in sub.drop_duplicates("indent_id").itertuples():
         out[norm(r.store)] = (r.indent_id, r.status)
@@ -300,8 +404,13 @@ def render(m: Masters) -> bool:
                 "<div class='mt-strip'>"
                 f"<span><b>Delivery</b>{escape(_fmt_day(hdr.delivery_date))}</span>"
                 f"<span><b>City</b>{escape(hdr.city)}</span>"
+                + (f"<span><b>Facility</b>{escape(config.facility_of(hdr.city, hdr.facility))}</span>"
+                   if config.facilities(hdr.city) else "") +
                 f"<span><b>Customer</b>{escape(hdr.customer)}</span>"
-                f"<span><b>Store</b>{escape(hdr.store)}</span></div>", unsafe_allow_html=True)
+                f"<span><b>Store</b>{escape(hdr.store)}</span>"
+                + (f"<span><b>Customer city</b>{escape(hdr.customer_city)}</span>"
+                   if hdr.customer_city and _ckey(hdr.customer_city) != _ckey(hdr.city) else "")
+                + "</div>", unsafe_allow_html=True)
             st.caption("🔒 Delivery day, city, customer and store of a saved indent cannot be changed.")
         else:
             # 1. Delivery day
@@ -310,10 +419,10 @@ def render(m: Masters) -> bool:
                 state.set_header_field("delivery_date", "")
                 hdr = state.header()
             if not hdr.delivery_date and days and ind["mode"] != "edit":
-                state.set_header_field("delivery_date", days[0])   # first open day, ready to use
+                state.set_header_field("delivery_date", next((x for x in days if x >= config.now_ist().date().isoformat()), days[0]))   # first open day, ready to use
                 hdr = state.header()
             k = _k("day")
-            st.segmented_control("Delivery day", days, default=hdr.delivery_date or None, key=k,
+            st.segmented_control("Delivery date", days, default=hdr.delivery_date or None, key=k,
                                  format_func=_fmt_day, on_change=_on_pick, args=(k, "delivery_date"))
             today = config.now_ist().date()
             if today.isoformat() not in days:
@@ -332,27 +441,52 @@ def render(m: Masters) -> bool:
                 hdr = state.header()
             if len(cities) > 1:
                 k = _k("city")
-                st.pills("City", cities, default=hdr.city or None, key=k, on_change=_on_pick,
+                st.pills("Dispatch City", cities, default=hdr.city or None, key=k, on_change=_on_pick,
                          args=(k, "city"))
             else:
                 st.markdown(f"<span class='mt-muted'>City</span>&nbsp; <b>{cities[0]}</b>",
                             unsafe_allow_html=True)
 
-            # 3. Customer
+            # 2b. Facility (27 Nov; only cities that have facilities)
+            facs = config.facilities(hdr.city)
+            if facs:
+                if hdr.facility not in facs:
+                    state.set_header_field("facility", facs[0])
+                    hdr = state.header()
+                k = _k("facility")
+                st.pills("Dispatch Facility", facs, default=hdr.facility, key=k, on_change=_on_pick,
+                         args=(k, "facility"))
+            elif hdr.facility:
+                state.set_header_field("facility", "")
+                hdr = state.header()
+            direct = config.is_direct_facility(hdr.facility)
+
+            # 3. Customer city (6 Dec order: city -> facility -> customer city -> customer -> delivery point)
+            _customer_city_box(state.header())
+            hdr = state.header()
+
+            # 4. Customer
             customers = _my_customers(m, hdr.city)
             if hdr.customer and hdr.customer not in customers and ind["mode"] == "edit":
                 customers = customers + [hdr.customer]
             k = _k("customer")
             st.pills("Customer", customers, default=hdr.customer or None, key=k, on_change=_on_pick,
                      args=(k, "customer"), disabled=not hdr.city)
-            if hdr.city and ind["mode"] != "edit":
-                _new_party_box(hdr)
 
-            # 4. Store (shows which ones already have an indent that day)
+            # 4. Delivery point (shows which ones already have an indent that day)
+            # 8 Dec (user): a store name can be picked / added in every city and facility.
+            # 11 Dec (user): the facility itself is never a delivery point (Spar / Fusion Huskur too).
+            if direct and not typed_store(hdr.city) and ind["mode"] != "edit" and hdr.store != "" and not hdr.customer:
+                state.set_header_field("store", "")
+                hdr = state.header()
             if hdr.customer:
                 stores = _my_stores(m, hdr.city, hdr.customer)
-                if hdr.store and hdr.store not in stores and ind["mode"] == "edit":
-                    stores = stores + [hdr.store]
+                if hdr.store and hdr.store not in stores:
+                    if ind["mode"] == "edit":
+                        stores = stores + [hdr.store]
+                    else:           # e.g. a facility name kept by an older draft: never a delivery point
+                        state.set_header_field("store", "")
+                        hdr = state.header()
                 placed = _placed_map(hdr.delivery_date, hdr.city, hdr.customer)
                 mine = ind["indent_id"] if ind["mode"] == "edit" else ""
 
@@ -364,10 +498,12 @@ def render(m: Masters) -> bool:
 
                 if stores:
                     k = _k("store")
-                    st.pills("Store", stores, default=hdr.store or None, key=k, format_func=store_label,
+                    st.pills("Cux Delivery Point", stores, default=hdr.store or None, key=k, format_func=store_label,
                              on_change=_on_pick, args=(k, "store"))
                 else:
-                    st.info(f"No stores for {hdr.customer} in {hdr.city} yet: use ＋ New customer / store.")
+                    st.info(f"No delivery point for {hdr.customer} in {hdr.city} yet: use ＋ Add store location.")
+            if hdr.city and ind["mode"] != "edit":
+                _new_party_box(hdr, m)
 
         # 5. Expected delivery time: the store's usual time (Delivery times page) when none is set yet
         if hdr.store and not hdr.expected_time and ind["mode"] != "edit":
@@ -396,6 +532,31 @@ def render(m: Masters) -> bool:
     if _duplicate_notice(hdr):
         return False
     return True
+
+
+def _ckey(v) -> str:
+    return " ".join(str(v or "").split()).casefold()
+
+
+def _customer_city_box(hdr) -> None:
+    """5 Dec (user): 'Customer city' after the store, only in cities set up for inter-city indents
+    (secret `customer_cities`). Default = the indent's own city; another city makes it inter-city: the
+    warehouse picks where each line's stock comes from (Batching sheet → Take from)."""
+    opts = config.customer_cities(hdr.city)
+    if not opts:        # 6 Dec: customer city is picked before the customer
+        if hdr.customer_city:
+            state.set_header_field("customer_city", "")
+        return
+    cur = hdr.customer_city if hdr.customer_city in opts else opts[0]
+    if hdr.customer_city != cur:
+        state.set_header_field("customer_city", cur)
+    k = _k("customer_city")
+    st.pills("Cux City", opts, default=cur, key=k, on_change=_on_pick, args=(k, "customer_city"))
+    if _ckey(cur) != _ckey(hdr.city):
+        st.markdown(f"<div class='mt-strip'><span><b>Inter-city</b>{escape(hdr.city)} → {escape(cur)}</span>"
+                    "<span><b>Stock</b>the warehouse picks where each item is taken from</span>"
+                    f"<span><b>Transfer</b>{escape(hdr.city)} sends it on the Inter-city transfer page</span></div>",
+                    unsafe_allow_html=True)
 
 
 def _on_pick_value(field: str, value: str) -> None:

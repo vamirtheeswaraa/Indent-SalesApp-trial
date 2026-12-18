@@ -25,9 +25,7 @@ def _fmt_day(iso: str) -> str:
         d = date.fromisoformat(iso)
     except ValueError:
         return iso
-    diff = (d - config.now_ist().date()).days
-    word = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get(diff, "")
-    return f"{word} · {d:%d %b}" if word else f"{d:%a %d %b}"
+    return f"{d:%a %d %b}"      # 6 Dec (user): the date, no Today / Tomorrow
 
 
 def _tile(label: str, value, sub: str = "", tone: str = "") -> str:
@@ -55,7 +53,7 @@ def _page(user: User) -> None:
     today = config.now_ist().date()
 
     # ---- one aligned row: title · delivery day · Create indent · Upload PO
-    days = [(today + timedelta(days=k)).isoformat() for k in (0, 1)]
+    days = [(today + timedelta(days=k)).isoformat() for k in (-1, 0, 1, 2)]      # 6 Dec (user): D-1 .. D+2
     k = "home_day"
     if k not in st.session_state or st.session_state[k] not in days:
         st.session_state[k] = today.isoformat()
@@ -65,7 +63,7 @@ def _page(user: User) -> None:
         c = st.columns([1.35, 2.05, 1, 1], vertical_alignment="center", gap="small")
         c[0].markdown(f"<div class='mt-h'>Daily operations<span>{escape(indents.scope_text(user))}</span></div>",
                       unsafe_allow_html=True)
-        day = c[1].segmented_control("Delivery day", days, key=k, format_func=_fmt_day, required=True,
+        day = c[1].segmented_control("Delivery date", days, key=k, format_func=_fmt_day, required=True,
                                      label_visibility="collapsed") or today.isoformat()
         if c[2].button("Create indent", icon=":material/add_circle:", type="primary", width="stretch"):
             st.switch_page(common.PAGES["indent"])
@@ -76,7 +74,7 @@ def _page(user: User) -> None:
     cities = sorted(set(rows_all["city"].astype(str))) if not rows_all.empty else []
     city = None
     if len(cities) > 1:
-        city = st.pills("City", ["All cities"] + cities, default="All cities", key="home_city",
+        city = st.pills("Dispatch City", ["All cities"] + cities, default="All cities", key="home_city",
                         label_visibility="collapsed")
     rows = rows_all[rows_all["delivery_date"].astype(str) == day] if not rows_all.empty else rows_all
     if city and city != "All cities":
@@ -103,23 +101,62 @@ def _page(user: User) -> None:
     groups = list(rows.groupby(["customer", "city"], sort=True))
     # customers still waiting first
     groups.sort(key=lambda g: (int(g[1]["status"].isin(WAITING_FOR_PO).sum()) == 0, str(g[0][0]).casefold()))
-    html = []
-    for (cust, c_city), part in groups:
+    lines = indents.current_rows(df) if not df.empty else df
+    st.markdown(_LIST_CSS, unsafe_allow_html=True)
+    box = (st.container(height=470, key="mt_home_list", border=False) if len(groups) > 8
+           else st.container(key="mt_home_list", border=False))
+    for i, ((cust, c_city), part) in enumerate(groups):
         d = int((part["status"] == STATUS_FROZEN).sum())
         w = int(part["status"].isin(WAITING_FOR_PO).sum())
-        stores = len(part)
-        tip = escape("; ".join(f"{r.store}: {'PO uploaded' if r.status == STATUS_FROZEN else 'waiting for PO'}"
-                               for r in part.itertuples()))
-        state = ("<span class='st done'>PO uploaded</span>" if w == 0
-                 else f"<span class='st open'>Waiting for PO · {w}</span>")
-        html.append(f"<div class='mt-line {'done' if w == 0 else 'open'}' title='{tip}'>"
-                    f"<span class='nm'><b>{escape(cust)}</b> <span class='ct'>· {escape(c_city)}</span></span>"
-                    f"<span class='cnt'>{d}/{stores} PO</span>{state}</div>")
-    with st.container(height=_list_height(len(groups)), key="mt_home_list", border=False):
-        st.markdown("".join(html), unsafe_allow_html=True)
+        state = ":green[PO uploaded]" if w == 0 else f":orange[Waiting for PO · {w}]"
+        dest = ""
+        if "customer_city" in part.columns:
+            ccs = sorted({str(x).strip() for x in part["customer_city"]
+                          if str(x).strip() and str(x).strip().lower() != "nan"
+                          and str(x).strip().casefold() != str(c_city).strip().casefold()})
+            if ccs:
+                dest = " → " + ", ".join(ccs)
+        with box.container(key=f"hl_{'done' if w == 0 else 'open'}_{i}"):   # 2 Dec: click a customer to open it
+            with st.expander(f"**{cust}** · {c_city}{dest} &nbsp;·&nbsp; {d}/{len(part)} PO &nbsp;·&nbsp; {state}"):
+                for r in part.itertuples():
+                    _indent_row(r, lines, user)
+                if st.button(f"Create indent for {cust}", icon=":material/add_circle:", key=f"hl_new_{i}"):
+                    _create_for(day, str(c_city), str(cust))
     indent_actions.show_dialog(user)
 
 
-def _list_height(n: int) -> int:
-    """Rows are ~46 px; the box never grows past ~6 rows, then it scrolls."""
-    return max(60, min(n, 6) * 46 + 8)
+_LIST_CSS = """<style>
+[class*="st-key-hl_open_"] details { border-left: 5px solid #e3b341 !important; }
+[class*="st-key-hl_done_"] details { border-left: 5px solid #2da44e !important; }
+[class*="st-key-hl_"] { margin-bottom: -.4rem; }
+</style>"""
+
+
+def _indent_row(r, lines, user: User) -> None:
+    """2 Dec: one indent of the opened customer: View indent · Open / edit · Upload PO (or View PO)."""
+    from pages_src import po_upload
+    waiting = r.status in WAITING_FOR_PO
+    c = st.columns([2.2, 1, 1, 1], vertical_alignment="center")
+    c[0].markdown(f"**{r.indent_id}** · {r.store} · {r.lines} item{'s' if r.lines != 1 else ''}")
+    with c[1].popover("View indent", icon=":material/visibility:", width="stretch"):
+        st.markdown(f"**{r.indent_id}** · {r.customer} · {r.store} · delivery {_fmt_day(str(r.delivery_date))}")
+        po_upload._items_table(lines, r.indent_id)
+    if c[2].button("Open · edit", icon=":material/edit:", key=f"hl_open_{r.indent_id}", width="stretch"):
+        st.session_state["mi_open"] = r.indent_id          # All indents opens this indent (edit, PO, history)
+        st.switch_page(common.PAGES["my_indents"])
+    if waiting:
+        if c[3].button("Upload PO", icon=":material/upload_file:", type="primary", key=f"hl_po_{r.indent_id}",
+                       width="stretch"):
+            indent_actions.ask("po", r.indent_id)
+    elif c[3].button("View PO", icon=":material/description:", key=f"hl_vpo_{r.indent_id}", width="stretch"):
+        po_upload._po_dialog_view(r, lines, user)
+
+
+def _create_for(day: str, city: str, customer: str) -> None:
+    """2 Dec: Create indent with the day, city and customer already picked (unsaved work in the form is kept)."""
+    from pages_src import state
+    if not state.has_unsaved_work():
+        state.start_new()
+        for f, v in (("delivery_date", day), ("city", city), ("customer", customer)):
+            state.set_header_field(f, v)
+    st.switch_page(common.PAGES["indent"])

@@ -209,15 +209,14 @@ def _change(flag: str, was: float | None, now: float, editing: bool) -> str:
 def render(m: Masters, user=None) -> None:
     s = st.session_state
     with st.container(border=True, key="mt_attach"):
-        c = st.columns([3, 1])
-        up = c[0].file_uploader("Attach the order: Excel, PDF or photo" if config.read_pictures()
+        up = st.file_uploader("Attach the order: Excel, PDF or photo" if config.read_pictures()
                                 else "Attach the order: Excel or PDF",
                                 type=["xlsx", "xls", "pdf"] + (list(order_reader.PICTURE_TYPES)
                                                                if config.read_pictures() else []),
                                 key=f"rd_file_{s.get('rd_rev', 0)}",
                                 help="The items are read and added to the list below for you to check. "
                                      "Nothing is saved until you submit.")
-        price = c[1].number_input("Price for read items", min_value=0.01, value=1.0, step=1.0, key="rd_price")
+        price = 1.0     # 6 Dec (user): no "Price for read items" box; read items start at 1 and are typed in the list
         if up is not None:
             data = up.getvalue()
             h = hashlib.md5(data).hexdigest()
