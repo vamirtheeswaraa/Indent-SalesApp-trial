@@ -71,3 +71,30 @@ def test_hyderabad_has_its_own_ops_sheet_and_production_tab():
     assert h["id"] == "1zkGzZh5JDm-nlg0E7l7YSYg4wUSTMyQRVMpzuia4dY4" and h["gid"] == 339596934
     assert h["from"] == "2026-12-15" and h.get("all_days")
     assert a.new_targets()["Hyderabad"] == {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto"}
+
+
+def test_new_rows_get_the_formulas_of_the_rows_above():
+    """20 Dec: rows the app adds carry the team's formulas down; typed values are not copied."""
+    from core import dispatch_sync as ds
+    assert ds.shift_formula("=Q1029+R1029+S1029", 1029, 1040) == "=Q1040+R1040+S1040"
+    assert ds.shift_formula("=O10-P10+$A$10+B100+SUM(C1:C10)", 10, 25) == "=O25-P25+$A$10+B100+SUM(C1:C25)"
+    block = [[60, "=Q8+R8+S8", 1, "", "", "=O8-P8"], [150], []]          # rows 8, 9, 10
+    got = ds.carried(block, 8, [11, 12])
+    assert got == {(11, 1): "=Q11+R11+S11", (11, 5): "=O11-P11", (12, 1): "=Q12+R12+S12", (12, 5): "=O12-P12"}
+    assert ds.carried([[5, "x"], []], 8, [10]) == {}
+
+    import pytest
+    pytest.importorskip("gspread")
+
+    class WS:
+        row_count, col_count = 1000, 27
+        def __init__(self): self.sent, self.asked = [], []
+        def get(self, rng, **kw):
+            self.asked.append((rng, kw)); return [[]] * 6 + [[60, "=Q8+R8+S8", 1, "", "", "=O8-P8"]]
+        def batch_update(self, data, value_input_option=None): self.sent.append(data)
+        def batch_format(self, f): pass
+    ws = WS()
+    vals = ["2026-12-20", "PTP Bangalore", "F", "Zepto", "S", "Kiwi", "3PC - Kiwi", "", "Pcs", "3 Pcs", "33C", 5, "", ""]
+    ds.write(ws, {"update": [], "append_at": 9, "append": [(vals, "")]}, True)
+    assert ws.asked[0][0] == "O2:AA8" and ws.asked[0][1]["value_render_option"] == "FORMULA"
+    assert ws.sent[1] == [{"range": "P9", "values": [["=Q9+R9+S9"]]}, {"range": "T9", "values": [["=O9-P9"]]}]

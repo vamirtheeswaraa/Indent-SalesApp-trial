@@ -1457,3 +1457,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **The saved draft is fetched when the indent form is first used** (`state.restore_later`, `_restore_pending` in
   `state.get()`), not during sign-in; `start_new` / `open_for_edit` / `clear_after_submit` drop a pending restore.
 - Tests `tests/test_fast_signin.py`.
+
+### 20 Dec (user, live + trial): dispatch sheet rows get the team's formulas
+
+- `dispatch_sync.write` → `_carry_formulas`: rows the app adds to an ops tab also get the team's formulas (Total
+  Returns, FF Qty) from the rows above, row moved (`shift_formula`, `carried`); typed values never copied. The trial
+  still does not sync the dispatch sheets (`trial_copy`), so this only keeps the code in step with live.

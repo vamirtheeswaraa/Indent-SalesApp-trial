@@ -280,6 +280,47 @@ def widen(rows: list[list]) -> list[list]:
     return out
 
 
+def shift_formula(f: str, old: int, new: int) -> str:
+    """A row formula moved to another row: every reference to its own row follows ('=Q10+R10' on row 10 ->
+    '=Q25+R25' on row 25). References to other rows, and fixed rows ('$10'), stay as they are."""
+    import re
+    return re.sub(r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3})%d(?![0-9])" % int(old), r"\g<1>%d" % int(new), str(f))
+
+
+def carried(block: list[list], first_row: int, rows: list[int]) -> dict:
+    """The team's own columns of the rows above (`block`, as formulas, its first row = `first_row`) ->
+    {(row, column offset): formula} for the new `rows`: the formulas of the last row that has any, each on
+    the new row. Typed values are never copied."""
+    for i in range(len(block) - 1, -1, -1):
+        cells = {j: c for j, c in enumerate(block[i]) if isinstance(c, str) and c.startswith("=")}
+        if cells:
+            src = first_row + i
+            return {(r, j): shift_formula(c, src, r) for r in rows for j, c in cells.items()}
+    return {}
+
+
+def _carry_formulas(ws, start: int, end: int, col: int) -> int:
+    """20 Dec (user): rows the app adds also get the team's formulas (Total Returns, FF Qty ...) from the
+    rows above, in the columns after the app's own (`col` = the first of them, 1-based). Only cells that hold
+    a formula above are written; nothing typed is touched. Never stops the sync."""
+    try:
+        lo = max(2, start - 60)
+        if start <= lo:
+            return 0
+        width = max(int(getattr(ws, "col_count", 0) or 0), col)
+        block = retried("dispatch", ws.get, f"{_a1(lo, col)}:{_a1(start - 1, width)}",
+                        value_render_option="FORMULA")
+        cells = carried(block or [], lo, list(range(start, end + 1)))
+        if not cells:
+            return 0
+        data = [{"range": _a1(r, col + j), "values": [[f]]} for (r, j), f in sorted(cells.items())]
+        retried("dispatch", ws.batch_update, data, value_input_option="USER_ENTERED")
+        return len(data)
+    except Exception as e:  # noqa: BLE001
+        print(f"[dispatch] formulas not carried down: {type(e).__name__}: {e}", flush=True)
+        return 0
+
+
 def write(ws, p: dict, fac: bool = True) -> int:
     """Apply a plan to the worksheet: values with USER_ENTERED (dates become dates), only the app's
     columns (A-N with the Facility column, A-M on a tab that has none yet)."""
@@ -304,6 +345,8 @@ def write(ws, p: dict, fac: bool = True) -> int:
                 [{"range": f"A{a}:{last}{b}",
                   "format": {"backgroundColor": dict(zip(("red", "green", "blue"), COLOURS.get(s, WHITE)))}}
                  for a, b, s in fmts])
+        if p["append"]:
+            _carry_formulas(ws, p["append_at"], p["append_at"] + len(p["append"]) - 1, (14 if fac else 13) + 1)
     return len(data)
 
 
