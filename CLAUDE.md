@@ -1471,3 +1471,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   a day that has its own pill lights that pill. Esc / a click outside closes it. `common.day_pills` (both pages),
   `pages_src/datepill.py` (an `st.components.v2` component, not isolated so the app's pill CSS applies).
   Tests `tests/test_datepill.py`.
+- **22 Dec 1 PM (user-approved previews): the same calendar on Production sheet, Batching sheet and Hourly tracker.**
+  Production / Batching: "All dates" is the last segment of the dark date bar (`day_pills(bar=True)`) and replaces the
+  "Older date" dropdown; the day picked shows its indent count. Tracker: a **Pick a date** pill (`every=False`: one day at
+  a time, no all-dates view; a past day shows 8 AM-7 PM). On these three a green dot marks days with indents (`marks`).
+  Clicking the lit day keeps it (`keep=True`).

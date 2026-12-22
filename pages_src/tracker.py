@@ -148,9 +148,13 @@ def render(user: User) -> None:
 
     today = config.now_ist().date()
     days = [(today + timedelta(days=k)).isoformat() for k in (-1, 0, 1)]
-    if st.session_state.get("tk_day") not in days:
-        st.session_state["tk_day"] = today.isoformat()
-    day = st.pills("Delivery date", days, key="tk_day", format_func=_fmt_day) or today.isoformat()
+    marks = {}
+    if not lines.empty:
+        summ = indents.summary(lines)
+        marks = summ[summ["status"] != "Cancelled"].groupby("delivery_date")["indent_id"].nunique().to_dict()
+    # 22 Dec (user): "Pick a date" opens a calendar for any other day (the tracker is one day at a time)
+    day = common.day_pills("tk_day", days, default=today.isoformat(), fmt=_fmt_day, every=False, keep=True,
+                           marks={str(k): int(n) for k, n in marks.items()})
     on_day = lines[lines["delivery_date"].astype(str) == day] if not lines.empty else lines
     if not on_day.empty:
         on_day = on_day[on_day["indent_id"].isin(set(indents.summary(on_day).query("status != 'Cancelled'")["indent_id"]))]

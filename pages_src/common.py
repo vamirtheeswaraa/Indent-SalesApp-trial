@@ -63,6 +63,7 @@ _CSS = f"""
   button[data-variant="segmented_control"][aria-checked="true"] {{ background: #5b636e !important; color: #fff !important; }}
   button[data-variant="segmented_control"] p, button[data-variant="segmented_control"] span {{ color: inherit !important; }}
 
+  .mt-lbl {{ font-size:.875rem; margin-bottom:.1rem; }}
   .mt-id {{ font-size:.82rem; white-space:nowrap; font-variant-numeric: tabular-nums; }}
   /* Upload PO button on Home: blue, next to the green Create indent */
   .st-key-home_po_btn button {{ background:#0d2c4f !important; border-color:#2f81f7 !important; color:#fff !important; }}
@@ -244,37 +245,52 @@ def day_input(box, key: str, label: str = "Date"):
 ALL_DATES = "All dates"
 
 
-def day_pills(key: str, days: list, default=None, fmt=None, label: str = "Delivery date") -> str:
+def day_pills(key: str, days: list, default=None, fmt=None, label: str = "Delivery date", *, bar: bool = False,
+              every: bool = True, keep: bool = False, marks: dict | None = None) -> str:
     """22 Dec (user): the near dates as pills, and the **All dates** pill opens a calendar right under it: any other
     day, or "Show all dates". The day chosen there is written on that pill (a near day lights its own pill).
+    bar = the dark date bar (Production / Batching sheet); every = False: no all-dates view, the pill reads "Pick a
+    date" (Hourly tracker); keep = clicking the lit day keeps it; marks = {day: indents} for the calendar's dots.
     Returns the ISO date chosen, or ALL_DATES."""
     from datetime import date as _date
     from core import config
     from pages_src import datepill
-    pk, dk = f"{key}_p", f"{key}_far"       # near pill chosen / ALL_DATES or a day from the calendar
+    pk, dk, lk = f"{key}_p", f"{key}_far", f"{key}_last"     # near pill chosen / ALL_DATES or a calendar day / last near
     near = [d.isoformat() if isinstance(d, _date) else str(d) for d in days]
-    if pk not in st.session_state:          # first time here, or back from another page
-        st.session_state[pk] = default if default in near else near[0]
-        st.session_state[dk] = None
+    s = st.session_state
+    if pk not in s or (s[pk] and s[pk] not in near):         # first time, back from another page, or past midnight
+        s[pk] = default if default in near else (near[0] if near else None)
+        s[dk] = None if near else ALL_DATES
+    s[lk] = s[pk]
 
     def _on_pill():
-        if st.session_state.get(pk):
-            st.session_state[dk] = None
-        elif not st.session_state.get(dk):  # the lit pill clicked again = off: every date, as before
-            st.session_state[dk] = ALL_DATES
+        if s.get(pk):
+            s[dk] = None
+        elif not s.get(dk):                 # the lit pill clicked again: stays, or (Upload PO, All indents) every date
+            if keep:
+                s[pk] = s.get(lk)
+            else:
+                s[dk] = ALL_DATES
 
     def _on_far():
-        got = datepill.picked(st.session_state.get(f"{key}_cal"))
-        if not got:
+        got = datepill.picked(s.get(f"{key}_cal"))
+        if not got or (got == ALL_DATES and not every):
             return
-        st.session_state[pk] = got if got in near else None
-        st.session_state[dk] = None if got in near else got
+        s[pk] = got if got in near else None
+        s[dk] = None if got in near else got
 
-    with st.container(horizontal=True, vertical_alignment="bottom", gap="xsmall", key=f"{key}_row"):
-        st.pills(label, near, key=pk, on_change=_on_pill, format_func=fmt or str, width="content")
-        far = st.session_state.get(dk)
-        datepill.render(f"{key}_cal", far, st.session_state.get(pk) or "", config.now_ist().date().isoformat(), _on_far)
-    return far or st.session_state.get(pk) or ALL_DATES
+    if bar:
+        st.markdown(f"<div class='mt-lbl'>{label}</div>", unsafe_allow_html=True)
+    with st.container(horizontal=True, vertical_alignment="center" if bar else "bottom", gap="xsmall",
+                      width="content" if bar else "stretch", key=f"{key}_{'datebar' if bar else 'row'}"):
+        if near:
+            (st.segmented_control if bar else st.pills)(
+                label, near, key=pk, on_change=_on_pill, format_func=fmt or str, width="content",
+                label_visibility="collapsed" if bar else "visible")
+        far = s.get(dk)
+        datepill.render(f"{key}_cal", far, s.get(pk) or "", config.now_ist().date().isoformat(), _on_far, bar=bar,
+                        every=every, marks=marks)
+    return far or s.get(pk) or ALL_DATES
 
 
 def show_flash() -> None:

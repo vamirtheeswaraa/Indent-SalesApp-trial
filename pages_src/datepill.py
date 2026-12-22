@@ -1,5 +1,6 @@
-"""The "All dates" pill with its calendar (Upload PO, All indents; 22 Dec, user). One click opens the calendar under
-the pill; a day or "Show all dates" is sent back as a trigger. Not isolated, so the app's own pill CSS applies."""
+"""The "All dates" pill with its calendar (Upload PO, All indents, Production sheet, Batching sheet; "Pick a date" on
+the Hourly tracker; 22 Dec, user). One click opens the calendar under the pill; a day or "Show all dates" is sent back
+as a trigger. `bar` = drawn as the last segment of a dark date bar. Not isolated, so the app's own pill CSS applies."""
 from __future__ import annotations
 
 import re
@@ -12,6 +13,17 @@ _CSS = """
 .dp-wrap { position:relative; display:flex; width:fit-content; }
 .dp-wrap > button { display:inline-flex; align-items:center; gap:.4rem; cursor:pointer; font-family:inherit;
   font-size:.875rem; line-height:1.6; box-sizing:border-box; height:2.3rem; }
+.dp-wrap > button.dp-seg { height:auto; }
+/* the date bar (Production / Batching sheet): one dark box around the days and the calendar segment */
+[class*="st-key-"][class*="_datebar"] { background:#1f2328; border-radius:12px; padding:4px; gap:2px !important;
+  width:fit-content !important; max-width:100%; box-shadow:0 2px 8px rgba(15,23,42,.2); }
+[class*="st-key-"][class*="_datebar"] [role="radiogroup"] { background:transparent !important; padding:0 !important;
+  box-shadow:none !important; border-radius:0 !important; }
+.dp-grid button.dp-has { position:relative; }
+.dp-grid button.dp-has::after { content:""; position:absolute; left:50%; bottom:2px; width:4px; height:4px;
+  margin-left:-2px; border-radius:50%; background:#1c6e49; }
+.dp-grid button.dp-has.dp-on::after { background:#fff; }
+.dp-grid button.dp-has.dp-today { text-decoration:none; font-weight:700; }
 .dp-wrap > button svg { width:.95em; height:.95em; }
 .dp-cal { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; width:268px; box-sizing:border-box;
   padding:10px 12px 12px; background:#fff; color:#1f2a25; border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,.2);
@@ -48,9 +60,13 @@ export default function (c) {
   const pill = root.querySelector(".dp-pill"), cal = root.querySelector(".dp-cal"), wrap = root.querySelector(".dp-wrap");
   const far = data.far || "", isDay = /^\d{4}-/.test(far);
   const chosen = isDay ? far : (data.near || "");
-  let text = "All dates";
+  const marks = data.marks || null, bar = !!data.bar;
+  pill.setAttribute("data-variant", bar ? "segmented_control" : "pills");
+  pill.className = "dp-pill" + (bar ? " dp-seg" : "");
+  let text = data.every ? "All dates" : "Pick a date";
   if (isDay) { const d = day(far); text = DAY[d.getDay()] + " " + pad(d.getDate()) + " " + MON[d.getMonth()].slice(0, 3) +
-    (far.slice(0, 4) === data.today.slice(0, 4) ? "" : " " + far.slice(0, 4)); }
+    (far.slice(0, 4) === data.today.slice(0, 4) ? "" : " " + far.slice(0, 4)) +
+    (bar && marks ? " (" + (marks[far] || 0) + ")" : ""); }
   pill.innerHTML = "<span></span>" + ICON;
   pill.firstChild.textContent = text;
   pill.setAttribute("aria-checked", far ? "true" : "false");
@@ -79,12 +95,16 @@ export default function (c) {
     do {
       for (let i = 0; i < 7; i++) {
         const v = iso(d);
-        g.append(mk((d.getMonth() !== at.getMonth() ? "dp-out " : "") + (v === data.today ? "dp-today " : "") +
-                    (v === chosen ? "dp-on" : ""), d.getDate(), () => send(v), v));
+        const n = marks ? marks[v] || 0 : 0;
+        const b = mk((n ? "dp-has " : "") + (d.getMonth() !== at.getMonth() ? "dp-out " : "") + (v === data.today ? "dp-today " : "") +
+                    (v === chosen ? "dp-on" : ""), d.getDate(), () => send(v), v);
+        if (n) b.title = n + (n === 1 ? " indent" : " indents");
+        g.append(b);
         d.setDate(d.getDate() + 1);
       }
     } while (d.getMonth() === at.getMonth());
-    cal.append(head, g, mk("dp-all" + (far && !isDay ? " dp-on" : ""), "Show all dates", () => send("All dates")));
+    cal.append(head, g);
+    if (data.every) cal.append(mk("dp-all" + (far && !isDay ? " dp-on" : ""), "Show all dates", () => send("All dates")));
   }
   function place() {
     cal.style.left = "0px";
@@ -113,5 +133,8 @@ def picked(result) -> str:
     return v if v == ALL or re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else ""
 
 
-def render(key: str, far: str | None, near: str, today: str, on_pick) -> None:
-    _pill(key=key, data={"far": far or "", "near": near, "today": today}, on_pick_change=on_pick, width="content")
+def render(key: str, far: str | None, near: str, today: str, on_pick, *, bar: bool = False, every: bool = True,
+           marks: dict | None = None) -> None:
+    """`every` = "Show all dates" is offered; `marks` = {day: indents}, a dot under those days."""
+    _pill(key=key, data={"far": far or "", "near": near, "today": today, "bar": bar, "every": every, "marks": marks},
+          on_pick_change=on_pick, width="content")

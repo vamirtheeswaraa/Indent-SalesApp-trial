@@ -78,20 +78,11 @@ def _filtered(user: User, prefix: str, by_facility: bool = True):
         except ValueError:
             return x
         return dd.strftime("%a %d %b") + f" ({counts.get(x, 0)})"
-    # 6 Dec (user): yesterday / today / tomorrow as buttons; older dates behind "All dates"
+    # 6 Dec (user): yesterday / today / tomorrow as buttons. 22 Dec: "All dates" opens a calendar (any day, or all of
+    # them; a dot = a day with indents), in place of the "Older date" dropdown
     near = [date.fromordinal(today_d.toordinal() + k).isoformat() for k in (-1, 0, 1)]
-    recent = [x for x in dates if x in near]
-    pills = recent + [ALL_DATES]
-    dk = f"{prefix}_date"
-    if st.session_state.get(dk) not in pills:
-        st.session_state[dk] = today if today in recent else (recent[0] if recent else ALL_DATES)
-    d = st.segmented_control("Delivery date", pills, key=dk, format_func=_day, required=True) or ALL_DATES
-    if d == ALL_DATES:
-        older = [x for x in dates if x not in recent]
-        if older:
-            pk = st.selectbox("Older date", [ALL_DATES] + older, key=f"{prefix}_older", format_func=_day)
-            if pk != ALL_DATES:
-                d = pk
+    d = common.day_pills(f"{prefix}_date", [x for x in dates if x in near], default=today, fmt=_day, bar=True,
+                         keep=True, marks={str(k): int(n) for k, n in counts.items()})
     cities = sorted(current["city"].unique())
     st.markdown(_FILTER_CSS, unsafe_allow_html=True)
     box = st.container(key=f"{prefix}_filters").columns([1, 1, 2])   # 11 Dec (user): City and Facility as dropdowns
