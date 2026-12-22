@@ -314,6 +314,37 @@ def _variety_ok(grade: str, variety: str, parent: str) -> bool:
     return _k(grade).startswith(v)
 
 
+GRADE_WORDS = {"grapes": [("muscat", "Shine Muscat"), ("green", "Shine Muscat"), ("crimson", "Crimson Red"),
+                          ("black", "Black"), ("globe", "Red Globe"), ("red", "Red Globe")]}
+
+
+def grade_hint(parent_df: pd.DataFrame | None, parent: str, sku_name: str, remarks: str = "",
+               new_tab: str = "") -> str:
+    """22 Dec (user): the grade a line stands for when the indent has no variety (Grapes are not asked):
+    1) the New tab's variety when it is a grade of this fruit, 2) a grade written in the SKU name, then in the
+    remark ('Shine Muscat Green Grapes', 'Red-Globe'), 3) words for the fruit ('green' -> Shine Muscat,
+    'crimson' -> Crimson Red, 'red' -> Red Globe). '' = nothing said (the first grade is used, as before)."""
+    if parent_df is None or parent_df.empty:
+        return ""
+    grades = [g for g in dict.fromkeys(_c(x) for x in parent_df[parent_df["parent"].map(_k) == _k(parent)]["grade"])
+              if g and _k(g) != _k(parent)]
+    if len(grades) < 2:
+        return ""
+    if new_tab and any(_k(g).startswith(_k(new_tab)) for g in grades):
+        return new_tab
+    for text in (sku_name, remarks):
+        t = _k(text)
+        hits = sorted((g for g in grades if _k(g) and _k(g) in t), key=lambda g: -len(_k(g)))
+        if hits:
+            return hits[0]
+    for text in (sku_name, remarks):
+        words = set(re.split(r"[^a-z]+", _c(text).casefold()))
+        for w, g in GRADE_WORDS.get(_k(parent), []):
+            if w in words and g in grades:
+                return g
+    return ""
+
+
 def options(combos: pd.DataFrame, parent_df: pd.DataFrame, city: str, customer: str, sku_name: str,
             parent: str, variety: str = "", unit_default: str = "Box") -> dict[str, dict]:
     """{label: {'spec': [...], 'unit', 'box_kg', 'source', 'country', 'grade', 'lot'}} for one app SKU.

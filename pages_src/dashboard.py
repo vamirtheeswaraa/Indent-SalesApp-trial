@@ -58,7 +58,7 @@ def _opts_for():
     seen = store["seen"]
 
     def one(r):
-        key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety"))
+        key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety", "remarks"))
         if key not in seen:
             try:
                 seen[key] = store["opts"](store["m"], store["data"], r)
