@@ -216,8 +216,11 @@ def test_new_headings_go_at_the_end_once():
     assert tl.ensure_head(ws, pt.HEAD) == "ok" and len(ws.calls) == 2      # nothing more the next time
 
     tws = HeadWS(tl.HEAD[:22], 30)                  # Traffic_Log A..V, already wide enough
-    assert tl.ensure_head(tws, tl.HEAD) == "added Active users"
-    assert tws.calls == [("update", "W1:W1", [["Active users"]])]
+    assert tl.ensure_head(tws, tl.HEAD) == "added Active users, Memory (MB), Peak memory (MB)"
+    assert tws.calls == [("update", "W1:Y1", [["Active users", "Memory (MB)", "Peak memory (MB)"]])]
+    live = HeadWS(tl.HEAD[:23], 23)                 # the live tab as of 17 Dec (A..W, Active users last)
+    assert tl.ensure_head(live, tl.HEAD) == "added Memory (MB), Peak memory (MB)"
+    assert live.calls == [("add_cols", 2), ("update", "X1:Y1", [["Memory (MB)", "Peak memory (MB)"]])]
 
 
 def test_a_heading_changed_by_hand_is_left_alone():
@@ -228,5 +231,5 @@ def test_a_heading_changed_by_hand_is_left_alone():
 def test_traffic_row_carries_active_users_last():
     w = tl._new()
     r = tl.row(w, datetime(2026, 12, 17, 9, 10, tzinfo=tl.IST), "live", 7)
-    assert len(r) == len(tl.HEAD) and r[-1] == 7 and tl.HEAD[-1] == "Active users"
+    assert len(r) == len(tl.HEAD) and r[tl.HEAD.index("Active users")] == 7 and tl.HEAD[22] == "Active users"
     assert tl.HEAD[:22][-1] == "Per tab"                                  # the old columns did not move

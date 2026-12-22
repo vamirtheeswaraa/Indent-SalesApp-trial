@@ -326,6 +326,25 @@ def _estimate_xlsx(sheets: dict) -> bytes:
     return out.getvalue()
 
 
+def _sku_opts(m, data, opts_fn):
+    """17 Dec (Page_Timing: Production sheet 3.5 s a click, almost all app work): each SKU's countries / counts,
+    looked up once and kept 10 minutes for everyone, the same store the Dashboard uses (14 Dec). Before, every
+    SKU line was looked up in Combination 1 (about 14 ms each) twice per click (estimate + summary).
+    If the store cannot be read, the lookups are still kept for this run."""
+    from pages_src.dashboard import _opts_for
+    shared = _opts_for()
+    if shared is not None:
+        return shared
+    seen: dict = {}
+
+    def one(r):
+        key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety"))
+        if key not in seen:
+            seen[key] = opts_fn(m, data, r)
+        return seen[key]
+    return one
+
+
 def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
     """7 Dec (user): ONE Production estimate: a Summary (all customers clubbed, Parent SKU first) and the
     customer-level tables, on screen and in one PDF / one Excel (Summary sheet first, then one per customer)."""
@@ -346,8 +365,7 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
         st.info("No items with a quantity for this date.")
         return
 
-    def opts(r):
-        return _opts(m, data, r)
+    opts = _sku_opts(m, data, _opts)
 
     blocks = [(h, common.numbered(df).rename(columns={"#": "No."})) for h, df in preprod.estimate_rows(dem, opts)]
     stamps = _block_stamps(dem)         # 14 Dec (user): when each customer's indents were placed / last updated
@@ -436,7 +454,7 @@ def _estimate_consolidated(lines: pd.DataFrame, m, label: str) -> None:
     if dem.empty:
         st.info("No items with a quantity for this date.")
         return
-    blocks = preprod.consolidated(dem, lambda r: _opts(m, data, r), m.needs_variety)
+    blocks = preprod.consolidated(dem, _sku_opts(m, data, _opts), m.needs_variety)
     lo = sum(int(df["_lo"].sum()) for _, _, df in blocks)
     hi = sum(int(df["_hi"].sum()) for _, _, df in blocks)
     rows = sum(len(df) for _, _, df in blocks)

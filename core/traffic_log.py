@@ -29,7 +29,8 @@ HEAD = ["Window start (IST)", "Window end (IST)", "App", "App started",
         "Mapping fallback", "Outage retry / gave up", "Network retry / gave up",
         "All reads", "All writes", "Refused by Google (429)", "Peak minute", "Requests in peak minute",
         "Peak reads/min", "Peak writes/min", "Per sheet", "Per tab",
-        "Active users"]     # 17 Dec (user): added at the END, so rows already written keep their columns
+        "Active users",     # 17 Dec (user): added at the END, so rows already written keep their columns
+        "Memory (MB)", "Peak memory (MB)"]   # 17 Dec (user): why did the app restart? (also at the END)
 
 
 
@@ -145,6 +146,23 @@ def _tabs(d: dict) -> str:
     return "; ".join(f"{k.split(':', 1)[1]} · {k.split(':', 1)[0]} {r}r/{w}w" for k, (r, w) in items) or "-"
 
 
+def memory_mb(path: str = "/proc/self/status") -> tuple:
+    """17 Dec (user: why did the app restart?): (memory in use now, the most this server process has used since
+    it started), in MB, read from Linux itself (no Google request). If the most used climbs towards Streamlit
+    Cloud's limit before a new "App started", the app ran out of memory; if not, it was rebooted. ("", "") when
+    the system does not say (e.g. not Linux)."""
+    got = {}
+    try:
+        with open(path) as f:
+            for ln in f:
+                k, _, v = ln.partition(":")
+                if k in ("VmRSS", "VmHWM"):
+                    got[k] = round(int(v.split()[0]) / 1024)          # the file gives kB
+    except (OSError, ValueError, IndexError):
+        pass
+    return got.get("VmRSS", ""), got.get("VmHWM", "")
+
+
 def row(w: dict, end: datetime, app: str, active: int = 0) -> list:
     mins = w["minutes"]
     peak = max(mins.items(), key=lambda kv: (kv[1][0] + kv[1][1], kv[0]), default=("-", [0, 0]))
@@ -157,7 +175,7 @@ def row(w: dict, end: datetime, app: str, active: int = 0) -> list:
             f"{q.get('net_retry', 0)} / {q.get('net_gaveup', 0)}",
             w["r"], w["w"], w["refused"], peak[0], peak[1][0] + peak[1][1],
             max((v[0] for v in mins.values()), default=0), max((v[1] for v in mins.values()), default=0),
-            _pairs(w["sheets"]), _tabs(w["tabs"]), active]
+            _pairs(w["sheets"]), _tabs(w["tabs"]), active, *memory_mb()]
 
 
 def _take() -> dict:

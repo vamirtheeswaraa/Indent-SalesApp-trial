@@ -157,6 +157,7 @@ with an hourly run; the columns after them are new.
 | Peak reads/min, Peak writes/min | The most reads (and writes) in any one minute: compare with Google's 60 a minute per account. |
 | Per sheet / Per tab | `main 73r/20w; …` and `Indent_Lines · main 66r/0w; …`, busiest first (`(sheet info)` = tab list, `(changes)` = formatting / structure). |
 | Active users (col. W, 17 Dec) | Different people who opened any page in the window (signed in; a count, no names). Blank on rows written before 17 Dec. |
+| Memory (MB), Peak memory (MB) (col. X, Y, 17 Dec) | The app server's memory when the row is written, and the most it has used since it started (Linux `VmRSS` / `VmHWM`; no Google request). **Reading a restart:** a new *App started* right after rows where Peak memory climbed = the app ran out of memory on Streamlit Cloud; a restart with memory flat = a reboot by hand, a redeploy or the platform. Blank on older rows. |
 
 Cost: ~144 appends a day (≈0.1 a minute) on the same service account; users never wait for it. Rows older than
 30 days are trimmed once a day.
