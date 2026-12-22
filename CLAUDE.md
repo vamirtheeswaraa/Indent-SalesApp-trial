@@ -1463,13 +1463,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - `dispatch_sync.write` → `_carry_formulas`: rows the app adds to an ops tab also get the team's formulas (Total
   Returns, FF Qty) from the rows above, row moved (`shift_formula`, `carried`); typed values never copied. The trial
   still does not sync the dispatch sheets (`trial_copy`), so this only keeps the code in step with live.
-- The ops tabs ("Auto03-…-Live", Mumbai "Auto") have the team's own columns after the app's A–N; two of them are
-  formulas (Bangalore: P Total Returns `=Q+R+S`, T FF Qty `=O-P`) that were dragged down by hand, so rows the app
-  added stayed without them (Bangalore: none from row 1030, 17–20 Dec; filled by hand on 20 Dec).
-- Now `dispatch_sync.write` → `_carry_formulas`: after adding rows it reads the formulas of the 60 rows above (the
-  columns after its own), takes the last row that has any and writes them on the new rows with the row moved
-  (`shift_formula`, `carried`). Formula cells only: typed values (Dispatched, Returned, POD checks) are never
-  copied or touched. One extra read + one write only when rows are added; an error there never stops the sync.
 
 ### 22 Dec (user-approved preview, live + trial): calendar inside the "All dates" pill
 
