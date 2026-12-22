@@ -101,8 +101,8 @@ export default function (c) {
 }
 """
 
-_HTML = """<div class="dp-wrap"><button type="button" class="dp-pill" data-variant="pills" aria-haspopup="dialog"
-aria-expanded="false"></button><div class="dp-cal" role="dialog" aria-label="Pick a delivery date" hidden></div></div>"""
+_HTML = """<div class="dp-wrap"><button type="button" class="dp-pill" data-variant="pills" aria-haspopup="true"
+aria-expanded="false"></button><div class="dp-cal" role="group" aria-label="Pick a delivery date" hidden></div></div>"""
 
 _pill = st.components.v2.component("mt_date_pill", html=_HTML, css=_CSS, js=_JS, isolate_styles=False)
 
