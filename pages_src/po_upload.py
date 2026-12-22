@@ -328,8 +328,7 @@ def _page(user: User, new: bool = False) -> None:
     # 6 Dec (user): dates as dark pills (the date itself, no Today / Tomorrow), then the city
     t0 = config.now_ist().date()
     near = [date.fromordinal(t0.toordinal() + k).isoformat() for k in (-1, 0, 1, 2)]
-    day = st.pills("Delivery date", near + ["All dates"], default=today, key="po_day_p",
-                   format_func=lambda d: d if d == "All dates" else _fmt_day(d)) or "All dates"
+    day = common.day_pills("po_day", near, default=today, fmt=_fmt_day)      # 22 Dec: + a calendar box
     cities = sorted(set(base["city"].astype(str)))
     city = (st.pills("Dispatch City", ["All cities"] + cities, default="All cities", key="po_city_p") or "All cities") \
         if len(cities) > 1 else None

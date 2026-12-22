@@ -241,6 +241,42 @@ def day_input(box, key: str, label: str = "Date"):
     return day
 
 
+ALL_DATES = "All dates"
+
+
+def day_pills(key: str, days: list, default=None, fmt=None, label: str = "Delivery date") -> str:
+    """22 Dec (user): the near dates as pills, and the **All dates** pill opens a calendar right under it: any other
+    day, or "Show all dates". The day chosen there is written on that pill (a near day lights its own pill).
+    Returns the ISO date chosen, or ALL_DATES."""
+    from datetime import date as _date
+    from core import config
+    from pages_src import datepill
+    pk, dk = f"{key}_p", f"{key}_far"       # near pill chosen / ALL_DATES or a day from the calendar
+    near = [d.isoformat() if isinstance(d, _date) else str(d) for d in days]
+    if pk not in st.session_state:          # first time here, or back from another page
+        st.session_state[pk] = default if default in near else near[0]
+        st.session_state[dk] = None
+
+    def _on_pill():
+        if st.session_state.get(pk):
+            st.session_state[dk] = None
+        elif not st.session_state.get(dk):  # the lit pill clicked again = off: every date, as before
+            st.session_state[dk] = ALL_DATES
+
+    def _on_far():
+        got = datepill.picked(st.session_state.get(f"{key}_cal"))
+        if not got:
+            return
+        st.session_state[pk] = got if got in near else None
+        st.session_state[dk] = None if got in near else got
+
+    with st.container(horizontal=True, vertical_alignment="bottom", gap="xsmall", key=f"{key}_row"):
+        st.pills(label, near, key=pk, on_change=_on_pill, format_func=fmt or str, width="content")
+        far = st.session_state.get(dk)
+        datepill.render(f"{key}_cal", far, st.session_state.get(pk) or "", config.now_ist().date().isoformat(), _on_far)
+    return far or st.session_state.get(pk) or ALL_DATES
+
+
 def show_flash() -> None:
     for kind, text in st.session_state.pop("_flash", []):
         getattr(st, kind, st.info)(text)

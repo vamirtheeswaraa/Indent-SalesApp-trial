@@ -223,12 +223,12 @@ def _filters(summ: pd.DataFrame) -> pd.DataFrame:
     from core import config
     today = config.now_ist().date()
     days = {k: today + timedelta(days=k) for k in (-1, 0, 1, 2)}      # 6 Dec (user): the dates themselves, D-1 .. D+2
-    labels = [v.strftime("%a %d %b") for v in days.values()] + ["All dates"]
-    pick = st.pills("Delivery date", labels, default=labels[1], key="mi_day")
+    from datetime import date as _date
+    pick = common.day_pills("mi_day", list(days.values()), default=today.isoformat(),     # 22 Dec: + calendar
+                            fmt=lambda d: _date.fromisoformat(d).strftime("%a %d %b"))
     view = summ
-    if pick and pick != "All dates":
-        d = list(days.values())[labels.index(pick)].isoformat()
-        view = view[view["delivery_date"].astype(str) == d]
+    if pick != common.ALL_DATES:
+        view = view[view["delivery_date"].astype(str) == pick]
     cities = sorted(summ["city"].unique())
     if len(cities) > 1:
         keep_c = st.session_state.get("mi_city_keep", "All")
