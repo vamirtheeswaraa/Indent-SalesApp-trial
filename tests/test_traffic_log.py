@@ -77,16 +77,15 @@ def test_writer_makes_the_tab_once_then_appends_rows():
 
     class SS:
         def __init__(self):
-            self.ws = None
+            self.tabs = {}
 
         def worksheet(self, name):
-            if self.ws is None:
-                raise KeyError(name)
-            return self.ws
+            return self.tabs[name]
 
         def add_worksheet(self, name, rows, cols):
-            self.ws = WS()
-            return self.ws
+            assert name not in self.tabs
+            self.tabs[name] = WS()
+            return self.tabs[name]
 
     ss = SS()
 
@@ -96,7 +95,11 @@ def test_writer_makes_the_tab_once_then_appends_rows():
     w = tl._Writer(C(), "x")
     tl.note("main", "GET", f"{BASE}/values/New!A:Z")
     assert w.flush() == "written" and w.flush() == "written"
-    assert ss.ws.rows[0] == tl.HEAD and len(ss.ws.rows) == 3 and ss.ws.rows[1][tl.HEAD.index("All reads")] == 1
+    rows = ss.tabs[tl.TAB].rows
+    assert rows[0] == tl.HEAD and len(rows) == 3 and rows[1][tl.HEAD.index("All reads")] == 1
+    from core import memory_probe as mp
+    mem = ss.tabs[mp.TAB].rows                 # 22 Dec: its own tab, one row per run
+    assert mem[0] == mp.HEAD and len(mem) == 3 and all(len(r) == len(mp.HEAD) for r in mem)
 
 
 def test_requests_through_gspread_reach_the_log_with_their_answer_code():

@@ -161,6 +161,25 @@ with an hourly run; the columns after them are new.
 Cost: ~144 appends a day (≈0.1 a minute) on the same service account; users never wait for it. Rows older than
 30 days are trimmed once a day.
 
+### Memory_Detail: what holds the app's memory (22 Dec)
+
+One row every 10 minutes in the tab `Memory_Detail` of the same sheet (`core/memory_probe.py`, written by the
+Traffic_Log writer; the tab is made on the first write). Counts and sizes only, no names. Measuring sends no
+Google request; writing the row is one append (~144 a day). Streamlit Cloud's limit is 2.7 GB per app (22 Dec).
+
+| Column | What a steady climb means |
+|---|---|
+| Memory (MB), Peak memory (MB) | As on Traffic_Log. |
+| Sessions kept / connected | Kept far above connected, and climbing: closed browser sessions are not released. |
+| Session data, all / Biggest session (MB) | Tables, texts and files held by sessions. At most 5,000 objects are looked at per session, and objects of other kinds count for their shell only: a lower bound. |
+| Uploaded files (MB) | Files kept by the upload boxes. |
+| cache_data (MB), entries, Biggest caches | st.cache_data by function name, `MB · entries`. |
+| cache_resource entries | A count: Streamlit does not give its size cheaply. |
+| Masters in memory (MB) | The master data kept for a fast sign-in. |
+| Python objects (thousand), Threads | Objects or background threads that pile up. |
+| malloc in use / free but held (MB) | "Free but held" climbing = memory the app is done with but the system did not get back (fragmentation), not our data. |
+| Not measured | Figures that could not be read (e.g. changed in a new Streamlit version); the rest of the row is still right. |
+
 ### Page_Timing: how long each page takes (17 Dec)
 
 `app.py` times every full run of a page (a menu click, a button, a refresh) from the top of `app.py` to the end of

@@ -231,6 +231,7 @@ class _Writer:
     def __init__(self, client, sid: str):
         self.client, self.sid, self.ws, self.trimmed = client, sid, None, None
         self.pws = None
+        self.mws = None
 
     def _tab(self):
         if self.ws is None:
@@ -264,7 +265,30 @@ class _Writer:
             self.ws = None
             return f"not written ({type(e).__name__}); carried to the next row"
         self._trim()
-        return "written" + self._pages()
+        return "written" + self._pages() + self._memory()
+
+    def _memory(self) -> str:
+        """22 Dec: one row on what holds the app's memory (core/memory_probe.py), tab Memory_Detail; made on first
+        use. A row that cannot be written is dropped (the next one is measured afresh in 10 minutes)."""
+        try:
+            from core import memory_probe as mp
+            r = mp.row(_now(), app_name(), _state()["started"].strftime("%Y-%m-%d %H:%M"))
+            if getattr(self, "mws", None) is None:
+                ss = self.client.open_by_key(self.sid)
+                try:
+                    ws = ss.worksheet(mp.TAB)
+                except Exception:  # noqa: BLE001 - not there yet
+                    ws = ss.add_worksheet(mp.TAB, rows=200, cols=len(mp.HEAD))
+                    ws.append_row(mp.HEAD, value_input_option="RAW")
+                    ws.freeze(rows=1)
+                else:
+                    ensure_head(ws, mp.HEAD)
+                self.mws = ws
+            self.mws.append_row(r, value_input_option="RAW")
+        except Exception as e:  # noqa: BLE001 - measurement never stops the log
+            self.mws = None
+            return f"; memory not written ({type(e).__name__})"
+        return ""
 
     def _page_tab(self):
         """17 Dec: the Page_Timing tab of the same sheet (core/page_timing.py); made on first use."""

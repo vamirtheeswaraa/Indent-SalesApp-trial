@@ -1476,3 +1476,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   "Older date" dropdown; the day picked shows its indent count. Tracker: a **Pick a date** pill (`every=False`: one day at
   a time, no all-dates view; a past day shows 8 AM-7 PM). On these three a green dot marks days with indents (`marks`).
   Clicking the lit day keeps it (`keep=True`).
+
+### 22 Dec (user): Memory_Detail, what holds the app's memory
+
+- Memory climbed ~60 MB a day from 18 to 22 Dec (limit 2.7 GB). `core/memory_probe.py` measures what holds it; the
+  Traffic_Log writer appends one row every 10 minutes to tab **Memory_Detail** of "MT Indent - Traffic Log" (sessions,
+  session data, caches, masters, threads, malloc). Measurement only, no Google read, never a name. Streamlit's own
+  stats are counts, not bytes, for sessions and cache_resource: do not show them as MB. See
+  `docs/sheets-monitoring.md`. Tests `tests/test_memory_probe.py`.
