@@ -1526,3 +1526,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the trial's PO_Prices rows into the live sheet first**: once live has that tab, the copy overwrites the trial's.
 - The menu hides Pricing in the app only: anyone who can open the trial Google Sheet can still read the PO_Prices tab.
 - Next (not built): purchase price / landed cost, market price, floor-target-ceiling per product.
+### 23 Dec 3:45 PM (user-approved preview, live + trial): one process for new SKUs and the spec in every indent Excel
+
+- `core/new_skus.py`, used by the Zepto multi-store file (`pages_src/zepto_multi.py`: Chennai / Mumbai / Delhi) and the
+  Bangalore Zepto template (`zepto_blr.py`). Each file item, column **Match**: **✓ Same name** (saved link or our-style
+  name in the city's list; "1U" / "2U" = pieces) / **🟡 Check** (only a close name; its own name is in the dropdown =
+  new SKU) / **🆕 New SKU · fruit** (our-style name, another city's spelling when that customer has it; added to All Cux
+  City + New on Submit, after every store passed the checks) / **🔴 New fruit** (pick our SKU; never added by itself).
+- **Spec** = the file's spec / remarks column (`remark_columns`, `remark_of`; both = "125C / shiny"), editable; for a new
+  SKU also written to New -> Spec-Size (cell still yellow). No such column = typed as before. Attach the order takes the
+  column as the line's remark too (a remark already on the line is kept).
+- **Variety**: every Apple line needs one before Submit. The master keeps a new SKU's variety only when its NAME says it
+  (Attach the order too), so a name like "Snacky Apple" is asked every time.
+- A SKU of ours picked by hand for a file name is saved to PO_Item_Map. Tests `tests/test_new_skus.py`.
