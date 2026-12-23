@@ -1500,3 +1500,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (default **false**; set `true`, or change the default, to start it). The recipients list is kept; Access -> E-mails shows
   "switched off". **The hourly run itself still runs** (dispatch sheet sync, 8 AM tab check, traffic line): do not
   switch off cron-job.org or the GitHub workflow. PO e-mails and "Send sample" are unchanged.
+
+### 23 Dec 1:30 PM (user, live + trial): PO e-mail stopped for now too
+
+- **No e-mail on a PO upload** until the user asks for it again: `mailer.po_mail_on()`, secret `po_mail_on` (default
+  **false**). Nothing is sent or logged; the PO window / Upload PO texts about the e-mail and "Re-send the PO e-mail" are
+  hidden; Access -> E-mails -> PO e-mails says "switched off" (list kept, sample and test still work). **PO alerts on
+  devices still go out.** The PO file itself is only kept when `po_drive_folder_id` is set (else file name + numbers).

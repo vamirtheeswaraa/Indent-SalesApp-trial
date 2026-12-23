@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pandas as pd
 import streamlit as st
 
-from core import config, indents
+from core import config, indents, mailer
 from core.auth import User
 from core.schema import PO_END, STATUS_FROZEN, STATUS_LOCKED, STATUS_SUBMITTED, WAITING_FOR_PO
 from core.sheets import SheetError
@@ -304,8 +304,9 @@ def _page(user: User, new: bool = False) -> None:
 
     head = st.columns([3, 1.2], vertical_alignment="bottom")
     head[0].markdown("### Upload PO new" if new else "### Upload PO")
-    head[0].caption("Check each indent and upload the customer's PO (PDF). Uploading freezes the indent "
-                    "and e-mails the PDF. A PO can be added even after the edit cutoff. "
+    head[0].caption("Check each indent and upload the customer's PO (PDF). Uploading freezes the indent"
+                    + (" and e-mails the PDF" if mailer.po_mail_on() else "")
+                    + ". A PO can be added even after the edit cutoff. "
                     f"Showing {indents.scope_text(user)}.")
     if head[1].button("Create indent", icon=":material/add_circle:", width="stretch"):
         st.switch_page(common.PAGES["indent"])

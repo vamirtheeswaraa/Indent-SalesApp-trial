@@ -250,11 +250,15 @@ def _po_dialog(indent_id: str, user: User) -> None:
         with st.expander(f"{len(win_diffs)} item(s) differ from the indent (all POs together)"):
             _diff_table(win_diffs)
 
-    to = ", ".join(mailer.po_recipients(cur.header))
-    st.caption(("Each PO is e-mailed (SO / PO) at once to " if multi else
-                "Uploading freezes the indent. The SO / PO e-mail goes at once to ")
-               + (to or "nobody yet (add recipients on the Access page)") + ".")
-    mail_again = replacing and st.checkbox("E-mail the replaced PO again", value=False, key=f"po_mail_{indent_id}")
+    mail_on = mailer.po_mail_on()          # 23 Dec: PO e-mails stopped for now
+    if mail_on:
+        to = ", ".join(mailer.po_recipients(cur.header))
+        st.caption(("Each PO is e-mailed (SO / PO) at once to " if multi else
+                    "Uploading freezes the indent. The SO / PO e-mail goes at once to ")
+                   + (to or "nobody yet (add recipients on the Access page)") + ".")
+    elif not multi:
+        st.caption("Uploading freezes the indent.")
+    mail_again = mail_on and replacing and st.checkbox("E-mail the replaced PO again", value=False, key=f"po_mail_{indent_id}")
     b = st.columns(3 if multi else 2)
     label = "Add PO" if window else "Replace PO" if replacing else "Add this PO" if multi else ("Upload with differences" if diffs else "Upload PO")
     if no_po:
@@ -295,7 +299,7 @@ def _po_dialog(indent_id: str, user: User) -> None:
                 st.error(f"PO not replaced. {e}")
                 return
             snap = indents.snapshot(indents.read_lines(fresh=True), indent_id) or cur
-            with st.spinner("E-mailing the SO / PO…"):
+            with st.spinner("E-mailing the SO / PO…" if mail_on else "Saving…"):
                 sent, mail_msg = mailer.send_so_mail(snap, file_name, file_bytes, user.email,
                                                      po_number=po_number.strip(), po_qty=this_po)
             alerts.after_end_of_pos(snap, indents.po_info(indents.read_po_freeze(), indent_id))
@@ -303,7 +307,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
             _close()
             common.flash("success", f"{indent_id}: PO {old_po.get('number') or ''} replaced by "
                          f"PO {po_number or file_name}. The indent stays frozen." + note + note_new)
-            common.flash("success" if sent else "warning", mail_msg)
+            if mail_msg:
+                common.flash("success" if sent else "warning", mail_msg)
             st.rerun()
         if b[1].button("Cancel", width="stretch"):
             _clear_po_state(indent_id)
@@ -406,9 +411,9 @@ def _po_dialog(indent_id: str, user: User) -> None:
         if and_freeze and ended.endswith("frozen."):
             alerts.after_end_of_pos(snap, indents.po_info(indents.read_po_freeze(), indent_id))
         if replacing and not mail_again:
-            sent, mail_msg = True, "No e-mail sent (PO replaced)."
+            sent, mail_msg = True, "No e-mail sent (PO replaced)." if mail_on else ""
         else:
-            with st.spinner("E-mailing the SO / PO…"):
+            with st.spinner("E-mailing the SO / PO…" if mail_on else "Saving…"):
                 sent, mail_msg = mailer.send_so_mail(snap, file_name, file_bytes, user.email,
                                                      po_number=po_number.strip(), po_qty=this_po)
         _clear_po_state(indent_id)
@@ -422,7 +427,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
                      else f"{indent_id}: {what} added. Add the next PO or press End of POs." if multi
                      else f"{indent_id} is frozen with {what} (version {v})."
                      + (f" {len(diffs)} item(s) differ from the indent." if diffs else "") + note)
-        common.flash("success" if sent else "warning", mail_msg)
+        if mail_msg:
+            common.flash("success" if sent else "warning", mail_msg)
         st.rerun()
     if multi and not window and b[1].button("End of POs", icon=":material/done_all:", width="stretch",
                              disabled=info["pos"] == 0,
@@ -1244,7 +1250,7 @@ def _lock_dialog(indent_id: str, user: User) -> None:
         st.rerun()
     _strip(cur)
     st.write("Processing has started: the indent can no longer be edited. The PO can still be uploaded "
-             "later, and the SO / PO e-mail still goes out then.")
+             "later" + (", and the SO / PO e-mail still goes out then." if mailer.po_mail_on() else "."))
     b = st.columns(2)
     if b[0].button("Yes, lock", icon=":material/lock:", type="primary", width="stretch"):
         try:

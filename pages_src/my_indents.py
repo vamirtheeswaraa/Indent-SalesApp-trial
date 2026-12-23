@@ -463,8 +463,10 @@ def _po(cur, user: User) -> None:
     link = str(r.get("po_file_link", "") or "")
     if link.startswith("http"):
         st.link_button("Open latest PO file", link, icon=":material/picture_as_pdf:")
+    from core import mailer
+    if not mailer.po_mail_on():            # 23 Dec: PO e-mails stopped for now
+        return
     with st.expander("Re-send the PO e-mail", icon=":material/forward_to_inbox:"):
-        from core import mailer
         st.caption("If the SO / PO e-mail did not go out, choose the same PDF again to re-send it.")
         up = st.file_uploader("PO file (PDF)", type=["pdf"], key=f"resend_{cur.indent_id}")
         if st.button("Send PO e-mail", icon=":material/send:", disabled=up is None,

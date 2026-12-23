@@ -148,11 +148,19 @@ def file_mime(name: str) -> str:
         ext, "application/pdf")
 
 
+def po_mail_on() -> bool:
+    """23 Dec (user): the e-mail on every PO is stopped until he asks for it again. Secret `po_mail_on = true`
+    (or the default here) starts it. PO alerts on devices, the sample and the test e-mail are not affected."""
+    return str(config.get("po_mail_on", False)).strip().lower() in ("true", "1", "yes", "on")
+
+
 def send_so_mail(cur, file_name: str, pdf: bytes, uploaded_by: str,
                  po_number: str = "", to_override: list[str] | None = None,
                  sample: bool = False, po_qty: dict | None = None) -> tuple[bool, str]:
     """SO placement e-mail with the customer's PO + SO as PDF and Excel.
     po_qty: this PO's qty per SKU, to show the PO qty and differences."""
+    if not sample and not po_mail_on():
+        return True, ""                    # switched off: nothing sent, nothing to tell
     from core import recipients, reports
     s = settings()
     to = to_override or po_recipients(cur.header)

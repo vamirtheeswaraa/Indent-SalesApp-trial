@@ -158,7 +158,19 @@ def test_state_at_shows_each_hour(env):
     assert reports.state_at(df, config.now_ist() + timedelta(seconds=1))["qty"].sum() == 45
 
 
-def test_so_mail_goes_to_central_team_in_scope(env):
+def test_po_mail_is_off_until_asked_for(env):
+    """23 Dec (user): no e-mail on a PO; the sample still works."""
+    b, sent = env
+    iid = indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
+    recipients.upsert(Recipient("c@x.com", team="Central", so=True), by="o")
+    cur = indents.snapshot(indents.read_lines(fresh=True), iid)
+    assert mailer.send_so_mail(cur, "po.pdf", b"%PDF-1.4 test", "s@x.com", po_number="77") == (True, "")
+    assert not sent
+    assert mailer.send_so_mail(cur, "", b"", "s@x.com", to_override=["me@x.com"], sample=True)[0] and len(sent) == 1
+
+
+def test_so_mail_goes_to_central_team_in_scope(env, monkeypatch):
+    monkeypatch.setattr(mailer, "po_mail_on", lambda: True)
     b, sent = env
     iid = indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
     recipients.upsert(Recipient("c@x.com", team="Central", so=True), by="o")
