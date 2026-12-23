@@ -405,6 +405,32 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
         stamp = f"<span class='est-ts'>{escape(stamps[head])}</span>" if stamps.get(head) else ""
         st.markdown(f"<p class='est-cap'>{escape(str(head))}{stamp}</p>", unsafe_allow_html=True)
         st.markdown(_sheet_html(df), unsafe_allow_html=True)
+    _lot_summary(lines)
+
+
+def _lot_summary(lines: pd.DataFrame) -> None:
+    """23 Dec (user): Lot summary below everything else, Chennai only for now (`lot_summary.cities`)."""
+    from html import escape
+    from core import lot_summary
+    for city, df in lot_summary.build(lines):
+        st.markdown(f"<p class='est-cap'>Lot summary · {escape(city)}, by variety · customer lot · spec "
+                    "(all customers together)</p>", unsafe_allow_html=True)
+        head = "".join(f"<th>{escape(str(c))}</th>" for c in df.columns)
+        body = []
+        for row in df.to_dict("records"):
+            tot = str(row["Parent SKU"]).startswith("Total ")
+            cells = []
+            for c, v in row.items():
+                attr = ""
+                if c == "Customer lot" and not tot:
+                    attr = ' class="mk"'
+                elif c == "Spec" and v == "not typed":
+                    attr = ' style="color:#B42318"'
+                cells.append(f"<td{attr}>{escape(str(v))}</td>")
+            body.append(f"<tr{' class=\'lot-tot\'' if tot else ''}>" + "".join(cells) + "</tr>")
+        st.markdown("<style>.est-sheet tr.lot-tot td{font-weight:600;background:#F7F7F4}</style>"
+                    f"<div class='est-wrap'><table class='est-sheet'><tr>{head}</tr>{''.join(body)}</table></div>",
+                    unsafe_allow_html=True)
 
 
 def _block_stamps(dem: pd.DataFrame) -> dict:

@@ -1484,3 +1484,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   session data, caches, masters, threads, malloc). Measurement only, no Google read, never a name. Streamlit's own
   stats are counts, not bytes, for sessions and cache_resource: do not show them as MB. See
   `docs/sheets-monitoring.md`. Tests `tests/test_memory_probe.py`.
+
+### 23 Dec (user-approved preview, TRIAL only): Lot summary on the Production estimate, Chennai
+
+- **Production sheet -> Production estimate**: below everything else, **Lot summary · <city>** for the cities of
+  secret `lot_summary_cities` (default ["Chennai"]; to be extended later). One row per fruit + variety + customer lot
+  (1PC / 2PC / 1Kg / 200-250gm / Punnet) + spec typed on the line (`preprod.typed_counts`; Kiwi / Blueberry in mm,
+  others C; none = red "not typed"), packs per customer, Total packs, Need (pcs / kg / packs); bold total row per
+  fruit. Indent qty, all facilities of the filter. Screen only (not in the PDF / Excel yet).
+  `core/lot_summary.py`, `production._lot_summary`, tests `tests/test_lot_summary.py`.

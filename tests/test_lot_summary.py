@@ -1,0 +1,39 @@
+import pandas as pd
+
+from core import lot_summary as ls
+
+
+def _line(customer, parent, name, qty, remark="", variety="", lot="Pcs", city="PTP Chennai"):
+    return {"city": city, "customer": customer, "parent_sku": parent, "customer_sku_name": name, "qty": qty,
+            "remarks": remark, "variety": variety, "lot": lot, "status": "Submitted"}
+
+
+def test_chennai_lots_by_variety_lot_and_spec():
+    df = pd.DataFrame([
+        _line("Zepto", "Apple", "2Pc - Apple Royal Gala Imported", 81, "125C POLAND GALA PACKED", "Gala"),
+        _line("Zomato", "Apple", "2Pc - Royal Gala Apple Italy/Poland (300-400 g)", 66, "125c poland gala", "Gala"),
+        _line("Swiggy", "Apple", "1Pc - Bulk Apple Red Delicious", 204, "Trky", "RD"),
+        _line("Flipkart", "Kiwi", "Kiwi Green (Pack of 3) - FK - Grade A", 87, "36C I KIWI PACKED", lot="Pack"),
+        _line("Flipkart", "Mandarin", "1Kg - Mandrain Orange (KG)-FK", 50, "55C CHINA MANDRIN", lot="Kg"),
+        _line("Zomato", "Mandarin", "200-250gm - BH-Mini Orange (Imported)", 30, "55c china", lot="Pack"),
+        _line("Zepto", "Apple", "2Pc - Apple Royal Gala Imported", 999, "125C", "Gala", city="PTP Bangalore"),
+    ])
+    [(city, t)] = ls.build(df)
+    assert city == "PTP Chennai"
+    gala = t[(t["Variety"] == "Gala") & (t["Customer lot"] == "2PC")].iloc[0]
+    assert (gala["Spec"], gala["Zepto"], gala["Zomato"], gala["Total packs"], gala["Need"]) == \
+        ("125C", "81", "66", "147", "294 pcs")
+    rd = t[t["Variety"] == "RD"].iloc[0]
+    assert (rd["Customer lot"], rd["Spec"]) == ("1PC", "not typed")
+    kiwi = t[t["Parent SKU"] == "Kiwi"].iloc[0]
+    assert (kiwi["Customer lot"], kiwi["Spec"], kiwi["Need"]) == ("3PC", "36mm", "261 pcs")
+    man = t[t["Parent SKU"] == "Mandarin"]
+    assert list(man["Customer lot"]) == ["200-250gm", "1Kg"] or list(man["Customer lot"]) == ["1Kg", "200-250gm"]
+    tot = t[t["Parent SKU"] == "Total Mandarin"].iloc[0]
+    assert tot["Total packs"] == "80" and "50 kg" in tot["Need"] and "30 packs" in tot["Need"]
+    assert t[t["Parent SKU"] == "Total Apple"].iloc[0]["Total packs"] == "351"
+
+
+def test_other_cities_get_nothing():
+    df = pd.DataFrame([_line("Zepto", "Apple", "2Pc - Apple", 5, "125C", "Gala", city="PTP Bangalore")])
+    assert ls.build(df) == []
