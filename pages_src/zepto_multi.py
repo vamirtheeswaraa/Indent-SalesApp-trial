@@ -8,7 +8,8 @@ Zepto Delhi file (15 Dec, CSV, one store a file): Date ('15 Dec Day' / '15 Dec N
 Product Name | UOM | ... | To be Allocated (= qty) | SHIFT. Day -> 'Gurgaon Day', Night -> 'Gurgaon Night'
 (the shift is read from the Date column, else the file name).
 Lines are matched to our Zepto SKU names: saved link (PO_Item_Map, by EAN or name) → our style
-('Kiwi Green - 3 PIECE' → '3PC - Kiwi Green') → close name; anything else is picked by hand."""
+('Kiwi Green - 3 PIECE' → '3PC - Kiwi Green') → close name (yellow). 23 Dec: anything else is a new SKU, added to
+the list on Submit, and a spec / remarks column of the file fills the spec (core/new_skus.py)."""
 from __future__ import annotations
 
 import hashlib
@@ -19,10 +20,10 @@ from dataclasses import dataclass, field
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, master_add, po_reader
+from core import config, indents, master_add, new_skus, po_reader
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, clean_remark
-from core.sheets import SheetError
+from core.sheets import SheetError, get_backend
 from pages_src import common, state
 
 KEY = "zm_file"            # session: {"hash", "name", "file": StoreFile}
@@ -34,6 +35,7 @@ class StoreFile:
     names: list[str] = field(default_factory=list)          # 'Kiwi Green - 3 PIECE'
     codes: list[str] = field(default_factory=list)          # EAN
     qty: dict[str, list[float]] = field(default_factory=dict)   # 'MH-1' -> qty per item
+    remarks: list[str] = field(default_factory=list)        # the file's spec / remarks column ('' = none)
 
 
 def _norm(h) -> str:
@@ -103,6 +105,7 @@ def read(data: bytes, file_name: str = "") -> StoreFile | None:
                 continue
             uom = head.index("uom") if "uom" in head else None
             ean = head.index("ean") if "ean" in head else None
+            rem = new_skus.remark_columns(head)
             out = StoreFile(qty={c: [] for _, c in cols})
             for row in values[h + 1:]:
                 get = lambda i: row[i] if i is not None and i < len(row) else None  # noqa: E731
@@ -117,6 +120,7 @@ def read(data: bytes, file_name: str = "") -> StoreFile | None:
                 code = str(int(code)) if isinstance(code, float) and code == code else str(code or "").strip()
                 out.names.append(f"{name} - {u}" if u and u.casefold() != "nan" else name)
                 out.codes.append("" if code.casefold() == "nan" else code)
+                out.remarks.append(new_skus.remark_of([_txt(get(i)) for i in rem]))
                 for (_, c), v in zip(cols, q):
                     out.qty[c].append(v)
             return out
@@ -151,6 +155,59 @@ def match(names: list[str], codes: list[str], ours: list[str], links: dict[str, 
             got = po_reader.suggest(name, ours) or ""
         out.append(got)
     return out
+
+
+def variety_list(m: Masters, hdr: IndentHeader, items: list[new_skus.Item]) -> list[str]:
+    fruits = list(m.parents(hdr.city, hdr.customer)) + [i.parent for i in items if i.parent]
+    return sorted({v for p in fruits for v in m.varieties_for(p)}, key=str.casefold)
+
+
+def match_notes(items: list[new_skus.Item], specs: int) -> None:
+    """One line over the table: what is new, what to check, and where the spec came from."""
+    new = [i.sku for i in items if i.how == "new"]
+    close = sum(1 for i in items if i.how == "check")
+    if new:
+        st.info(f"**{len(new)} new SKU(s)**, added to the SKU list when you press Submit: " + ", ".join(new),
+                icon=":material/fiber_new:")
+    if close:
+        st.warning(f"**{close} item(s) matched by the closest name (yellow).** Check them. If it is a different "
+                   "product, pick its own name in the list: it is then added as a new SKU.")
+    st.caption(f"Spec read from the file for {specs} of {len(items)} item(s). You can change it." if specs
+               else "The file has no spec / remarks column: type the spec for each item.")
+
+
+def tinted(base: pd.DataFrame, items: list[new_skus.Item]):
+    """Yellow = check, blue = new SKU, red = pick our SKU (only the locked columns can carry a colour)."""
+    colour = {"check": "background-color:#fff3c4", "new": "background-color:#dcebfb", "red": "background-color:#fbdcd9"}
+    return base.style.apply(lambda r: [colour.get(items[r.name].how, "") if c in ("#", "In the file", "Match") else ""
+                                       for c in r.index], axis=1)
+
+
+def save_new(m: Masters, hdr: IndentHeader, rows: list[dict], user) -> Masters | None:
+    """Add the new SKUs, then the masters that know them. None = not added (shown), nothing else is saved."""
+    if not rows:
+        return m
+    try:
+        with st.spinner("Adding the new SKUs to the list…"):
+            names = new_skus.add(get_backend(), hdr.city, hdr.customer, rows, user.email)
+    except SheetError as e:
+        st.error(f"Not submitted. The new SKUs could not be added to the list: {e}")
+        return None
+    if names:
+        common.flash("info", f"New SKU(s) added for {hdr.customer} · {hdr.city}: " + ", ".join(names))
+    from core import masters
+    return masters.load_masters()
+
+
+def learn_picks(customer: str, items: list[new_skus.Item], picked: list[str]) -> None:
+    """A SKU of ours picked by hand for a file name is remembered, so the next file matches by itself."""
+    rows = [{"Customer": customer, "PO Item Code": i.code, "PO Item Name": i.text, "Customer SKU Name": p,
+             "Updated_At": config.now_iso()}
+            for i, p in zip(items, picked)
+            if p and new_skus.key(p) != new_skus.key(i.sku) and new_skus.key(p) != new_skus.key(i.own)]
+    if rows:
+        from pages_src.indent_actions import _learn
+        _learn(rows)
 
 
 def applies(hdr: IndentHeader) -> bool:
@@ -201,12 +258,8 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     cols = list(f.qty)
     where = {c: store_of(c, stores) for c in cols}
     used = [c for c in cols if sum(f.qty[c]) > 0]
-    ours = []
-    for p in m.parents(hdr.city, hdr.customer):
-        ours += m.sku_names(hdr.city, hdr.customer, p)
-    ours = list(dict.fromkeys(ours))
     from pages_src.indent_actions import _item_map
-    guess = match(f.names, f.codes, ours, _item_map(hdr.customer))
+    items = new_skus.read_items(m, hdr.city, hdr.customer, f.names, f.codes, _item_map(hdr.customer))
     st.info(f"Zepto file with {len(used)} store(s): " + ", ".join(
         f"{c} → {where[c] or 'no store found'} ({sum(1 for q in f.qty[c] if q > 0)} items, {sum(f.qty[c]):g})"
         for c in used) + ". One indent is made for each.", icon=":material/library_add:")
@@ -214,29 +267,32 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     if missing_store:
         st.error(f"No Zepto delivery point in {hdr.city} for {', '.join(missing_store)}. "
                  "Add it with ＋ Add store location above first.")
-    var_all = sorted({v for p in m.parents(hdr.city, hdr.customer) for v in m.varieties_for(p)}, key=str.casefold)
+    var_all = variety_list(m, hdr, items)
+    match_notes(items, sum(1 for r in f.remarks if r))
     base = pd.DataFrame({
         "#": [str(i + 1) for i in range(len(f.names))],
         "In the file": f.names,
-        "Our SKU name ✎": [g or None for g in guess],
+        "Our SKU name ✎": [i.sku or None for i in items],
+        "Match": [i.label for i in items],
         **{c: [int(q) if float(q).is_integer() else q for q in f.qty[c]] for c in used},
-        "Variety ✎": [(m.default_variety(hdr.city, hdr.customer, g) or None) if g else None for g in guess],
-        "Cux expected quality / variety / spec ✎": [""] * len(f.names),
+        "Variety ✎": [i.variety or None for i in items],
+        "Cux expected quality / variety / spec ✎": list(f.remarks) or [""] * len(f.names),
     })
     ek = f"zm_ed_{st.session_state.get('zm_rev', 0)}"
     # 10 Dec (Akash): a form, so typing a remark does not rerun the page (keystrokes were lost
     # while it reran). Everything is checked when Submit is pressed.
     with st.form(f"zm_form_{st.session_state.get('zm_rev', 0)}", border=False):
         out = st.data_editor(
-            base, hide_index=True, width="stretch", num_rows="fixed", key=ek,
+            tinted(base, items), hide_index=True, width="stretch", num_rows="fixed", key=ek,
             height=35 * (len(base) + 1) + 3,   # every line visible, no scrolling inside the table
-            disabled=["#", "In the file"] + used,
-            column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(options=ours, required=True),
+            disabled=["#", "In the file", "Match"] + used,
+            column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(
+                               options=new_skus.options(m, hdr.city, hdr.customer, items), required=True),
                            "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
                            "Cux expected quality / variety / spec ✎": st.column_config.TextColumn(
                                max_chars=200, required=True)})
-        st.caption("Type the remark once per item: it goes to every store's indent. Pick our SKU where it is "
-                   "blank. Nothing is checked or saved until you press Submit.")
+        st.caption("The spec goes to every store's indent. Pick our SKU where it is blank, and the variety for "
+                   "every apple. Nothing is checked or saved until you press Submit.")
         n_st = len([c for c in used if where[c]])
         b = st.columns([1.4, 1, 3])
         go = b[0].form_submit_button(f"Submit {n_st} indent{'s' if n_st != 1 else ''}", type="primary",
@@ -250,24 +306,29 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     if not go:
         return
     errs, per_store = [], {where[c]: [] for c in used if where[c]}
+    added: list[dict] = []
     for i in range(len(out)):
         sku = _txt(out["Our SKU name ✎"].iloc[i])      # 13 Dec: a blank cell is NaN, never the text 'nan'
         rem = clean_remark(_txt(out["Cux expected quality / variety / spec ✎"].iloc[i]))
         var = _txt(out["Variety ✎"].iloc[i])
         if not sku:
-            errs.append(f"#{i + 1}: pick our SKU")
+            errs.append(f"#{i + 1} {items[i].text}: pick our SKU")
             continue
-        parent = m.parent_of(hdr.city, hdr.customer, sku)
+        row = new_skus.new_row(m, hdr.city, hdr.customer, sku, items[i], rem)
+        if row:
+            added.append(row)
+        parent = row["Parent SKU"] if row else m.parent_of(hdr.city, hdr.customer, sku)
         if not rem:
-            errs.append(f"#{i + 1}: type the remark")
+            errs.append(f"#{i + 1} {sku}: type the spec")
         if m.needs_variety(parent) and not var:
-            errs.append(f"#{i + 1}: choose the variety")
+            errs.append(f"#{i + 1} {sku}: choose the variety")
         for c in used:
             q = float(f.qty[c][i] or 0)
             if q > 0 and where[c]:
                 per_store[where[c]].append(IndentLine(parent_sku=parent, customer_sku_name=sku,
                                                       variety=var if m.needs_variety(parent) else "",
-                                                      lot=m.lot_for(hdr.city, hdr.customer, sku),
+                                                      lot=row["Lot"] if row
+                                                      else m.lot_for(hdr.city, hdr.customer, sku),
                                                       qty=q, price=1.0, remarks=rem))
     for store, lines in per_store.items():       # the same SKU twice in one store: add it up
         merged: dict[tuple, IndentLine] = {}
@@ -281,13 +342,18 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     if not hdr.expected_time:
         errs.append("choose the expected delivery time above")
     if not errs:                                 # check every store first: all or nothing
+        m2 = new_skus.with_new(m, hdr.city, hdr.customer, added)
         for store, lines in per_store.items():
             h = IndentHeader(**{**hdr.to_dict(), "store": store})
-            errs += [f"{store}: {x}" for x in indents.validate(h, lines, m, check_date=True)]
+            errs += [f"{store}: {x}" for x in indents.validate(h, lines, m2, check_date=True)]
     if errs:
         st.error("Not submitted. Fix these and press Submit again: " + " · ".join(errs[:12])
                  + (f" … (+{len(errs) - 12} more)" if len(errs) > 12 else ""))
         return
+    m = save_new(m, hdr, added, user)
+    if m is None:
+        return
+    learn_picks(hdr.customer, items, [_txt(x) for x in out["Our SKU name ✎"]])
     made, failed = [], []
     with st.spinner("Saving the indents…"):
         for store, lines in per_store.items():

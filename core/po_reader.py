@@ -32,6 +32,7 @@ class POLine:
     sku: str = ""          # our Customer SKU Name ("" = not matched)
     how: str = ""          # map / name / close / ""
     unsure: bool = False   # read from a picture with low confidence: check it
+    remark: str = ""       # the file's spec / remarks column (23 Dec)
 
 
 @dataclass

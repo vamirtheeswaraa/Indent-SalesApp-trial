@@ -18,6 +18,8 @@ from difflib import SequenceMatcher
 
 import pandas as pd
 
+from core import new_skus
+
 NAME_HEADS = ("customerskuname", "productname", "articlename", "itemname", "skuname")
 # every other head of the template: never a store column
 KNOWN = {"stockavailability", "stock", "packed", "buffer", "uom", "grams", "gram", "packsize", "pack",
@@ -125,6 +127,7 @@ def read(data: bytes) -> BlrFile | None:
             at = lambda k: head.index(k) if k in head else None   # noqa: E731
             uom_i, grams_i, pack_i = at("uom"), at("grams"), at("packsize")
             stick_i, spec_i, foam_i = at("bloomsticker"), at("spec"), at("foam")
+            rem = [i for i in new_skus.remark_columns(head) if i != spec_i]
             out = BlrFile(qty={c: [] for _, c in cols})
             for row in values[:h]:                     # the rows above: the date and 'ZEPTO INDENT ( … )'
                 for cell in row:
@@ -140,8 +143,12 @@ def read(data: bytes) -> BlrFile | None:
                     continue
                 out.names.append(name)
                 out.lines.append(line_name(name, _s(get(uom_i)).upper(), _s(get(pack_i))))
-                out.spec.append(_s(get(spec_i)))
-                out.note.append(_note(get(grams_i), get(stick_i), get(foam_i)))
+                spec, said = _s(get(spec_i)), new_skus.remark_of([_s(get(i)) for i in rem])
+                note = _note(get(grams_i), get(stick_i), get(foam_i))
+                if said and not spec:                  # 23 Dec: no SPEC cell -> the remarks column is the spec
+                    spec, said = said, ""
+                out.spec.append(spec)
+                out.note.append(" · ".join(x for x in (said, note) if x))
                 for (_, c), v in zip(cols, q):
                     out.qty[c].append(v)
             return out

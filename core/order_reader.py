@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from core import po_reader, zepto_import
+from core import new_skus, po_reader, zepto_import
 from core.bulk_import import ImportFileError, _num, _s
 from core.po_reader import POLine
 
@@ -95,6 +95,7 @@ def sheet_lines(values: list) -> OrderRead | None:
         ci = next((head.index(n) for n in _CODE_HEADS if n in head and head.index(n) != ni), None)
         ui = next((head.index(n) for n in ("uom", "unit") if n in head), None)
         pi = next((head.index(n) for n in ("packsize", "pack", "packqty") if n in head), None)
+        rem = new_skus.remark_columns(head)
         out = OrderRead(kind="excel")
         for row in values[h + 1:]:
             get = lambda i: row[i] if i is not None and i < len(row) else None  # noqa: E731
@@ -113,7 +114,8 @@ def sheet_lines(values: list) -> OrderRead | None:
             if size and uom and not re.match(r"\d", uom):
                 uom = f"{size:g} {uom}"           # packsize 2 + PIECE -> '2 PIECE', 250 + GRAM -> '250 GRAM'
             code = _s(get(ci)) if ci is not None else ""
-            out.lines.append(POLine(name=f"{name} - {uom}" if uom else name, qty=q, code=code))
+            out.lines.append(POLine(name=f"{name} - {uom}" if uom else name, qty=q, code=code,
+                                    remark=new_skus.remark_of([_s(get(i)) for i in rem])))
         return out
     return None
 
