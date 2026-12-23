@@ -106,7 +106,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
     base = pd.DataFrame({
         "#": [str(i + 1) for i in range(len(f.names))],
         "In the file": f.lines,
-        "Our SKU name ✎": [i.sku or None for i in items],
+        "Our SKU name ✎": [i.shown or None for i in items],
         "Match": [i.label for i in items],
         **{c: [int(q) if float(q).is_integer() else q for q in f.qty[c]] for c in used},
         "Variety ✎": [i.variety or None for i in items],
@@ -151,12 +151,13 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
     if not ok_day:
         errs.append(f"tick the date line, or change the delivery date above to {_nice(f.day)}")
     for i in range(len(out)):
-        sku = _txt(out["Our SKU name ✎"].iloc[i])
+        sku = new_skus.picked(_txt(out["Our SKU name ✎"].iloc[i]))
         spec = clean_remark(out[SPEC].iloc[i])
         rem = clean_remark(zepto_blr.remark(spec, clean_remark(out[NOTE].iloc[i])))
         var = _txt(out["Variety ✎"].iloc[i])
         if not sku:
-            errs.append(f"#{i + 1} {items[i].text}: pick our SKU")
+            errs.append(f"#{i + 1} {items[i].text}: " + ("choose ＋ New, or the SKU of ours it is"
+                                                         if items[i].own else "pick our SKU"))
             continue
         row = new_skus.new_row(m, hdr.city, hdr.customer, sku, items[i], rem)
         if row:
@@ -164,6 +165,10 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
         parent = row["Parent SKU"] if row else m.parent_of(hdr.city, hdr.customer, sku)
         if not spec:
             errs.append(f"#{i + 1} {sku}: type the spec")
+        if not parent:
+            errs.append(f"#{i + 1} {items[i].text}: '{sku}' is another item's new name, choose its own")
+            continue
+        var = var or new_skus.variety_for(m, hdr.city, hdr.customer, sku, parent)   # only one the name / list fixes
         if m.needs_variety(parent) and not var:
             errs.append(f"#{i + 1} {sku}: choose the variety")
         for c in used:
@@ -208,7 +213,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
     m = save_new(m, hdr, added, user)
     if m is None:
         return
-    learn_picks(hdr.customer, items, [_txt(x) for x in out["Our SKU name ✎"]])
+    learn_picks(hdr.customer, items, [new_skus.picked(_txt(x)) for x in out["Our SKU name ✎"]])
     made, failed = [], []
     with st.spinner("Saving the indents…"):
         for store, lines in per_store.items():

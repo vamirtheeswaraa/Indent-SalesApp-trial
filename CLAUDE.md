@@ -1539,3 +1539,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Variety**: every Apple line needs one before Submit. The master keeps a new SKU's variety only when its NAME says it
   (Attach the order too), so a name like "Snacky Apple" is asked every time.
 - A SKU of ours picked by hand for a file name is saved to PO_Item_Map. Tests `tests/test_new_skus.py`.
+
+### 23 Dec 4 PM (user): a name we do not have is never guessed
+
+- In the Zepto files (Chennai / Mumbai / Delhi, Bangalore template) an item with only a **close** name is no longer put on
+  it: **Our SKU name stays blank** (yellow, "Choose: new or ours") and Submit waits until someone picks **＋ New · <its name>**
+  (first in the dropdown; added as a new SKU on Submit) or the SKU of ours it is (saved to PO_Item_Map). The closest name
+  is only a hint in the yellow box (`new_skus.Item.close / shown`, `NEW`, `picked`). Nothing close = 🆕 as before.

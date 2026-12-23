@@ -3,7 +3,8 @@ Delhi, the Bangalore Zepto template, Attach the order).
 
 An item of the file is, in this order:
 - same:  a saved link, or its name in our style ('Kiwi Green - 3 PIECE' -> '3PC - Kiwi Green') is in this city's list;
-- check: only a close name is in the list: used, but shown yellow. Its own name can be picked instead (= new SKU);
+- check: only a close name is in the list: never used by itself (user 23 Dec 4 PM: no guessing). The SKU stays blank and
+         someone picks '＋ New · <its own name>' or the SKU of ours it is; the close name is only shown as a hint;
 - new:   nothing like it, and its fruit is known: our style name is used and added to All Cux City + the New tab when
          the indents are submitted;
 - red:   its fruit is not known: never added by itself, someone picks our SKU.
@@ -18,8 +19,11 @@ import pandas as pd
 from core import master_add, po_reader
 from core.masters import Masters
 
-HOW = {"same": "✓ Same name", "check": "🟡 Check · closest name", "new": "🆕 New SKU · {parent}",
+HOW = {"same": "✓ Same name", "check": "🟡 Choose: new or ours", "new": "🆕 New SKU · {parent}",
        "red": "🔴 New fruit · pick our SKU"}
+
+
+NEW = "＋ New · "       # in front of a new name in the SKU dropdown
 
 
 @dataclass
@@ -31,10 +35,22 @@ class Item:
     own: str = ""        # the file's name in our style, when it can be added as a new SKU
     parent: str = ""     # the fruit of that new SKU
     variety: str = ""
+    close: str = ""      # check: the closest SKU of ours, a hint only
+
+    @property
+    def shown(self) -> str:
+        """The SKU cell to start with ('' = to be chosen)."""
+        return NEW + self.sku if self.how == "new" else self.sku
 
     @property
     def label(self) -> str:
         return HOW[self.how].format(parent=self.parent)
+
+
+def picked(cell) -> str:
+    """The SKU name of a dropdown choice, without the '＋ New · ' in front."""
+    t = str(cell or "").strip()
+    return t[len(NEW):].strip() if t.startswith(NEW) else t
 
 
 def key(name) -> str:
@@ -92,8 +108,8 @@ def read_items(m: Masters, city: str, customer: str, texts: list[str], codes: li
         if not it.sku:
             close = po_reader.suggest(name, ours)
             if close:
-                it.sku, it.how = close, "check"
-        if not it.sku and it.own:
+                it.close, it.how = close, "check"
+        if not it.sku and not it.close and it.own:
             it.sku, it.how = it.own, "new"
         it.variety = variety_for(m, city, customer, it.sku, it.parent)
         out.append(it)
@@ -109,11 +125,11 @@ def variety_for(m: Masters, city: str, customer: str, sku: str, parent: str = ""
 
 
 def options(m: Masters, city: str, customer: str, items: list[Item]) -> list[str]:
-    """The SKU dropdown: this city's list, then the file's own names that would be new."""
+    """The SKU dropdown: the file's own names that would be new ('＋ New · …') first, then this city's list."""
     ours = names_of(m, city, customer)
     have = {key(n) for n in ours}
     new = [i.own for i in items if i.own and key(i.own) not in have]
-    return ours + list(dict.fromkeys(new))
+    return [NEW + n for n in dict.fromkeys(new)] + ours
 
 
 def new_row(m: Masters, city: str, customer: str, sku: str, item: Item, remark: str = "") -> dict | None:

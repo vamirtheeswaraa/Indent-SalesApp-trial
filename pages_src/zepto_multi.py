@@ -165,13 +165,14 @@ def variety_list(m: Masters, hdr: IndentHeader, items: list[new_skus.Item]) -> l
 def match_notes(items: list[new_skus.Item], specs: int) -> None:
     """One line over the table: what is new, what to check, and where the spec came from."""
     new = [i.sku for i in items if i.how == "new"]
-    close = sum(1 for i in items if i.how == "check")
+    ask = [(n, i) for n, i in enumerate(items, 1) if i.how == "check"]
     if new:
         st.info(f"**{len(new)} new SKU(s)**, added to the SKU list when you press Submit: " + ", ".join(new),
                 icon=":material/fiber_new:")
-    if close:
-        st.warning(f"**{close} item(s) matched by the closest name (yellow).** Check them. If it is a different "
-                   "product, pick its own name in the list: it is then added as a new SKU.")
+    if ask:
+        st.warning(f"**{len(ask)} item(s) not in our SKU list (yellow).** In **Our SKU name**, choose **＋ New** to add "
+                   "it as a new SKU, or the SKU of ours it is (remembered for the next file).\n\n"
+                   + "\n".join(f"- #{n} **{i.text}** · closest name we have: {i.close}" for n, i in ask))
     st.caption(f"Spec read from the file for {specs} of {len(items)} item(s). You can change it." if specs
                else "The file has no spec / remarks column: type the spec for each item.")
 
@@ -272,7 +273,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     base = pd.DataFrame({
         "#": [str(i + 1) for i in range(len(f.names))],
         "In the file": f.names,
-        "Our SKU name ✎": [i.sku or None for i in items],
+        "Our SKU name ✎": [i.shown or None for i in items],
         "Match": [i.label for i in items],
         **{c: [int(q) if float(q).is_integer() else q for q in f.qty[c]] for c in used},
         "Variety ✎": [i.variety or None for i in items],
@@ -291,7 +292,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
                            "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
                            "Cux expected quality / variety / spec ✎": st.column_config.TextColumn(
                                max_chars=200, required=True)})
-        st.caption("The spec goes to every store's indent. Pick our SKU where it is blank, and the variety for "
+        st.caption("The spec goes to every store's indent. Choose the SKU where it is blank, and the variety for "
                    "every apple. Nothing is checked or saved until you press Submit.")
         n_st = len([c for c in used if where[c]])
         b = st.columns([1.4, 1, 3])
@@ -308,11 +309,12 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     errs, per_store = [], {where[c]: [] for c in used if where[c]}
     added: list[dict] = []
     for i in range(len(out)):
-        sku = _txt(out["Our SKU name ✎"].iloc[i])      # 13 Dec: a blank cell is NaN, never the text 'nan'
+        sku = new_skus.picked(_txt(out["Our SKU name ✎"].iloc[i]))      # 13 Dec: a blank cell is NaN, never the text 'nan'
         rem = clean_remark(_txt(out["Cux expected quality / variety / spec ✎"].iloc[i]))
         var = _txt(out["Variety ✎"].iloc[i])
         if not sku:
-            errs.append(f"#{i + 1} {items[i].text}: pick our SKU")
+            errs.append(f"#{i + 1} {items[i].text}: " + ("choose ＋ New, or the SKU of ours it is"
+                                                         if items[i].own else "pick our SKU"))
             continue
         row = new_skus.new_row(m, hdr.city, hdr.customer, sku, items[i], rem)
         if row:
@@ -320,6 +322,10 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
         parent = row["Parent SKU"] if row else m.parent_of(hdr.city, hdr.customer, sku)
         if not rem:
             errs.append(f"#{i + 1} {sku}: type the spec")
+        if not parent:
+            errs.append(f"#{i + 1} {items[i].text}: '{sku}' is another item's new name, choose its own")
+            continue
+        var = var or new_skus.variety_for(m, hdr.city, hdr.customer, sku, parent)   # only one the name / list fixes
         if m.needs_variety(parent) and not var:
             errs.append(f"#{i + 1} {sku}: choose the variety")
         for c in used:
@@ -353,7 +359,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     m = save_new(m, hdr, added, user)
     if m is None:
         return
-    learn_picks(hdr.customer, items, [_txt(x) for x in out["Our SKU name ✎"]])
+    learn_picks(hdr.customer, items, [new_skus.picked(_txt(x)) for x in out["Our SKU name ✎"]])
     made, failed = [], []
     with st.spinner("Saving the indents…"):
         for store, lines in per_store.items():

@@ -34,11 +34,15 @@ def test_same_check_new_and_red():
               "Bloom Baby Orange (Mandarin) - 2Pcs", "Rambutan Imported - 200 g")
     assert [i.how for i in a] == ["same", "same", "check", "new", "red"]
     assert a[1].sku == "1PC - Avocado Hass Imported"
-    assert a[2].sku == "3Pc - Imported Daily Apple (450 - 500 g)" and a[2].own == "3PC - Imported Apple Bites"
+    assert a[2].sku == a[2].shown == "" and a[2].close == "3Pc - Imported Daily Apple (450 - 500 g)"    # never guessed
+    assert a[2].own == "3PC - Imported Apple Bites"
     assert a[3].sku == "2Pc - Bloom Baby Orange (Mandarin)" and a[3].parent == "Mandarin"   # Bangalore's spelling
     assert a[4].sku == "" and a[4].own == ""
     opts = new_skus.options(_m(), CITY, CUST, a)
-    assert "3PC - Imported Apple Bites" in opts and "2Pc - Bloom Baby Orange (Mandarin)" in opts
+    assert opts[:2] == ["＋ New · 3PC - Imported Apple Bites", "＋ New · 2Pc - Bloom Baby Orange (Mandarin)"]
+    assert a[3].shown == opts[1] and new_skus.picked(opts[0]) == a[2].own and new_skus.picked(ROWS[0][3]) == ROWS[0][3]
+    r = new_skus.new_row(_m(), CITY, CUST, new_skus.picked(opts[0]), a[2], "138C/150C")
+    assert r["Parent SKU"] == "Apple" and r["Variety"] == ""          # chosen as new: the variety is still asked
 
 
 def test_new_apple_must_be_given_a_variety_unless_the_name_says_it():
