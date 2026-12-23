@@ -25,6 +25,13 @@ from datetime import datetime, timedelta
 from core import config, indents, mailer, masters, recipients, reports
 
 
+def mail_on() -> bool:
+    """23 Dec (user): the hourly e-mail is stopped until he asks for it again. Secret
+    `hourly_mail_on = true` (or the default here) starts it. Only this e-mail: the hourly run
+    still syncs the dispatch sheets and checks the tabs; PO e-mails and "Send sample" work."""
+    return str(config.get("hourly_mail_on", False)).strip().lower() in ("true", "1", "yes", "on")
+
+
 def hours() -> tuple[int, int]:
     try:
         a, b = config.get("hourly_mail_from", 8), config.get("hourly_mail_to", 14)
@@ -85,6 +92,8 @@ def slot_label(slot: datetime) -> str:
 def run(now: datetime | None = None, force: bool = False, only: str | None = None) -> list[dict]:
     """Send this hour's e-mails. force: send even outside the window or if
     already sent (used by "Send now"). only: one recipient's e-mail."""
+    if not force and not mail_on():
+        return [{"to": "-", "status": "skipped", "detail": "hourly e-mail is switched off"}]
     now = now or config.now_ist()
     slot = slot_for(now)
     if slot is None:

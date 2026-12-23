@@ -50,7 +50,18 @@ def test_two_lists_city_only_and_po_list_gets_everything(env):
     assert recipients.ground()
 
 
-def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env):
+def test_hourly_mail_is_off_until_asked_for(env):
+    """23 Dec (user): stopped for now; the list stays and nothing goes out."""
+    b, sent = env
+    indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
+    recipients.upsert(Recipient("z@x.com", "Team", hourly=True), by="o")
+    res = hourly.run(now=config.now_ist().replace(hour=8, minute=2))
+    assert res[0]["status"] == "skipped" and "switched off" in res[0]["detail"] and not sent
+    assert len(recipients.ground()) == 1
+
+
+def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env, monkeypatch):
+    monkeypatch.setattr(hourly, "mail_on", lambda: True)
     b, sent = env
     indents.submit_new(_hdr("Store A"), [HASS, KIWI], "s@x.com")
     indents.submit_new(_hdr("Store S", "Swiggy"), [HASS], "s@x.com")
@@ -88,6 +99,7 @@ def test_hourly_two_triggers_at_once_send_once(env, monkeypatch):
     and both sent the slot. Now the second waits for the first and skips."""
     import threading
     import time
+    monkeypatch.setattr(hourly, "mail_on", lambda: True)
     b, sent = env
     indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
     recipients.upsert(Recipient("z@x.com", "Team", hourly=True), by="o")

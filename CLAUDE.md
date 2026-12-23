@@ -1493,3 +1493,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   others C; none = red "not typed"), packs per customer, Total packs, Need (pcs / kg / packs); bold total row per
   fruit. Indent qty, all facilities of the filter. Screen only (not in the PDF / Excel yet).
   `core/lot_summary.py`, `production._lot_summary`, tests `tests/test_lot_summary.py`.
+
+### 23 Dec (user, live + trial): hourly e-mail stopped for now
+
+- **The hourly Batching e-mail is off** until the user asks for it again: `hourly.mail_on()`, secret `hourly_mail_on`
+  (default **false**; set `true`, or change the default, to start it). The recipients list is kept; Access -> E-mails shows
+  "switched off". **The hourly run itself still runs** (dispatch sheet sync, 8 AM tab check, traffic line): do not
+  switch off cron-job.org or the GitHub workflow. PO e-mails and "Send sample" are unchanged.

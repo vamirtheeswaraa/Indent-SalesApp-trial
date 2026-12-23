@@ -79,6 +79,8 @@ def _team(team: str, m: masters.Masters, me: User, people: list[Recipient]) -> N
     title, what = TEAMS[team]
     st.markdown(f"#### {title}")
     st.caption(what)
+    if team == "Ground" and not hourly.mail_on():
+        st.warning("The hourly e-mail is switched off. Nobody on this list gets it now. The list is kept.")
     mine = [r for r in people if (r.hourly if team == "Ground" else r.so)]
     if mine:
         for r in mine:
