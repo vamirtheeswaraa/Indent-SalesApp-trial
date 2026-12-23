@@ -91,6 +91,8 @@ from pages_src import processed2  # noqa: E402   (30 Nov: Production Detail Proc
 from pages_src import transfers  # noqa: E402   (5 Dec: Inter-city transfer + Receive transfer)
 from pages_src import avo as avo_page  # noqa: E402   (11 Dec: Avo Monitoring, from the trial app)
 from core import avo as _avo  # noqa: E402
+from pages_src import pricing as pricing_page  # noqa: E402   (23 Dec: Pricing, Creators only)
+from core import pricing as _pricing  # noqa: E402
 
 _remember_modules()
 
@@ -191,7 +193,7 @@ if user is None:
     # every page address shows the sign-in form (no "Page not found" after a refresh),
     # and once signed in the user lands on the page they were on
     gate = [st.Page(login.render, title="Sign in", icon="🔐", url_path="login", default=True)]
-    for path in ("signin",) + GATE_PATHS:   # the default page only answers "/", so /signin needs its own
+    for path in ("signin",) + GATE_PATHS + pricing_page.PATHS:   # the default page only answers "/", so /signin needs its own
         gate.append(st.Page(lambda: login.render(), title="Sign in", icon="🔐", url_path=path))
     try:
         st.navigation(gate, position="hidden").run()
@@ -267,6 +269,10 @@ if _sees_avo:
     pages["avo"] = _ap[0]
     for _i, _p in enumerate(_ap[1:], start=1):
         pages[f"avo_{_i}"] = _p
+# 23 Dec (user): Pricing for Creators only; nobody else gets the pages, the menu section or their addresses
+_sees_pricing = _pricing.can_see(user)
+if _sees_pricing:
+    pages.update(pricing_page.pages(user))
 common.PAGES.clear()
 common.PAGES.update(pages)
 
@@ -283,6 +289,8 @@ if sees_production:   # owner and warehouse; sales do not get production or the 
     # 8 Dec (user): Inter-city transfer / Receive transfer are out of the menu (code and tabs kept)
 if "avo" in pages:
     sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]
+if _sees_pricing:
+    sections["Pricing"] = [pages["pr_track"], pages["pr_demand"], pages["pr_pos"]]
 if user.is_owner:
     sections["Admin"] = ([pages["access"]] if "access" in pages else []) + [pages["times"]]
 landing = pages["dashboard"] if (makes_indents or sees_production) else pages.get("avo", pages["home"])

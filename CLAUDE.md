@@ -1507,3 +1507,22 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   **false**). Nothing is sent or logged; the PO window / Upload PO texts about the e-mail and "Re-send the PO e-mail" are
   hidden; Access -> E-mails -> PO e-mails says "switched off" (list kept, sample and test still work). **PO alerts on
   devices still go out.** The PO file itself is only kept when `po_drive_folder_id` is set (else file name + numbers).
+
+### 23 Dec (user, TRIAL only, Creators only): Pricing area
+
+- Menu section **Pricing** (`pages_src/pricing.py`, numbers `core/pricing.py`, tests `tests/test_pricing.py`): **Price
+  tracker** (`/pricing`: price per item by delivery day, change vs the PO day before, Rs per piece / kg by customer),
+  **Demand** (`/pricing-demand`: indent and PO qty per day, chart of qty and price), **PO prices** (`/pricing-pos`: add many PO
+  PDFs at once, POs still without prices, type prices of a PO that had no file). Customers: secret `pricing_customers`,
+  default Zepto, Swiggy, Zomato, Flipkart.
+- **Only Creators** (`pricing.can_see`): Owners, Sales and Warehouse get no menu entry, no page, and its addresses are not
+  registered for them (deliberately NOT in `GATE_PATHS`, only in the signed-out gate). Do not open it to Owners unasked.
+- **Switch**: `pricing.on()` = the trial copy, or secret `pricing_on = true`. Cherry-picked to live it stays off (no page
+  and no price saved) until that secret is set.
+- Tab **PO_Prices** (append-only, made on the first save; newest save of a PO wins, a removed PO does not count). Written
+  by the Upload PO window for every user (`pricing.after_po`, background, never blocks the PO), by files added on PO prices, or typed.
+  Before 23 Dec no price was kept and PO files are not stored (no Drive folder), so past prices come only from adding the PDFs.
+- **Hourly live copy**: PO_Prices exists only in the trial sheet, so the copy leaves it alone. **Before Pricing goes live, copy
+  the trial's PO_Prices rows into the live sheet first**: once live has that tab, the copy overwrites the trial's.
+- The menu hides Pricing in the app only: anyone who can open the trial Google Sheet can still read the PO_Prices tab.
+- Next (not built): purchase price / landed cost, market price, floor-target-ceiling per product.

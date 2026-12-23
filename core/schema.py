@@ -44,7 +44,12 @@ TAKE_FROM = "Take_From"                # 5 Dec: warehouse picks the stock facili
 TRANSFER_LINES = "Transfer_Lines"      # 5 Dec: inter-city transfers, one row per item (last status per transfer wins)
 TRANSFER_RECEIPTS = "Transfer_Receipts"   # 5 Dec: what the receiving city counted (last row per transfer + SKU wins)
 
+PO_PRICES = "PO_Prices"                # 23 Dec: Pricing (Creators, trial): price per PO line (newest save of a PO wins)
+
 TABS: dict[str, list[str]] = {
+    PO_PRICES: ["captured_at", "captured_by", "source", "delivery_date", "city", "customer", "store", "indent_id",
+                "po_number", "po_file_name", "po_item_code", "po_item_name", "customer_sku_name", "parent_sku",
+                "variety", "lot", "qty", "price", "value"],
     TAKE_FROM: ["saved_at", "saved_by", "delivery_date", "city", "customer", "store", "customer_sku_name",
                 "variety", "parent_sku", "take_from"],
     TRANSFER_LINES: ["transfer_no", "saved_at", "saved_by", "status", "delivery_date", "from_city", "from_facility",

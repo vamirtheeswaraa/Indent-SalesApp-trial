@@ -832,9 +832,9 @@ def make_backend():
     if seed.is_dir():
         import shutil
         from core.schema import (ACCESS, BATCHING_MASTER, BATCHING_PLAN, DISPATCH_LINES, OUTPUT_TABS,
-                                 PO_ITEM_MAP, PREPROD_ACTUAL, PREPROD_FREEZE, RETURN_LINES, RETURN_GRADING, RETURN_USE,
+                                 PO_ITEM_MAP, PO_PRICES, PREPROD_ACTUAL, PREPROD_FREEZE, RETURN_LINES, RETURN_GRADING, RETURN_USE,
                                  TAKE_FROM, TRANSFER_LINES, TRANSFER_RECEIPTS)
-        keep = set(OUTPUT_TABS) | {ACCESS, PO_ITEM_MAP, BATCHING_MASTER, PREPROD_ACTUAL, PREPROD_FREEZE,
+        keep = set(OUTPUT_TABS) | {ACCESS, PO_PRICES, PO_ITEM_MAP, BATCHING_MASTER, PREPROD_ACTUAL, PREPROD_FREEZE,
                                    BATCHING_PLAN, DISPATCH_LINES, RETURN_LINES, RETURN_GRADING, RETURN_USE,
                                    TAKE_FROM, TRANSFER_LINES, TRANSFER_RECEIPTS}
         LOCAL_DATA_DIR.mkdir(parents=True, exist_ok=True)

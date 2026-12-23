@@ -11,7 +11,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from core import alerts, config, indents, mailer, po_reader
+from core import alerts, config, indents, mailer, po_reader, pricing
 from core.masters import load_masters
 from core.auth import User
 from core.models import fmt_num, fmt_q
@@ -298,6 +298,7 @@ def _po_dialog(indent_id: str, user: User) -> None:
             except SheetError as e:
                 st.error(f"PO not replaced. {e}")
                 return
+            pricing.after_po(cur, read, po_number, this_po, user.email, file_name, _item_map(cur.header.customer))
             snap = indents.snapshot(indents.read_lines(fresh=True), indent_id) or cur
             with st.spinner("E-mailing the SO / PO…" if mail_on else "Saving…"):
                 sent, mail_msg = mailer.send_so_mail(snap, file_name, file_bytes, user.email,
@@ -407,6 +408,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
             except SheetError as e:
                 ended = f" The PO is saved but the indent was NOT frozen: {e}"
         snap = indents.snapshot(indents.read_lines(fresh=True), indent_id) or cur
+        # 23 Dec: the PO's prices are kept for the Pricing pages (background, never blocks; core/pricing.py)
+        pricing.after_po(cur, read, po_number, this_po, user.email, file_name, _item_map(cur.header.customer))
         alerts.after_po(cur, this_po, multi)       # 26 Nov: device alerts (background, never blocks)
         if and_freeze and ended.endswith("frozen."):
             alerts.after_end_of_pos(snap, indents.po_info(indents.read_po_freeze(), indent_id))
