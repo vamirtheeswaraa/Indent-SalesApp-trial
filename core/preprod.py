@@ -477,6 +477,9 @@ def spec_first_city(city) -> bool:
     return any(str(w).strip().casefold() in str(city).casefold() for w in words if str(w).strip())
 
 
+_WEIGHT_SPAN = re.compile(r"\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+(?:\.\d+)?\s*(?:kgs?|grms?|gms?|grams?|g)\b", re.I)
+
+
 def typed_counts(remark, spec_first: bool = False) -> list[str]:
     """6 Dec (user): the numbers typed on the indent line ('120/125', '16 C', '33/36') = the counts / sizes
     the customer wants that day. Weights ('200 g', '1 kg'), percentages and quantities ('240 Box', '10 trays')
@@ -487,8 +490,10 @@ def typed_counts(remark, spec_first: bool = False) -> list[str]:
         if lead:
             return lead
     out: list[str] = []
-    for n, u in re.findall(r"(\d+(?:\.\d+)?)\s*(kg|gms?|grams?|g\b|%|box(?:es)?\b|trays?\b|punnets?\b)?",
-                           str(remark or ""), flags=re.I):
+    # 24 Dec (user): a weight range ('280-330 g', '280 - 330 GRMS') is a weight, never a count
+    text = _WEIGHT_SPAN.sub(" ", str(remark or ""))
+    for n, u in re.findall(r"(\d+(?:\.\d+)?)\s*(kgs?|grms?|gms?|grams?|g\b|%|box(?:es)?\b|trays?\b|punnets?\b)?",
+                           text, flags=re.I):
         if not u and 8 <= float(n) <= 400 and n not in out:
             out.append(n)
     return out

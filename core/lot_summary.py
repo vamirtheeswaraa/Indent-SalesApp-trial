@@ -1,4 +1,4 @@
-"""23 Dec (user, Chennai first): Lot summary on the Production estimate.
+"""23 Dec (user, Chennai first; 24 Dec every city + ≈ boxes / trays): Lot summary on the Production estimate.
 
 One row per city + fruit + variety + customer lot (1PC, 2PC, 1Kg, 200-250gm …) + spec typed on the line, every
 customer added up: packs per customer, total packs and what the fruit comes to (pcs / kg / punnets). A total row
@@ -21,13 +21,38 @@ def _c(v) -> str:
 
 
 def cities() -> list[str]:
-    v = config.get("lot_summary_cities", ["Chennai"])
+    """24 Dec (user): every city ("*"); a city word list in secret `lot_summary_cities` narrows it."""
+    v = config.get("lot_summary_cities", ["*"])
     return [v] if isinstance(v, str) else [str(x) for x in (v or []) if str(x).strip()]
 
 
 def for_city(city) -> bool:
     c = _c(city).casefold()
-    return bool(c) and any(w.strip().casefold() in c for w in cities())
+    return bool(c) and any(w.strip() == "*" or w.strip().casefold() in c for w in cities())
+
+
+def box_word(parent: str) -> str:
+    """'Tray' for the tray fruits (Avocado, Blueberry; secret `tray_parents`), else 'Box'."""
+    return "Tray" if _c(parent).casefold() in {p.casefold() for p in config.tray_parents()} else "Box"
+
+
+def boxes_of(g: pd.DataFrame, opts_for=None) -> tuple[int | None, str]:
+    """24 Dec (user): ≈ boxes / trays for one summary row, worked out on the row's total like the Dashboard
+    (`dashboard.line_boxes`): pcs ÷ the count typed on the line (two or more counts = their average), else the
+    mapped counts; kg ÷ box kg; gram packs by their weight; Blueberry punnets ÷ 12; Kiwi 100 pcs a box; a box /
+    tray SKU = its qty. (None, '') when nothing to work it out from."""
+    from core.dashboard import line_boxes
+    r = g.iloc[0]
+    opts = {}
+    if opts_for is not None:
+        try:
+            opts = opts_for(r["_line"]) or {}
+        except Exception:  # noqa: BLE001  a lookup problem only blanks the estimate
+            opts = {}
+    n, basis = line_boxes(r["name"], r["lot_raw"], r["parent"], float(g["qty"].sum()), r["remark"], opts, r["city"])
+    if _c(r["parent"]).casefold() in MM_PARENTS:        # Kiwi / Blueberry sizes are mm, not counts
+        basis = re.sub(r"\b(\d+)C\b", r"\1mm", basis)
+    return n, basis
 
 
 def _num(x) -> float:
@@ -65,7 +90,7 @@ def spec_of(remark: str, parent: str) -> str:
     return ", ".join(f"{n}{unit}" for n in counts)
 
 
-def build(lines: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
+def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
     """[(city, table)] for the summary cities found in `lines` (current-version indent lines of the day)."""
     out: list[tuple[str, pd.DataFrame]] = []
     if lines is None or lines.empty:
@@ -86,7 +111,8 @@ def build(lines: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
         label, unit, per, order = lot_of(_c(r.get("customer_sku_name")), _c(r.get("lot")), parent)
         recs.append({"city": _c(r["city"]), "parent": parent, "variety": _c(r.get("variety")), "lot": label,
                      "unit": unit, "per": per, "order": order, "spec": spec_of(r.get("remarks"), parent),
-                     "customer": _c(r.get("customer")), "qty": r["_q"]})
+                     "customer": _c(r.get("customer")), "qty": r["_q"], "name": _c(r.get("customer_sku_name")),
+                     "lot_raw": _c(r.get("lot")), "remark": _c(r.get("remarks")), "_line": r})
     rec = pd.DataFrame(recs)
     for city, cg in rec.groupby("city", sort=True):
         customers = sorted(cg["customer"].unique(), key=str.casefold)
@@ -95,6 +121,8 @@ def build(lines: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
             tot_c = {c: 0.0 for c in customers}
             need: dict[str, float] = {}
             packs = 0.0
+            word = box_word(parent)
+            n_box, unknown = 0, 0
             keys = pg.groupby(["variety", "order", "lot", "spec", "unit", "per"], sort=True)
             for (variety, _, lot, spec, unit, per), g in keys:
                 no += 1
@@ -110,11 +138,20 @@ def build(lines: pd.DataFrame) -> list[tuple[str, pd.DataFrame]]:
                 need[unit] = need.get(unit, 0.0) + amount
                 row["Total packs"] = _fmt(q)
                 row["Need"] = f"{_fmt(amount)} {unit}"
+                bx, basis = boxes_of(g, opts_for)
+                if bx is None:
+                    unknown += 1
+                    row["≈ Boxes / Trays"] = "no spec"
+                else:
+                    n_box += bx
+                    row["≈ Boxes / Trays"] = f"≈ {bx:,} {word}"
                 rows.append(row)
             total = {"No.": "", "Parent SKU": f"Total {parent}", "Variety": "", "Customer lot": "", "Spec": ""}
             total.update({c: (_fmt(v) if v else "–") for c, v in tot_c.items()})
             total["Total packs"] = _fmt(packs)
             total["Need"] = " + ".join(f"{_fmt(v)} {u}" for u, v in need.items())
+            total["≈ Boxes / Trays"] = " + ".join(
+                ([f"≈ {n_box:,} {word}"] if n_box or not unknown else []) + ([f"{unknown} no spec"] if unknown else []))
             rows.append(total)
         out.append((city, pd.DataFrame(rows)))
     return out

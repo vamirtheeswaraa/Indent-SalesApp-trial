@@ -246,7 +246,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
 
     def t(v) -> str:
         s = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
-        for a, b in (("≈", "~"), ("·", "-"), ("–", "-"), ("—", "-"), ("∩", "&")):
+        for a, b in (("≈", "~"), ("·", "-"), ("–", "-"), ("—", "-"), ("∩", "&"), ("…", "...")):
             s = s.replace(a, b)
         return s.encode("latin-1", "replace").decode("latin-1")
 
@@ -381,13 +381,19 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
     def s_name(city) -> str:
         return "Summary" if one else f"Summary {str(city).replace('PTP ', '')}"[:31]
 
+    lots = _lots(lines, opts)          # 24 Dec (user): the lot summary, every city, also in the PDF / Excel
+
     def pdf():
         secs = [(f"Summary · {city}", "all customers together", df) for city, df in summ]
-        return _estimate_pdf("Production estimate", label, secs + [(h, stamps.get(h, ""), df) for h, df in blocks])
+        lot_secs = [(f"Lot summary · {city}", "by variety, customer lot, spec (all customers together)", df)
+                    for city, df in lots]
+        return _estimate_pdf("Production estimate", label,
+                             secs + [(h, stamps.get(h, ""), df) for h, df in blocks] + lot_secs)
 
     def excel():
         sheets = {s_name(city): df for city, df in summ}
         sheets.update({f"{i + 1} {h.split(' · ')[0]}"[:31]: df for i, (h, df) in enumerate(blocks)})
+        sheets.update({f"Lots {str(city).replace('PTP ', '')}"[:31]: df for city, df in lots})
         return _estimate_xlsx(sheets)
 
     st.caption("**Summary** = all customers together. The customer sheets = each customer's own items. "
@@ -405,14 +411,24 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
         stamp = f"<span class='est-ts'>{escape(stamps[head])}</span>" if stamps.get(head) else ""
         st.markdown(f"<p class='est-cap'>{escape(str(head))}{stamp}</p>", unsafe_allow_html=True)
         st.markdown(_sheet_html(df), unsafe_allow_html=True)
-    _lot_summary(lines)
+    _lot_summary(lots)
 
 
-def _lot_summary(lines: pd.DataFrame) -> None:
-    """23 Dec (user): Lot summary below everything else, Chennai only for now (`lot_summary.cities`)."""
-    from html import escape
+def _lots(lines: pd.DataFrame, opts) -> list:
+    """[(city, table)] of the lot summary; never stops the page."""
     from core import lot_summary
-    for city, df in lot_summary.build(lines):
+    try:
+        return lot_summary.build(lines, opts)
+    except Exception as e:  # noqa: BLE001
+        print(f"[lot_summary] {type(e).__name__}: {e}")
+        return []
+
+
+def _lot_summary(lots: list) -> None:
+    """23 Dec (user): Lot summary below everything else. 24 Dec: every city (`lot_summary.cities`), with
+    ≈ Boxes / Trays."""
+    from html import escape
+    for city, df in lots:
         st.markdown(f"<p class='est-cap'>Lot summary · {escape(city)}, by variety · customer lot · spec "
                     "(all customers together)</p>", unsafe_allow_html=True)
         head = "".join(f"<th>{escape(str(c))}</th>" for c in df.columns)
@@ -424,7 +440,7 @@ def _lot_summary(lines: pd.DataFrame) -> None:
                 attr = ""
                 if c == "Customer lot" and not tot:
                     attr = ' class="mk"'
-                elif c == "Spec" and v == "not typed":
+                elif (c == "Spec" and v == "not typed") or (c == "≈ Boxes / Trays" and "no spec" in str(v)):
                     attr = ' style="color:#B42318"'
                 cells.append(f"<td{attr}>{escape(str(v))}</td>")
             body.append(f"<tr{' class=\'lot-tot\'' if tot else ''}>" + "".join(cells) + "</tr>")

@@ -1564,3 +1564,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Past data**: `who.backfill(backend, since=)` fills them from the sheet's own history (one block write).
   `?who=fill` (last 7 delivery days, live and trial; only the 8 columns are written) and, on the trial, after every
   trial copy (the copy clears the tab). Live filled on 24 Dec for delivery dates from 17 Dec.
+
+### 24 Dec (user-approved preview, live + trial): Lot summary in every city, ≈ Boxes / Trays, in the PDF / Excel
+
+- **Every city** (`lot_summary.cities`, secret `lot_summary_cities`, default ["*"]; a word list narrows it).
+- New last column **≈ Boxes / Trays** ("≈ 4 Box", "≈ 22 Tray"; no spec in the cell, user): the row's total worked
+  out like the Dashboard (`dashboard.line_boxes` on the row total, SKU options from `production._sku_opts`): pcs ÷
+  typed count (average of several), else mapped counts; kg ÷ box kg; gram packs by weight; Blueberry ÷ 12; Kiwi 100
+  pcs; box / tray SKU = qty; rounded up. Tray for `tray_parents` (Avocado, Blueberry). Nothing to work from = red
+  "no spec", left out of the fruit's total ("≈ 131 Box + 1 no spec").
+- **In the Production estimate PDF** (after the customer pages) **and Excel** (sheet "Lots <city>").
+- **Weight ranges are never counts** (`preprod.typed_counts`, `_WEIGHT_SPAN`): "280-330 g", "280 - 330 GRMS" were read
+  as 280C on the lot summary / estimates; "grms" / "kgs" are weight words too.

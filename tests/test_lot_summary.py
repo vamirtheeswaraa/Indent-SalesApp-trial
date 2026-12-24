@@ -18,8 +18,9 @@ def test_chennai_lots_by_variety_lot_and_spec():
         _line("Zomato", "Mandarin", "200-250gm - BH-Mini Orange (Imported)", 30, "55c china", lot="Pack"),
         _line("Zepto", "Apple", "2Pc - Apple Royal Gala Imported", 999, "125C", "Gala", city="PTP Bangalore"),
     ])
-    [(city, t)] = ls.build(df)
-    assert city == "PTP Chennai"
+    out = dict(ls.build(df))
+    assert sorted(out) == ["PTP Bangalore", "PTP Chennai"]      # 24 Dec: every city
+    t = out["PTP Chennai"]
     gala = t[(t["Variety"] == "Gala") & (t["Customer lot"] == "2PC")].iloc[0]
     assert (gala["Spec"], gala["Zepto"], gala["Zomato"], gala["Total packs"], gala["Need"]) == \
         ("125C", "81", "66", "147", "294 pcs")
@@ -34,6 +35,29 @@ def test_chennai_lots_by_variety_lot_and_spec():
     assert t[t["Parent SKU"] == "Total Apple"].iloc[0]["Total packs"] == "351"
 
 
-def test_other_cities_get_nothing():
+def test_city_list_can_narrow(monkeypatch):
+    monkeypatch.setattr(ls, "cities", lambda: ["Chennai"])
     df = pd.DataFrame([_line("Zepto", "Apple", "2Pc - Apple", 5, "125C", "Gala", city="PTP Bangalore")])
     assert ls.build(df) == []
+
+
+def test_boxes_and_trays_estimate():
+    """24 Dec (user): ≈ boxes / trays per row and per fruit, no spec in the cell; weights are not counts."""
+    df = pd.DataFrame([
+        _line("Zepto", "Apple", "2Pc - Apple Royal Gala Imported", 104, "125C / 280-330 g · Foam", "Gala"),
+        _line("Zepto", "Avocado", "1Pc - Avocado", 428, "20C"),
+        _line("Zepto", "Blueberry", "1Punnet - Imported Blueberry", 49, "14mm", lot="Pack"),
+        _line("Reliance", "Apple", "1Kg - Apple Royal Gala", 100, "125C", "Gala", lot="Kg"),
+        _line("Zepto", "Litchi", "200gm - Litchi", 10, "", lot="Pack"),
+    ])
+    opts = lambda r: {"A": {"spec": ["125"], "box_kg": 20.0}} if r["parent_sku"] == "Apple" else {}  # noqa: E731
+    t = dict(ls.build(df, opts))["PTP Chennai"]
+    row = lambda parent, lot: t[(t["Parent SKU"] == parent) & (t["Customer lot"] == lot)].iloc[0]  # noqa: E731
+    assert row("Apple", "2PC")["Spec"] == "125C"                     # not "125C, 280C"
+    assert row("Apple", "2PC")["≈ Boxes / Trays"] == "≈ 2 Box"       # 208 pcs / 125
+    assert row("Apple", "1Kg")["≈ Boxes / Trays"] == "≈ 5 Box"       # 100 kg / 20 kg
+    assert row("Avocado", "1PC")["≈ Boxes / Trays"] == "≈ 22 Tray"   # 428 / 20
+    assert row("Blueberry", "Punnet")["≈ Boxes / Trays"] == "≈ 5 Tray"   # 49 / 12
+    assert t[t["Parent SKU"] == "Total Apple"].iloc[0]["≈ Boxes / Trays"] == "≈ 7 Box"
+    assert t[t["Parent SKU"] == "Total Litchi"].iloc[0]["≈ Boxes / Trays"] == "1 no spec"
+    assert ls.spec_of("2PCS 280-330 GRMS", "Apple") == ""
