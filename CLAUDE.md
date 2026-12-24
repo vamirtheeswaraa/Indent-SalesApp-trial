@@ -1593,7 +1593,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Add item); Zepto files list only the specs that are not clear or not mapped (`zepto_multi.spec_notes`).
 - Mapping 24 Dec: Parent tab, Apple Gala Poland 18 kg got **88c**. Orange 105 and Mandarin 72 are real counts, but the user
   said not to map them for now. Tests `tests/test_spec_read.py`.
-### 24 Dec 4:15 PM (user-approved preview, TRIAL first): Lot summary first, Facility + Country columns
+### 24 Dec 4:15 PM (user-approved preview, live + trial): Lot summary first, Facility + Country columns
 
 - **Production estimate**: the old **Summary** (Box · Need · SKUs · Counts, `preprod.consolidated`) is **gone** from the
   screen, PDF and Excel; the **Lot summary comes first** (Excel sheet "Lot summary" / "Lots <city>"), then the
