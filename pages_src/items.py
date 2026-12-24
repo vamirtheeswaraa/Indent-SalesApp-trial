@@ -139,6 +139,7 @@ def _add_form(m: Masters) -> None:
         c[7].text_input(REMARK_LABEL + (" *" if remark_required() else ""), key=_ak("remarks"), max_chars=200,
                         placeholder="Required" if remark_required() else "Optional",
                         help="What is required for this item")     # 30 Nov: right after Price
+        read_back(c[7], s.get(_ak("remarks")), parent)
 
         if sku:
             if config.show_spec():
@@ -284,6 +285,7 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
                                                  placeholder="Required" if remark_required() else "Optional",
                                                  key=f"it_r_{rev}_{i}",
                                                  label_visibility="collapsed")
+            read_back(c[j + 3], rec["Remarks"], x.parent_sku)
             rec["Remove"] = c[j + 4].button("🗑 Delete", key=f"it_del_{rev}_{i}", width="stretch",
                                             help=SAVED_HELP if saved else None)
             recs.append(rec)
@@ -393,6 +395,7 @@ def _edit_item(m: Masters) -> None:
                               value=float(line.price) if line.price > 0 else 1.0)
     remarks = st.text_input(REMARK_LABEL + (" *" if remark_required() else ""), value=line.remarks, max_chars=200,
                             placeholder="Required" if remark_required() else "Optional")
+    read_back(st, remarks, line.parent_sku)
     new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
                      lot=line.lot, qty=float(qty), price=float(price), remarks=clean_remark(remarks))
     b = st.columns(2)
@@ -574,6 +577,26 @@ def variety_missing(m: Masters) -> list[str]:
 
 
 REMARK_LABEL = "Cux expected quality / variety / spec"
+
+
+def read_back(col, text, parent) -> None:
+    """24 Dec (user): one small line under the box with what the app understood. Never blocks Submit, never changes
+    what was typed."""
+    if not str(text or "").strip():
+        return
+    from core import spec_read
+    r = spec_read.read(text, spec_read.mapped_counts(parent or ""), parent or "")
+    parts = ([f"Count <b>{escape(', '.join(r.labels))}</b>"] if r.labels else []) + \
+        ([f"Weight <b>{escape(', '.join(r.weights))}</b>"] if r.weights else []) + \
+        ([f"Note: {escape(r.note)}"] if r.note else [])
+    out = f'<div class="sr-ok">✓ {" · ".join(parts)}</div>' if parts else ""
+    if r.unmapped:
+        out += (f'<div class="sr-warn">{escape(", ".join(r.unmapped))} is not in the {escape(parent or "")} mapping. '
+                "Used as typed.</div>")
+    if r.unclear:
+        out += f'<div class="sr-warn">{escape(", ".join(r.unclear))}: not clear, not used. Add c or g.</div>'
+    col.markdown("<style>.sr-ok,.sr-warn{font-size:.82rem;line-height:1.25;margin:-.55rem 0 0;padding-bottom:.3rem}"
+                 ".sr-ok{color:#1b6b45}.sr-warn{color:#8a5a00}.sr-ok+.sr-warn,.sr-warn+.sr-warn{margin-top:-.3rem}</style>" + out, unsafe_allow_html=True)
 
 
 def remarks_missing() -> list[str]:

@@ -15,7 +15,7 @@ from core.masters import Masters
 from core.models import IndentHeader, IndentLine, clean_remark
 from core.sheets import SheetError
 from pages_src import common, state
-from pages_src.zepto_multi import _txt, learn_picks, match_notes, save_new, tinted, variety_list
+from pages_src.zepto_multi import _txt, learn_picks, match_notes, save_new, spec_notes, tinted, variety_list
 
 KEY = "zb_file"            # session: {"hash", "name", "file": BlrFile}
 SPEC, NOTE = "Spec ✎", "Remark ✎"
@@ -103,6 +103,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
 
     var_all = variety_list(m, hdr, items)
     match_notes(items, sum(1 for x in f.spec if x))
+    spec_notes(items, f.spec)
     base = pd.DataFrame({
         "#": [str(i + 1) for i in range(len(f.names))],
         "In the file": f.lines,

@@ -15,6 +15,7 @@ from core.auth import User
 from core.schema import STATUS_FROZEN, STATUS_LOCKED
 from core.sheets import SheetError
 from pages_src import common, indent_actions, state
+from pages_src.items import read_back
 
 MAX_VERSIONS_SHOWN = 10
 
@@ -593,6 +594,7 @@ def _edit_line_dialog(cur, name: str, user: User) -> None:
                             help="Set 0 when there is no indent for this item. Items cannot be removed.")
     price = c[1].number_input("Price / lot", min_value=0.01, step=1.0, value=float(line.price) or 0.01)
     remarks = clean_remark(st.text_input("Remarks", value=line.remarks, max_chars=200, placeholder="Optional"))
+    read_back(st, remarks, line.parent_sku)
     new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
                      lot=line.lot, qty=float(qty), price=float(price), remarks=remarks)
     changes = []
@@ -660,6 +662,7 @@ def _add_line_dialog(cur, user: User) -> None:
     qty = c[0].number_input("Qty", min_value=1, step=1, format="%d", value=1)
     price = c[1].number_input("Price / lot", min_value=0.01, step=1.0, value=1.0)
     remarks = clean_remark(st.text_input("Remarks", max_chars=200, placeholder="Optional"))
+    read_back(st, remarks, parent)
     b = st.columns(2)
     ok = bool(name) and (not (parent and mm.needs_variety(parent)) or bool(variety))
     if b[0].button("Add item", type="primary", icon=":material/add:", width="stretch", disabled=not ok):

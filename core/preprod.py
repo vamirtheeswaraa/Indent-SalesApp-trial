@@ -477,10 +477,7 @@ def spec_first_city(city) -> bool:
     return any(str(w).strip().casefold() in str(city).casefold() for w in words if str(w).strip())
 
 
-_WEIGHT_SPAN = re.compile(r"\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+(?:\.\d+)?\s*(?:kgs?|grms?|gms?|grams?|g)\b", re.I)
-
-
-def typed_counts(remark, spec_first: bool = False) -> list[str]:
+def typed_counts(remark, spec_first: bool = False, parent: str = "") -> list[str]:
     """6 Dec (user): the numbers typed on the indent line ('120/125', '16 C', '33/36') = the counts / sizes
     the customer wants that day. Weights ('200 g', '1 kg'), percentages and quantities ('240 Box', '10 trays')
     are not counts. spec_first (10 Dec, Bangalore): when the remark starts with a spec ('30 count / ...'),
@@ -489,14 +486,9 @@ def typed_counts(remark, spec_first: bool = False) -> list[str]:
         lead = list(dict.fromkeys(n for n, _ in spec_part(remark)))
         if lead:
             return lead
-    out: list[str] = []
-    # 24 Dec (user): a weight range ('280-330 g', '280 - 330 GRMS') is a weight, never a count
-    text = _WEIGHT_SPAN.sub(" ", str(remark or ""))
-    for n, u in re.findall(r"(\d+(?:\.\d+)?)\s*(kgs?|grms?|gms?|grams?|g\b|%|box(?:es)?\b|trays?\b|punnets?\b)?",
-                           text, flags=re.I):
-        if not u and 8 <= float(n) <= 400 and n not in out:
-            out.append(n)
-    return out
+    from core import spec_read
+    got = spec_read.read(remark, spec_read.mapped_counts(parent) if parent else None, parent).counts
+    return [n for n in got if 8 <= float(n) <= 400]
 
 
 def typed_city(city) -> bool:
@@ -549,10 +541,11 @@ def remark_must(city, delivery_date="") -> bool:
     return not any(str(w).strip().casefold() in c for w in free if str(w).strip())
 
 
-def with_remark(opts: dict, remark, unit: str = "", strict: bool = False, spec_first: bool = False) -> dict:
+def with_remark(opts: dict, remark, unit: str = "", strict: bool = False, spec_first: bool = False,
+                parent: str = "") -> dict:
     """The country options narrowed to the counts typed on the indent line. A typed count the mapping does
     not have is still used as typed ('120' -> 120C), so a box estimate can always be given."""
-    want = typed_counts(remark, spec_first)
+    want = typed_counts(remark, spec_first, parent)
     if not want or (unit in ("kg", "punnets") and not strict):
         return opts
     out = {}
@@ -623,7 +616,8 @@ def estimate_rows(dem: pd.DataFrame, opts_for) -> list[tuple[str, pd.DataFrame]]
     for (city, group), g in dem.groupby(["city", "group"], sort=False):
         rows = []
         for r in g.to_dict("records"):
-            o = with_remark(opts_for(r), r.get("remarks", ""), r["unit"], typed_city(city), spec_first_city(city))     # 6 Dec: typed counts win
+            o = with_remark(opts_for(r), r.get("remarks", ""), r["unit"], typed_city(city), spec_first_city(city),
+                            r["parent_sku"])     # 6 Dec: typed counts win
             specs = list(dict.fromkeys(spec_label(s) for v in o.values() for s in v.get("spec", [])))
             kgs = sorted({v["box_kg"] for v in o.values() if v.get("box_kg")})
             rows.append({"Parent SKU": r["parent_sku"], "Customer SKU Name": r["customer_sku_name"],
@@ -661,7 +655,8 @@ def consolidated(dem: pd.DataFrame, opts_for, needs_variety) -> list[tuple[str, 
         if needs_variety(parent) and not _c(r.get("variety")):
             key, opt = (r["city"], parent, NO_VARIETY, None, unit), {}
         else:
-            o = with_remark(opts_for(r), r.get("remarks", ""), unit, typed_city(r["city"]), spec_first_city(r["city"]))
+            o = with_remark(opts_for(r), r.get("remarks", ""), unit, typed_city(r["city"]), spec_first_city(r["city"]),
+                            parent)
             label, opt = next(iter(o.items())) if o else (ANY, {})
             if label == ANY:
                 opt = {}

@@ -104,7 +104,7 @@ def pack_pieces(parent: str, size: str) -> int | None:
 
 
 def spec_of(remark: str, parent: str) -> str:
-    counts = typed_counts(remark)
+    counts = typed_counts(remark, parent=_c(parent))
     if not counts:
         return ""
     unit = "mm" if _c(parent).casefold() in MM_PARENTS else "C"

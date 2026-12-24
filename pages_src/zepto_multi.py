@@ -162,6 +162,23 @@ def variety_list(m: Masters, hdr: IndentHeader, items: list[new_skus.Item]) -> l
     return sorted({v for p in fruits for v in m.varieties_for(p)}, key=str.casefold)
 
 
+def spec_notes(items, specs) -> None:
+    """24 Dec (user): the file's specs that the estimate cannot use as they are, or that the mapping does not have. Only
+    a note: nothing is changed and Submit is not held up."""
+    from core import spec_read
+    out = []
+    for n, (i, t) in enumerate(zip(items, specs), 1):
+        if not str(t or "").strip():
+            continue
+        r = spec_read.read(t, spec_read.mapped_counts(i.parent), i.parent)
+        if r.unclear:
+            out.append(f"#{n} {i.text}: **{', '.join(r.unclear)}** not clear, not used. Add c or g.")
+        if r.unmapped:
+            out.append(f"#{n} {i.text}: **{', '.join(r.unmapped)}** is not in the {i.parent} mapping. Used as typed.")
+    if out:
+        st.caption("Spec in the file:  \n" + "  \n".join(out))
+
+
 def match_notes(items: list[new_skus.Item], specs: int) -> None:
     """One line over the table: what is new, what to check, and where the spec came from."""
     new = [i.sku for i in items if i.how == "new"]
@@ -270,6 +287,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
                  "Add it with ＋ Add store location above first.")
     var_all = variety_list(m, hdr, items)
     match_notes(items, sum(1 for r in f.remarks if r))
+    spec_notes(items, f.remarks)
     base = pd.DataFrame({
         "#": [str(i + 1) for i in range(len(f.names))],
         "In the file": f.names,

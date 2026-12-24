@@ -1579,3 +1579,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Gram packs that are really pieces** (24 Dec, user): Mandarin **200-250gm** (Zomato BH-Mini Orange) = **3 pcs a pack**
   (secret `pack_pieces` {fruit: {pack: pcs}}, default {Mandarin: {"200-250gm": 3}}): the Customer lot still reads
   "200-250gm", Need and ≈ Boxes are worked out in pieces (520 packs = 1,560 pcs). Lot summary only.
+
+### 24 Dec (user-approved preview, live + trial): the spec box is read by the unit
+
+- `core/spec_read.py`: in "Cux expected quality / variety / spec", 100c / counts = count, 16mm = size, g / gm / gms / grms / kg
+  = weight, pcs / box / tray / brix = neither, other words = note. A range takes the unit written after it ("200 to 250gms").
+  **A number with no unit is a count only when that fruit has it in the New Mapping Parent tab** ("21" for Avocado = "not
+  clear, not used"); a count typed with "c" is used even when it is not mapped, with a note. **Nothing is guessed, suggested,
+  changed or blocked** (user). A fruit with no mapping: every plain number is a count, as before.
+- `preprod.typed_counts(..., parent=)` uses it: Production estimate, Dashboard boxes, Lot summary. Bangalore's leading "spec /
+  remark" rule is unchanged. The counts per fruit come from the mapping copy already in memory (no Google read).
+- `items.read_back`: one small line under the box with what was understood (Create indent, item edit window, All indents Edit /
+  Add item); Zepto files list only the specs that are not clear or not mapped (`zepto_multi.spec_notes`).
+- Mapping 24 Dec: Parent tab, Apple Gala Poland 18 kg got **88c**. Orange 105 and Mandarin 72 are real counts, but the user
+  said not to map them for now. Tests `tests/test_spec_read.py`.
