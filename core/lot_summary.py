@@ -49,7 +49,10 @@ def boxes_of(g: pd.DataFrame, opts_for=None) -> tuple[int | None, str]:
             opts = opts_for(r["_line"]) or {}
         except Exception:  # noqa: BLE001  a lookup problem only blanks the estimate
             opts = {}
-    n, basis = line_boxes(r["name"], r["lot_raw"], r["parent"], float(g["qty"].sum()), r["remark"], opts, r["city"])
+    name, lot = r["name"], r["lot_raw"]
+    if r["unit"] == "pcs" and r["lot"].lower().endswith(("gm", "g")):      # a gram pack counted as pieces
+        name, lot = f"{r['per']:g}PC - {name}", "Pcs"
+    n, basis = line_boxes(name, lot, r["parent"], float(g["qty"].sum()), r["remark"], opts, r["city"])
     if _c(r["parent"]).casefold() in MM_PARENTS:        # Kiwi / Blueberry sizes are mm, not counts
         basis = re.sub(r"\b(\d+)C\b", r"\1mm", basis)
     return n, basis
@@ -79,7 +82,25 @@ def lot_of(name: str, lot: str, parent: str) -> tuple[str, str, float, int]:
     if unit == "punnets":
         return ("Punnet" if per == 1 else f"Tray ({per:g} punnets)"), unit, per, 300
     size = re.sub(r"\s+", "", lot_size(name) or _c(lot)) or "Pack"
+    pcs = pack_pieces(parent, size)
+    if pcs:                         # 24 Dec (user): shown as the gram pack, counted as pieces ('200-250gm' = 3 pcs)
+        return size, "pcs", float(pcs), int(pcs)
     return size, "packs", 1.0, 200
+
+
+def pack_pieces(parent: str, size: str) -> int | None:
+    """Pieces in a gram pack (secret `pack_pieces` {fruit: {pack: pcs}}, default Mandarin 200-250gm = 3)."""
+    v = config.get("pack_pieces", {"Mandarin": {"200-250gm": 3}}) or {}
+    norm = lambda x: re.sub(r"[\s_]+", "", str(x)).casefold()  # noqa: E731
+    for fruit, packs in (v.items() if isinstance(v, dict) else []):
+        if norm(fruit) == norm(parent) and isinstance(packs, dict):
+            for pack, n in packs.items():
+                if norm(pack) == norm(size):
+                    try:
+                        return int(n) or None
+                    except (TypeError, ValueError):
+                        return None
+    return None
 
 
 def spec_of(remark: str, parent: str) -> str:

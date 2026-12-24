@@ -29,9 +29,9 @@ def test_chennai_lots_by_variety_lot_and_spec():
     kiwi = t[t["Parent SKU"] == "Kiwi"].iloc[0]
     assert (kiwi["Customer lot"], kiwi["Spec"], kiwi["Need"]) == ("3PC", "36mm", "261 pcs")
     man = t[t["Parent SKU"] == "Mandarin"]
-    assert list(man["Customer lot"]) == ["200-250gm", "1Kg"] or list(man["Customer lot"]) == ["1Kg", "200-250gm"]
+    assert sorted(man["Customer lot"]) == ["1Kg", "200-250gm"]
     tot = t[t["Parent SKU"] == "Total Mandarin"].iloc[0]
-    assert tot["Total packs"] == "80" and "50 kg" in tot["Need"] and "30 packs" in tot["Need"]
+    assert tot["Total packs"] == "80" and "50 kg" in tot["Need"] and "90 pcs" in tot["Need"]
     assert t[t["Parent SKU"] == "Total Apple"].iloc[0]["Total packs"] == "351"
 
 
@@ -61,3 +61,11 @@ def test_boxes_and_trays_estimate():
     assert t[t["Parent SKU"] == "Total Apple"].iloc[0]["≈ Boxes / Trays"] == "≈ 7 Box"
     assert t[t["Parent SKU"] == "Total Litchi"].iloc[0]["≈ Boxes / Trays"] == "1 no spec"
     assert ls.spec_of("2PCS 280-330 GRMS", "Apple") == ""
+
+
+def test_gram_pack_counted_as_pieces():
+    """24 Dec (user): Zomato 'BH-Mini Orange' 200-250gm is 3 pcs a pack: label kept, Need and boxes in pieces."""
+    df = pd.DataFrame([_line("Zomato", "Mandarin", "200-250gm - BH-Mini Orange (Imported)", 520, "55C, 60C", lot="Pack")])
+    opts = lambda r: {"China": {"spec": ["55", "60"], "box_kg": 10.0}}  # noqa: E731
+    row = dict(ls.build(df, opts))["PTP Chennai"].iloc[0]
+    assert (row["Customer lot"], row["Need"], row["≈ Boxes / Trays"]) == ("200-250gm", "1,560 pcs", "≈ 28 Box")

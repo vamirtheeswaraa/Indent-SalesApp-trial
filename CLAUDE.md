@@ -1576,3 +1576,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **In the Production estimate PDF** (after the customer pages) **and Excel** (sheet "Lots <city>").
 - **Weight ranges are never counts** (`preprod.typed_counts`, `_WEIGHT_SPAN`): "280-330 g", "280 - 330 GRMS" were read
   as 280C on the lot summary / estimates; "grms" / "kgs" are weight words too.
+- **Gram packs that are really pieces** (24 Dec, user): Mandarin **200-250gm** (Zomato BH-Mini Orange) = **3 pcs a pack**
+  (secret `pack_pieces` {fruit: {pack: pcs}}, default {Mandarin: {"200-250gm": 3}}): the Customer lot still reads
+  "200-250gm", Need and ≈ Boxes are worked out in pieces (520 packs = 1,560 pcs). Lot summary only.
