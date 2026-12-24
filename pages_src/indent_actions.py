@@ -541,7 +541,9 @@ def read_sheet(data: bytes, ext: str, store: str = ""):
     if got is None or not got.lines:
         return po_reader.POReadResult(lines=[], checks=["No item and qty columns found in this file: "
                                                         "type the quantities."])
-    return po_reader.POReadResult(lines=list(got.lines), po_number=po_reader._po_number(text), text=text)
+    return po_reader.POReadResult(lines=list(got.lines), text=text,
+                                  po_number=got.po_number or po_reader._po_number(text),
+                                  delivery_date=got.delivery_date)
 
 
 def _candidates(cur) -> list[str]:

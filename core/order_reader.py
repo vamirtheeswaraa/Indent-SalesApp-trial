@@ -28,8 +28,11 @@ UNIT_WORDS = {"piece", "pieces", "pc", "pcs", "gram", "grams", "gm", "g", "kg", 
 _NAME_HEADS = ("productname", "itemname", "item", "product", "description", "itemdescription",
                "skudescription", "productdescription", "articledescription", "sku", "skuname",
                "customerskuname", "name", "particulars")
-_CODE_HEADS = ("skucode", "itemcode", "productcode", "articlecode", "ean", "code")
-_QTY_HEADS = ("qty", "quantity", "orderqty", "po", "poqty", "indentqty", "total", "summation", "units",
+_CODE_HEADS = ("skucode", "itemcode", "productcode", "articlecode", "ean", "code", "skuid")
+_PRICE_HEADS = ("purchaseprice", "unitprice", "unitcost", "price", "rate")
+_PO_NO_HEADS = ("poid", "ponumber", "pono", "purchaseorderno", "purchaseordernumber")
+_DATE_HEADS = ("podeliverydate", "deliverydate")
+_QTY_HEADS = ("qty", "quantity", "orderqty", "po", "poqty", "poquantity", "indentqty", "total", "summation", "units",
               "noofunits")
 
 
@@ -41,10 +44,20 @@ class OrderRead:
     note: str = ""
     text: str = ""                 # all text in the file (to check whose order it is)
     customer_hint: str = ""        # a customer known from the file's format (Zepto Excel)
+    po_number: str = ""            # a PO number column (Flipkart export PO_ID, 24 Dec)
+    delivery_date: str = ""        # a delivery date column, "YYYY-MM-DD"
 
     @property
     def read_total(self) -> float:
         return sum(x.qty for x in self.lines)
+
+
+def _day(v) -> str:
+    """A date cell as "YYYY-MM-DD" ("" when it is not a date)."""
+    try:
+        return pd.Timestamp(str(v).strip()).strftime("%Y-%m-%d")
+    except Exception:  # noqa: BLE001 - not a date
+        return ""
 
 
 def _norm(h) -> str:
@@ -96,6 +109,9 @@ def sheet_lines(values: list) -> OrderRead | None:
         ui = next((head.index(n) for n in ("uom", "unit") if n in head), None)
         pi = next((head.index(n) for n in ("packsize", "pack", "packqty") if n in head), None)
         rem = new_skus.remark_columns(head)
+        pri = next((head.index(n) for n in _PRICE_HEADS if n in head), None)
+        poi = next((head.index(n) for n in _PO_NO_HEADS if n in head), None)
+        dti = next((head.index(n) for n in _DATE_HEADS if n in head), None)
         out = OrderRead(kind="excel")
         for row in values[h + 1:]:
             get = lambda i: row[i] if i is not None and i < len(row) else None  # noqa: E731
@@ -114,7 +130,15 @@ def sheet_lines(values: list) -> OrderRead | None:
             if size and uom and not re.match(r"\d", uom):
                 uom = f"{size:g} {uom}"           # packsize 2 + PIECE -> '2 PIECE', 250 + GRAM -> '250 GRAM'
             code = _s(get(ci)) if ci is not None else ""
+            if code.endswith(".0") and code[:-2].isdigit():
+                code = code[:-2]
+            if poi is not None and not out.po_number and _s(get(poi)):
+                out.po_number = _s(get(poi)).removesuffix(".0")
+            if dti is not None and not out.delivery_date and _s(get(dti)):
+                out.delivery_date = _day(get(dti))
+            cost = _num(get(pri)) if pri is not None else None
             out.lines.append(POLine(name=f"{name} - {uom}" if uom else name, qty=q, code=code,
+                                    unit_cost=cost, value=round(q * cost, 2) if cost is not None else None,
                                     remark=new_skus.remark_of([_s(get(i)) for i in rem])))
         return out
     return None
