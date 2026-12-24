@@ -1609,3 +1609,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - The **Pre-production actual** tab of the Production sheet is gone; the page shows only the Production estimate
   (no tabs). Its code stays (`preprod_city.render_estimate_actual`).
+
+### 24 Dec 6 PM (user, live + trial): the spec box is a must in every city, Bangalore too
+
+- "Cux expected quality / variety / spec" is required on every item of a new indent in **every city** (`preprod.REMARK_FREE`
+  is empty; secret `remark_not_required_cities` can still free a city). This ends the 9 Dec exception for Bangalore.
+- All indents -> **Add item** needs it too (it was optional there in every city); **Edit** cannot empty a typed one. An older
+  saved line without a spec can still be edited (qty, price) without typing it.

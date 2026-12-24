@@ -516,13 +516,13 @@ def _list(key: str, default) -> list:
 
 
 REMARK_FROM: dict = {}                 # {city word: 'YYYY-MM-DD'}: a must only from that delivery date on
-REMARK_FREE = ["Bangalore"]            # 9 Dec (user): Bangalore need not type it (a typed one is still the spec)
+REMARK_FREE: list = []                 # 24 Dec (user): every city types it, Bangalore too (it was free from 9 Dec)
 
 
 def remark_must(city, delivery_date="") -> bool:
-    """Is the remark (Cux expected quality / variety / spec) a must on this indent? Every city (6 Dec) except
-    the cities of secret `remark_not_required_cities` (default Bangalore; 9 Dec, user: the 9 Dec start there is
-    off) and of `remark_optional_cities`. A city in secret `remark_required_from` ({city word: 'YYYY-MM-DD'},
+    """Is the remark (Cux expected quality / variety / spec) a must on this indent? Every city, Bangalore too
+    (24 Dec, user), except the cities of secret `remark_not_required_cities` (default none) and of
+    `remark_optional_cities`. A city in secret `remark_required_from` ({city word: 'YYYY-MM-DD'},
     default none) is a must from that delivery date on."""
     c = str(city).casefold()
     if any(str(w).strip().casefold() in c for w in _list("remark_required_cities", REMARK_MUST) if str(w).strip()):

@@ -54,13 +54,12 @@ def test_batching_carries_remarks():
 
 
 def test_bangalore_remark_rule():
-    """7 Dec night (user): Bangalore works like Mumbai — a typed remark is the spec; not a must there (9 Dec)."""
+    """7 Dec night (user): Bangalore works like Mumbai — a typed remark is the spec; a must in every city from 24 Dec."""
     from core import preprod
     assert preprod.typed_city("PTP Bangalore") and preprod.typed_city("PTP Mumbai")
     assert preprod.remark_must("PTP Mumbai", "2026-12-08")
-    assert not preprod.remark_must("PTP Bangalore", "2026-12-08")
-    assert not preprod.remark_must("PTP Bangalore", "2026-12-09")      # 9 Dec (user): not a must in Bangalore
-    assert not preprod.remark_must("PTP Bangalore", "2026-12-15") and preprod.remark_must("PTP Mumbai", "2026-12-15")
+    for city in ("PTP Bangalore", "PTP Mumbai", "PTP Delhi", "PTP Hyderabad", "PTP Chennai"):
+        assert preprod.remark_must(city, "2026-12-25")                # 24 Dec (user): every city, Bangalore too
     assert preprod.typed_counts("Apple Royal Gala 125 Counts . 240 Box") == ["125"]
     assert preprod.typed_counts("120/125") == ["120", "125"] and preprod.typed_counts("Apple 150 Counts") == ["150"]
     opts = {"Turkey": {"spec": ["110", "125", "135"]}}

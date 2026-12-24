@@ -608,8 +608,7 @@ def remarks_missing() -> list[str]:
 
 
 def remark_required() -> bool:
-    """6 Dec (user): required on every item, except in Bangalore (9 Dec, user: optional there again;
-    `preprod.remark_must`)."""
+    """6 Dec (user): required on every item, in every city (24 Dec, user: Bangalore too; `preprod.remark_must`)."""
     from core import preprod
     h = state.header()
     return preprod.remark_must(h.city, h.delivery_date)
