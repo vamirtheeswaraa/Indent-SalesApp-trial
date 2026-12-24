@@ -1604,3 +1604,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `COUNTRY_WORDS` e.g. POLAND, Trky → Turkey, Tnz → Tanzania; else the mapped countries of its SKUs), customers…
   **Country is fixed width** (120 px, cut with "…", hover shows all; PDF cut at 22 characters). Same header colours
   as the other tables; Customer lot stays blue.
+
+### 24 Dec 5:30 PM (user, live + trial): Production sheet = Production estimate only
+
+- The **Pre-production actual** tab of the Production sheet is gone; the page shows only the Production estimate
+  (no tabs). Its code stays (`preprod_city.render_estimate_actual`).

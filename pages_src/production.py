@@ -184,22 +184,10 @@ def render(user: User) -> None:
     if d1.any():
         st.caption(f"{' / '.join(config.next_day_customers())} orders are not in these tables: "
                    "see their own section at the bottom.")
-    # 6 Dec (user): only the estimates and Pre-production actual on this page, for everyone who can open it
-    # (By spec size / Make-ready list / By customer are off; the Batching sheet has the per-customer view)
-    names = ["Production estimate", "Pre-production actual"]
-    v4 = st.tabs(names)
+    # 24 Dec (user): only the Production estimate on this page (the Pre-production actual tab is off;
+    # its code stays in preprod_city.render_estimate_actual)
     show = common.numbered(prod if prod["Variety"].astype(bool).any() else prod.drop(columns=["Variety"]))
-    if v4:
-        with v4[0]:
-            _estimate_new(all_lines, m, label)
-        if len(v4) > 1:
-            with v4[1]:
-                _day = st.session_state.get("ps_ctx", (None, ALL_DATES))[1]
-                if _day == ALL_DATES:
-                    st.info("Pick one delivery date.")
-                else:
-                    from pages_src import preprod_city
-                    preprod_city.render_estimate_actual(all_lines, m, _day)
+    _estimate_new(all_lines, m, label)
     _next_day(m)
     gaps = not_in_base(all_lines, m)
     if not gaps.empty:
