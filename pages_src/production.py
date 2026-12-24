@@ -369,49 +369,36 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
 
     blocks = [(h, common.numbered(df).rename(columns={"#": "No."})) for h, df in preprod.estimate_rows(dem, opts)]
     stamps = _block_stamps(dem)         # 14 Dec (user): when each customer's indents were placed / last updated
-    parts: dict = {}
-    for city, parent, df in preprod.consolidated(dem, opts, m.needs_variety):
-        d = df.drop(columns=["_lo", "_hi"], errors="ignore").copy()
-        if "Parent SKU" not in d.columns:
-            d.insert(0, "Parent SKU", parent)
-        parts.setdefault(city, []).append(d)
-    summ = [(city, common.numbered(pd.concat(v, ignore_index=True)).rename(columns={"#": "No."})) for city, v in parts.items()]
-    one = len(summ) == 1
-
-    def s_name(city) -> str:
-        return "Summary" if one else f"Summary {str(city).replace('PTP ', '')}"[:31]
-
-    lots = _lots(lines, opts)          # 24 Dec (user): the lot summary, every city, also in the PDF / Excel
+    # 24 Dec (user): the old Summary is gone; the Lot summary (facility, country, ≈ boxes) comes first everywhere
+    lots = _lots(lines, opts)
+    one = len(lots) == 1
 
     def pdf():
-        secs = [(f"Summary · {city}", "all customers together", df) for city, df in summ]
-        lot_secs = [(f"Lot summary · {city}", "by variety, customer lot, spec (all customers together)", df)
+        cut = (lambda v: v if len(str(v)) <= 22 else str(v)[:21] + "…")   # Country: fixed width in the PDF too
+        lot_secs = [(f"Lot summary · {city}", "by facility, variety, customer lot, spec (all customers together)",
+                     df.assign(Country=df["Country"].map(cut)) if "Country" in df.columns else df)
                     for city, df in lots]
         return _estimate_pdf("Production estimate", label,
-                             secs + [(h, stamps.get(h, ""), df) for h, df in blocks] + lot_secs)
+                             lot_secs + [(h, stamps.get(h, ""), df) for h, df in blocks])
 
     def excel():
-        sheets = {s_name(city): df for city, df in summ}
+        sheets = {("Lot summary" if one else f"Lots {str(city).replace('PTP ', '')}")[:31]: df for city, df in lots}
         sheets.update({f"{i + 1} {h.split(' · ')[0]}"[:31]: df for i, (h, df) in enumerate(blocks)})
-        sheets.update({f"Lots {str(city).replace('PTP ', '')}"[:31]: df for city, df in lots})
         return _estimate_xlsx(sheets)
 
-    st.caption("**Summary** = all customers together. The customer sheets = each customer's own items. "
-               "The PDF and the Excel carry the summary and every customer.")
+    st.caption("**Lot summary** = all customers together, by facility. The customer sheets = each customer's own "
+               "items. The PDF and the Excel carry the lot summary and every customer.")
     c = st.columns([1, 1, 4])
     c[0].download_button("PDF", pdf, file_name=f"production_estimate_{label}.pdf", mime="application/pdf",
                          icon=":material/picture_as_pdf:", width="stretch", key="est_pdf", on_click="ignore")
     c[1].download_button("Excel", excel, file_name=f"production_estimate_{label}.xlsx", mime=reports.XLSX,
                          icon=":material/download:", width="stretch", key="est_xlsx", on_click="ignore")
     st.markdown(_EST_CSS, unsafe_allow_html=True)   # 7 Dec (user): no tabs: the summary on top, every customer below it
-    for city, df in summ:
-        st.markdown(f"<p class='est-cap'>Summary · {escape(str(city))}, all customers together</p>", unsafe_allow_html=True)
-        st.markdown(_sheet_html(df), unsafe_allow_html=True)
+    _lot_summary(lots)
     for head, df in blocks:
         stamp = f"<span class='est-ts'>{escape(stamps[head])}</span>" if stamps.get(head) else ""
         st.markdown(f"<p class='est-cap'>{escape(str(head))}{stamp}</p>", unsafe_allow_html=True)
         st.markdown(_sheet_html(df), unsafe_allow_html=True)
-    _lot_summary(lots)
 
 
 def _lots(lines: pd.DataFrame, opts) -> list:
@@ -429,7 +416,7 @@ def _lot_summary(lots: list) -> None:
     ≈ Boxes / Trays."""
     from html import escape
     for city, df in lots:
-        st.markdown(f"<p class='est-cap'>Lot summary · {escape(city)}, by variety · customer lot · spec "
+        st.markdown(f"<p class='est-cap'>Lot summary · {escape(city)}, by facility · variety · customer lot · spec "
                     "(all customers together)</p>", unsafe_allow_html=True)
         head = "".join(f"<th>{escape(str(c))}</th>" for c in df.columns)
         body = []
@@ -442,9 +429,13 @@ def _lot_summary(lots: list) -> None:
                     attr = ' class="mk"'
                 elif (c == "Spec" and v == "not typed") or (c == "≈ Boxes / Trays" and "no spec" in str(v)):
                     attr = ' style="color:#B42318"'
+                elif c == "Country":          # 24 Dec (user): fixed width, a long list is cut, hover shows it
+                    attr = f' class="cty" title="{escape(str(v))}"'
                 cells.append(f"<td{attr}>{escape(str(v))}</td>")
             body.append(f"<tr{' class=\'lot-tot\'' if tot else ''}>" + "".join(cells) + "</tr>")
-        st.markdown("<style>.est-sheet tr.lot-tot td{font-weight:600;background:#F7F7F4}</style>"
+        st.markdown("<style>.est-sheet tr.lot-tot td{font-weight:600;background:#F7F7F4}"
+                    ".est-sheet td.cty{max-width:120px;width:120px;overflow:hidden;text-overflow:ellipsis;"
+                    "white-space:nowrap}</style>"
                     f"<div class='est-wrap'><table class='est-sheet'><tr>{head}</tr>{''.join(body)}</table></div>",
                     unsafe_allow_html=True)
 

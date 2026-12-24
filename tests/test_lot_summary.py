@@ -69,3 +69,18 @@ def test_gram_pack_counted_as_pieces():
     opts = lambda r: {"China": {"spec": ["55", "60"], "box_kg": 10.0}}  # noqa: E731
     row = dict(ls.build(df, opts))["PTP Chennai"].iloc[0]
     assert (row["Customer lot"], row["Need"], row["≈ Boxes / Trays"]) == ("200-250gm", "1,560 pcs", "≈ 28 Box")
+
+
+def test_facility_and_country_columns():
+    """24 Dec (user): No., Facility, ...; a country named in the remark wins, else the mapped countries."""
+    df = pd.DataFrame([
+        {**_line("Zepto", "Apple", "2Pc - Apple Royal Gala", 50, "125C POLAND GALA", "Gala"), "facility": "PTP_Kern"},
+        {**_line("Swiggy", "Apple", "2Pc - Apple Royal Gala", 20, "125C", "Gala"), "facility": "PTP_Packhouse"},
+    ])
+    opts = lambda r: {"Italy · Gala": {"spec": ["125"], "box_kg": 18.0, "country": "Italy"}}  # noqa: E731
+    t = dict(ls.build(df, opts))["PTP Chennai"]
+    assert list(t.columns[:3]) == ["No.", "Facility", "Parent SKU"]
+    rows = t[t["Parent SKU"] == "Apple"]
+    assert list(rows["Facility"]) == ["PTP_Kern", "PTP_Packhouse"]
+    assert list(rows["Country"]) == ["Poland", "Italy"]
+    assert ls.named_country("Trky 120C") == "Turkey" and ls.named_country("1PC - Avocado Hass Small Tnz") == "Tanzania"

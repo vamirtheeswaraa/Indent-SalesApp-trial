@@ -103,6 +103,47 @@ def pack_pieces(parent: str, size: str) -> int | None:
     return None
 
 
+COUNTRY_WORDS = {           # 24 Dec (user): a country named in the remark (or the SKU name) is THE country
+    "poland": "Poland", "polish": "Poland", "italy": "Italy", "italian": "Italy", "turkey": "Turkey",
+    "trky": "Turkey", "turkish": "Turkey", "china": "China", "chinese": "China", "kenya": "Kenya",
+    "tanzania": "Tanzania", "tnz": "Tanzania", "peru": "Peru", "chile": "Chile", "south africa": "South Africa",
+    "rsa": "South Africa", "usa": "USA", "washington": "USA", "india": "India", "indian": "India",
+    "shimla": "India", "kashmir": "India", "himachal": "India", "new zealand": "New Zealand", "nz": "New Zealand",
+    "iran": "Iran", "egypt": "Egypt", "spain": "Spain", "australia": "Australia", "brazil": "Brazil",
+    "serbia": "Serbia", "moldova": "Moldova", "belgium": "Belgium", "france": "France", "morocco": "Morocco",
+    "zimbabwe": "Zimbabwe", "colombia": "Colombia", "mexico": "Mexico", "thailand": "Thailand",
+    "vietnam": "Vietnam", "argentina": "Argentina", "uzbekistan": "Uzbekistan",
+}
+
+
+def named_country(*texts) -> str:
+    """The country a remark / SKU name names ('125C POLAND GALA PACKED' -> Poland); '' when none."""
+    for t in texts:
+        low = f" {_c(t).lower()} "
+        for w, c in COUNTRY_WORDS.items():
+            if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", low):
+                return c
+    return ""
+
+
+def country_of(g: pd.DataFrame, opts_for=None) -> str:
+    """Country of one summary row: named in a remark / SKU name, else the countries mapped for its SKUs."""
+    named = sorted({c for c in (named_country(r, n) for r, n in zip(g["remark"], g["name"])) if c})
+    if named:
+        return ", ".join(named)
+    found: list[str] = []
+    for line in g["_line"]:
+        try:
+            opts = (opts_for(line) or {}) if opts_for is not None else {}
+        except Exception:  # noqa: BLE001
+            opts = {}
+        for label, v in opts.items():
+            c = _c((v or {}).get("country")) or _c(str(label).split("·")[0])
+            if c and c not in found:
+                found.append(c)
+    return ", ".join(found)
+
+
 def spec_of(remark: str, parent: str) -> str:
     counts = typed_counts(remark, parent=_c(parent))
     if not counts:
@@ -133,7 +174,8 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
         recs.append({"city": _c(r["city"]), "parent": parent, "variety": _c(r.get("variety")), "lot": label,
                      "unit": unit, "per": per, "order": order, "spec": spec_of(r.get("remarks"), parent),
                      "customer": _c(r.get("customer")), "qty": r["_q"], "name": _c(r.get("customer_sku_name")),
-                     "lot_raw": _c(r.get("lot")), "remark": _c(r.get("remarks")), "_line": r})
+                     "lot_raw": _c(r.get("lot")), "remark": _c(r.get("remarks")), "_line": r,
+                     "facility": config.facility_of(_c(r["city"]), r.get("facility"))})
     rec = pd.DataFrame(recs)
     for city, cg in rec.groupby("city", sort=True):
         customers = sorted(cg["customer"].unique(), key=str.casefold)
@@ -144,13 +186,13 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
             packs = 0.0
             word = box_word(parent)
             n_box, unknown = 0, 0
-            keys = pg.groupby(["variety", "order", "lot", "spec", "unit", "per"], sort=True)
-            for (variety, _, lot, spec, unit, per), g in keys:
+            keys = pg.groupby(["facility", "variety", "order", "lot", "spec", "unit", "per"], sort=True)
+            for (fac, variety, _, lot, spec, unit, per), g in keys:
                 no += 1
                 q = float(g["qty"].sum())
                 packs += q
-                row = {"No.": str(no), "Parent SKU": parent, "Variety": variety or "–", "Customer lot": lot,
-                       "Spec": spec or "not typed"}
+                row = {"No.": str(no), "Facility": fac or "–", "Parent SKU": parent, "Variety": variety or "–",
+                       "Customer lot": lot, "Spec": spec or "not typed", "Country": country_of(g, opts_for) or "–"}
                 for c in customers:
                     cq = float(g.loc[g["customer"] == c, "qty"].sum())
                     tot_c[c] += cq
@@ -167,12 +209,16 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
                     n_box += bx
                     row["≈ Boxes / Trays"] = f"≈ {bx:,} {word}"
                 rows.append(row)
-            total = {"No.": "", "Parent SKU": f"Total {parent}", "Variety": "", "Customer lot": "", "Spec": ""}
+            total = {"No.": "", "Facility": "", "Parent SKU": f"Total {parent}", "Variety": "", "Customer lot": "",
+                     "Spec": "", "Country": ""}
             total.update({c: (_fmt(v) if v else "–") for c, v in tot_c.items()})
             total["Total packs"] = _fmt(packs)
             total["Need"] = " + ".join(f"{_fmt(v)} {u}" for u, v in need.items())
             total["≈ Boxes / Trays"] = " + ".join(
                 ([f"≈ {n_box:,} {word}"] if n_box or not unknown else []) + ([f"{unknown} no spec"] if unknown else []))
             rows.append(total)
-        out.append((city, pd.DataFrame(rows)))
+        table = pd.DataFrame(rows)
+        if not (table["Facility"].replace("–", "") != "").any():
+            table = table.drop(columns=["Facility"])       # a city without facilities
+        out.append((city, table))
     return out

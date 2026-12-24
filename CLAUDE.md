@@ -1593,3 +1593,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Add item); Zepto files list only the specs that are not clear or not mapped (`zepto_multi.spec_notes`).
 - Mapping 24 Dec: Parent tab, Apple Gala Poland 18 kg got **88c**. Orange 105 and Mandarin 72 are real counts, but the user
   said not to map them for now. Tests `tests/test_spec_read.py`.
+### 24 Dec 4:15 PM (user-approved preview, TRIAL first): Lot summary first, Facility + Country columns
+
+- **Production estimate**: the old **Summary** (Box · Need · SKUs · Counts, `preprod.consolidated`) is **gone** from the
+  screen, PDF and Excel; the **Lot summary comes first** (Excel sheet "Lot summary" / "Lots <city>"), then the
+  customer tables as before.
+- Lot summary columns: **No., Facility** (`config.facility_of`; with "All facilities" each row says where it is
+  needed, rows of a fruit sorted by facility, fruit total last; no column in a city without facilities), Parent SKU,
+  Variety, Customer lot, Spec, **Country** (`lot_summary.country_of`: a country named in the remark or SKU name wins,
+  `COUNTRY_WORDS` e.g. POLAND, Trky → Turkey, Tnz → Tanzania; else the mapped countries of its SKUs), customers…
+  **Country is fixed width** (120 px, cut with "…", hover shows all; PDF cut at 22 characters). Same header colours
+  as the other tables; Customer lot stays blue.
