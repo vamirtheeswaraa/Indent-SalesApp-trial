@@ -590,13 +590,96 @@ def read_back(col, text, parent) -> None:
         ([f"Weight <b>{escape(', '.join(r.weights))}</b>"] if r.weights else []) + \
         ([f"Note: {escape(r.note)}"] if r.note else [])
     out = f'<div class="sr-ok">✓ {" · ".join(parts)}</div>' if parts else ""
-    if r.unmapped:
-        out += (f'<div class="sr-warn">{escape(", ".join(r.unmapped))} is not in the {escape(parent or "")} mapping. '
-                "Used as typed.</div>")
-    if r.unclear:
-        out += f'<div class="sr-warn">{escape(", ".join(r.unclear))}: not clear, not used. Add c or g.</div>'
+    bad, _ = spec_read.to_check(text, parent or "")
+    if bad:
+        out += f'<div class="sr-warn">⚠ {escape(bad)}</div>'
     col.markdown("<style>.sr-ok,.sr-warn{font-size:.82rem;line-height:1.25;margin:-.55rem 0 0;padding-bottom:.3rem}"
-                 ".sr-ok{color:#1b6b45}.sr-warn{color:#8a5a00}.sr-ok+.sr-warn,.sr-warn+.sr-warn{margin-top:-.3rem}</style>" + out, unsafe_allow_html=True)
+                 ".sr-ok{color:#1b6b45}.sr-warn{color:#b3261e;font-weight:600}.sr-ok+.sr-warn,.sr-warn+.sr-warn{margin-top:-.3rem}</style>" + out, unsafe_allow_html=True)
+
+
+def spec_check_box(user) -> None:
+    """24 Dec (user): every item whose spec is only grams, words or a count we do not have, in one red box above Submit,
+    with our own specs for that fruit. It highlights and never blocks. An Owner / Creator can add a count that was
+    missed, for everyone."""
+    from core import spec_read
+    bad = [(n, x, *spec_read.to_check(x.remarks, x.parent_sku)) for n, x in enumerate(state.lines(), 1)]
+    bad = [b for b in bad if b[2] and to_number(b[1].qty) > 0]
+    if not bad:
+        return
+    rev = st.session_state.get("it_rev", 0)
+    red = "".join(f".st-key-it_rows .st-key-it_r_{rev}_{n - 1} [data-testid='stTextInput'] input"
+                  "{background:#fdecea!important;box-shadow:inset 0 0 0 2px #d93025;border-radius:.4rem}" for n, *_ in bad)
+    st.markdown(f"<style>{red}.st-key-spec_check{{background:#fdecea;border:1px solid #f3b8b3;border-radius:.6rem;"
+                "padding:.8rem 1rem}</style>", unsafe_allow_html=True)
+    with st.container(key="spec_check"):
+        st.markdown(f"**⚠ Check the spec of {len(bad)} item(s)**")
+        for n, x, why, new in bad:
+            c = st.columns([5, 2], vertical_alignment="center")
+            ours = sorted(spec_read.mapped_counts(x.parent_sku), key=float)
+            c[0].markdown(f"**#{n} {x.customer_sku_name}** · typed “{escape(x.remarks)}” · **{why}**  \n"
+                          f"<span style='font-size:.85rem'>Our {x.parent_sku} specs: {', '.join(ours)}</span>",
+                          unsafe_allow_html=True)
+            if new and user is not None and user.is_owner:
+                if c[1].button(f"＋ Add {', '.join(new)} to our specs", key=f"sr_add_{n}", width="stretch"):
+                    for k in [k for k in st.session_state if str(k).startswith("sa_")]:
+                        del st.session_state[k]
+                    _add_spec(x, ', '.join(new), user)
+
+
+@st.dialog("Add a spec", width="large")
+def _add_spec(line: IndentLine, label: str, user: User) -> None:
+    """24 Dec (user): a missed count goes in for a country: every field of the mapping's Parent tab is filled."""
+    from core import mapping_sheet, spec_read
+    from core.mapping_sheet import _box_kg, _col
+    s, parent = st.session_state, line.parent_sku
+    if "sa_raw" not in s:
+        s["sa_raw"], s["sa_n"] = mapping_sheet.raw_parent(), 1
+    raw = s["sa_raw"]
+    if raw.empty:
+        st.error("The mapping sheet can't be read right now. Try again in a minute.")
+        return
+    df = pd.DataFrame({"parent": _col(raw, "Parent SKU"), "variety": _col(raw, "Variety"), "origin": _col(raw, "Origin"),
+                       "spec": _col(raw, "Spec"), "kg": _col(raw, "Origin Lot").map(_box_kg)})
+    mine = df[df["parent"].str.casefold() == parent.casefold()]
+    uniq = lambda x: [v for v in dict.fromkeys(x) if v]      # noqa: E731
+    origins = uniq(mine["origin"]) + [o for o in sorted(uniq(df["origin"])) if o not in set(mine["origin"])]
+    c = st.columns([1, 1, 2])
+    c[0].text_input("Parent SKU", parent, disabled=True)
+    c[1].text_input("Spec", label, disabled=True)
+    w, rows, show = [2.2, 2.2, 1.6], [], []
+    for i in range(s["sa_n"]):
+        c = st.columns(w)
+        o = c[0].selectbox("Country (origin) *", origins, index=None, placeholder="Choose", key=f"sa_o{i}")
+        at = mine[mine["origin"] == o] if o else mine.iloc[0:0]
+        vs = uniq(at["variety"]) + [v for v in uniq(mine["variety"]) if v not in set(at["variety"])]
+        v = c[1].selectbox("Variety *", vs, index=None, placeholder="Choose", key=f"sa_v{i}", disabled=not o)
+        kgs = uniq(at[at["variety"] == v]["kg"].dropna()) if v else []
+        kg = c[2].number_input("Box weight (kg) *", min_value=0.0, value=float(kgs[0]) if len(kgs) == 1 else None, step=0.5,
+                               format="%g", placeholder="kg", key=f"sa_k{i}_{o}_{v}", disabled=not v)
+        if o and v and kg:
+            rows.append({"origin": o, "variety": v, "kg": float(kg)})
+            j = mapping_sheet.spec_row(raw, parent, v, o, float(kg))
+            now = df["spec"][j] if j is not None else ""
+            show.append({"Parent SKU": parent, "Variety": v, "Origin": o, "Spec now": now or "new row",
+                         "Spec after": mapping_sheet.with_spec(now, label), "Origin Lot": f"{kg:g} kg"})
+    if st.button("＋ Another country / variety", key="sa_more"):
+        s["sa_n"] += 1
+        st.rerun(scope="fragment")
+    if show:
+        st.markdown("**This is what goes into the mapping sheet (Parent tab)**"
+                    + (" · trial: kept in the trial only" if config.trial_copy() else ""))
+        st.dataframe(pd.DataFrame(show), hide_index=True, width="stretch")
+    c = st.columns(2)
+    ready = len(rows) == s["sa_n"] and len({(r["origin"], r["variety"], r["kg"]) for r in rows}) == len(rows)
+    if c[0].button("Cancel", key="sa_cancel", width="stretch"):
+        st.rerun()
+    if c[1].button(f"Save {label}", key="sa_save", type="primary", width="stretch", disabled=not ready):
+        try:
+            spec_read.add(parent, label, rows, user.email)
+        except Exception as e:  # noqa: BLE001 - not Editor on the mapping sheet, or Google busy: say so, nothing hidden
+            st.error(f"Not saved: the mapping sheet did not accept it ({type(e).__name__}).")
+            return
+        st.rerun()
 
 
 def remarks_missing() -> list[str]:
@@ -857,6 +940,7 @@ def _items_area(m: Masters, user: User) -> None:
         else:
             c[2].caption(f"Editable until {deadline}.")
     else:
+        spec_check_box(user)
         c = st.columns([1, 1, 2])
         if c[0].button("Clear form", width="stretch", disabled=not state.has_work()):
             s["pending_action"] = "clear"

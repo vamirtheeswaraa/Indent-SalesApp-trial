@@ -94,8 +94,7 @@ _CACHED = None
 
 
 def mapped_counts(parent: str) -> set[str]:
-    """The counts / sizes of this fruit in the Parent tab. A small list made from the mapping copy the app already keeps:
-    no extra Google read, and not rebuilt on a click."""
+    """The counts / sizes of this fruit in the mapping's Parent tab: a small list kept in memory, not rebuilt on a click."""
     global _CACHED
     from core import mapping_sheet
     if _CACHED is None:
@@ -111,3 +110,38 @@ def mapped_counts(parent: str) -> set[str]:
                 return {}
         _CACHED = _load
     return _CACHED(mapping_sheet.sheet_id()).get(str(parent or "").strip().casefold(), set())
+
+
+def add(parent: str, label: str, rows: list[dict], who: str) -> None:
+    """Add one count / size ('72C') to the mapping's Parent tab for each {origin, variety, kg}; who and when is kept in the
+    app's own tab Spec_Added."""
+    from core import config, mapping_sheet
+    from core.schema import SPEC_ADDED
+    from core.sheets import get_backend
+    mapping_sheet.add_spec(parent, label, rows)
+    now = config.now_ist().strftime("%Y-%m-%d %H:%M")
+    get_backend().append_dicts(SPEC_ADDED, [{"Parent SKU": parent, "Variety": r["variety"], "Origin": r["origin"],
+                                             "Spec": label, "Origin Lot": f"{r['kg']:g} kg", "Added by": who,
+                                             "Added at": now} for r in rows])
+    mapping_sheet.clear_cache()
+    if _CACHED is not None:
+        _CACHED.clear()
+
+
+def to_check(text, parent: str) -> tuple[str, list[str]]:
+    """(what is wrong in a few words, the counts that could be added to the list); ('', []) = fine. Only for a fruit with
+    counts in the mapping (Longan 'double gold' is never flagged) and not for Grapes, which go by colour / name (user, 24 Dec;
+    secret `spec_check_skip`)."""
+    from core import config
+    skip = config.get("spec_check_skip", ["Grapes"]) or []
+    have = set() if parent.strip().casefold() in {str(x).casefold() for x in skip} else mapped_counts(parent)
+    if not have or not str(text or "").strip():
+        return "", []
+    r = read(text, have, parent)
+    mm = parent.strip().casefold() in MM_PARENTS
+    plain = [f"{x}mm" if mm else f"{x}C" for x in r.unclear if re.fullmatch(r"\d+(?:\.\d+)?", x)]
+    if r.unmapped or r.unclear:
+        return f"{', '.join(r.unmapped + r.unclear)} is not in our {parent} specs", r.unmapped + plain
+    if not r.counts:
+        return ("Only grams typed, no spec" if r.weights else "No spec typed"), []
+    return "", []

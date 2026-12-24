@@ -218,7 +218,7 @@ def _loader():
 
         @st.cache_data(ttl=config.master_cache_seconds(), show_spinner=False)
         def _load(sid: str):
-            return combos_from(_read(COMBO_TAB)), parent_from(_read(PARENT_TAB))
+            return combos_from(_read(COMBO_TAB)), parent_from(raw_parent())
         _CACHED = _load
     return _CACHED
 
@@ -229,6 +229,83 @@ _CACHED = None
 def load() -> tuple[pd.DataFrame, pd.DataFrame]:
     """(combos, parent), cached like the other masters."""
     return _loader()(sheet_id())
+
+
+def raw_parent() -> pd.DataFrame:
+    """The Parent tab as it stands (no cache). The trial app never writes to the team's mapping sheet: there the specs added
+    in the trial are kept in its own tab Spec_Added and put on top here."""
+    df = _read(PARENT_TAB)
+    if not config.trial_copy() or df.empty:
+        return df
+    from core import store_settings
+    from core.schema import SPEC_ADDED
+    from core.sheets import get_backend
+    for r in store_settings._read(get_backend(), SPEC_ADDED).to_dict("records"):
+        kg = _box_kg(r.get("Origin Lot"))
+        if kg:
+            _put(df, _c(r.get("Parent SKU")), _c(r.get("Spec")),
+                 {"variety": _c(r.get("Variety")), "origin": _c(r.get("Origin")), "kg": kg})
+    return df
+
+
+def spec_row(df: pd.DataFrame, parent: str, variety: str, origin: str, kg: float) -> int | None:
+    """Index of the Parent-tab row with the same fruit, variety, origin and box weight."""
+    if df is None or df.empty:
+        return None
+    for i in df.index:
+        r = [_c(_col(df, n)[i]) for n in ("Parent SKU", "Variety", "Origin", "Origin Lot")]
+        if [x.casefold() for x in r[:3]] == [_c(x).casefold() for x in (parent, variety, origin)] and _box_kg(r[3]) == kg:
+            return i
+    return None
+
+
+def with_spec(spec: str, label: str) -> str:
+    """'72c, 80c, 88c' + '105C' -> '72c, 80c, 88c, 105c' (in order of size, once); label may hold several ('21C, 23C')."""
+    have = [x.strip() for x in str(spec or "").split(",") if x.strip()]
+    new = [re.sub(r"C$", "c", x.strip()) for x in label.split(",") if x.strip()]
+    new = [x for x in dict.fromkeys(new) if x.casefold() not in {h.casefold() for h in have}]
+    if not new:
+        return ", ".join(have)
+    return ", ".join(sorted(have + new, key=lambda x: float((re.findall(r"\d+(?:\.\d+)?", x) or ["0"])[0])))
+
+
+def _put(df: pd.DataFrame, parent: str, label: str, r: dict) -> tuple[int, bool]:
+    """Put a count into `df` (the Parent tab) in place -> (row index, True = a new row at the end)."""
+    i, names = spec_row(df, parent, r["variety"], r["origin"], r["kg"]), {_k(c): n for n, c in enumerate(df.columns)}
+    if i is not None:
+        df.iat[i, names[_k("Spec")]] = with_spec(df.iat[i, names[_k("Spec")]], label)
+        return i, False
+    new = {_k("Parent SKU"): parent, _k("Variety"): r["variety"], _k("Origin"): r["origin"],
+           _k("Spec"): with_spec("", label), _k("Origin Lot"): f"{r['kg']:g} kg"}
+    df.loc[len(df)] = [new.get(_k(c), "") for c in df.columns]
+    return len(df) - 1, True
+
+
+def add_spec(parent: str, label: str, rows: list[dict]) -> None:
+    """Put a count into the Parent tab: into the row of that variety + origin + box weight, else as a new row at the end.
+    Needs the app's service account as Editor on the mapping sheet. Nothing else in the tab is touched."""
+    from core.sheets import counted, get_backend
+    if config.trial_copy():
+        return      # kept in Spec_Added only (raw_parent)
+    df = raw_parent()
+    if df.empty:
+        raise RuntimeError("the mapping's Parent tab could not be read")
+    client, ws = getattr(get_backend(), "client", None), None
+    if client is not None:
+        ws = counted("mapping", counted("mapping", client.open_by_key, sheet_id()).worksheet, PARENT_TAB)
+    col = [_k(c) for c in df.columns].index(_k("Spec"))
+    for r in rows:
+        i, new = _put(df, parent, label, r)
+        if ws is None:
+            continue
+        if new:
+            counted("mapping", ws.append_row, list(df.iloc[i]))
+        else:
+            counted("mapping", ws.update_cell, i + 2, col + 1, df.iat[i, col])
+    if ws is None:
+        from pathlib import Path
+        p = Path(__file__).resolve().parent.parent / "data" / "mapping" / f"{PARENT_TAB}.csv"
+        df.to_csv(p, index=False)
 
 
 def clear_cache() -> None:

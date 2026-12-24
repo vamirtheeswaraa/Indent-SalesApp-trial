@@ -37,6 +37,7 @@ BATCHING_PLAN = "Batching_Plan"      # pieces (kg) used from those boxes (last r
 
 PREPROD_ENTRIES = "Production_Actual"  # 25 Nov: lots put on grading tables (Pre-Production Actual page)
 GRADING_EXECUTIVES = "Grading_Executives"   # 27 Nov: grading executives per city (Pre-Production Actual)
+SPEC_ADDED = "Spec_Added"             # 24 Dec: who added which count to the mapping's Parent tab from the app
 BRAND_MASTER = "Brand_Master"         # 26 Nov: brands per SKU (Parent SKU + Origin + Variety + Size)
 PROCESSED_TABLE = "Processed_Table"    # 26 Nov: Production Detail Process, table by table (snapshots, newest wins)
 PROCESSED = "Processed"                # 25 Nov: older per-lot layout (its logic is shared; no page on live)
@@ -66,6 +67,7 @@ TABS: dict[str, list[str]] = {
                       "parent_sku", "variety", "size", "origin", "brand", "status", "kind", "cux_lot", "mt_packs",
                       "mt_loose_kg", "left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg",
                       "dump_pcs", "comment", "executive"],
+    SPEC_ADDED: ["Parent SKU", "Variety", "Origin", "Spec", "Origin Lot", "Added by", "Added at"],
     BRAND_MASTER: ["Parent SKU", "Origin", "Variety", "Size", "Brand", "Added by", "Added at"],
     PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",
                       "variety", "brand", "size", "box_kg", "pcs_per_box", "table_no", "boxes_moved",

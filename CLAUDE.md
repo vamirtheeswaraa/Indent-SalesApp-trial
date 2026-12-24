@@ -1616,3 +1616,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   is empty; secret `remark_not_required_cities` can still free a city). This ends the 9 Dec exception for Bangalore.
 - All indents -> **Add item** needs it too (it was optional there in every city); **Edit** cannot empty a typed one. An older
   saved line without a spec can still be edited (qty, price) without typing it.
+
+### 24 Dec 6:45 PM (user, TRIAL only): red highlight for a wrong spec; Add a spec by country
+
+- **Highlight, never blocks** (`spec_read.to_check`, `items.spec_check_box`): on Create indent the spec box turns red and a red box
+  above Submit lists the item, with our specs for that fruit, when only grams are typed, no count is typed, or the count is
+  not in the New Mapping Parent tab. Not for fruits without counts there, nor Grapes (secret `spec_check_skip`).
+- **＋ Add 72C to our specs** (Owners / Creators) opens **Add a spec** (`items._add_spec`): Parent SKU + Spec fixed; Country,
+  Variety, Box weight all required; "Another country / variety" for more rows; shows Spec now / after. The count goes into the
+  Parent-tab row with the same fruit + variety + origin + box weight, else a new row at the end (`mapping_sheet.add_spec`);
+  who / when in tab **Spec_Added**. It also feeds the Pre-Production Actual size list.
+- **The trial never writes to the team's mapping sheet**: its added specs stay in the trial sheet's Spec_Added tab and are put
+  on top of the Parent tab when read (`mapping_sheet.raw_parent`). On live the app's service account needs **Editor** on the
+  mapping sheet (Viewer until then) before this is brought over.
