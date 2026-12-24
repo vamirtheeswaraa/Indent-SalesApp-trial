@@ -1547,7 +1547,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (first in the dropdown; added as a new SKU on Submit) or the SKU of ours it is (saved to PO_Item_Map). The closest name
   is only a hint in the yellow box (`new_skus.Item.close / shown`, `NEW`, `picked`). Nothing close = 🆕 as before.
 
-### 24 Dec (user-approved preview, TRIAL first): who created / edited / uploaded the PO / edited the PO
+### 24 Dec (user-approved preview, live + trial): who created / edited / uploaded the PO / edited the PO
 
 - **Indent_Lines got 8 columns at the end**: created_by, created_at, edited_by, edited_at, po_by, po_at,
   po_edited_by, po_edited_at (names, not e-mails: Access name, else made from the e-mail; time "YYYY-MM-DD HH:MM"
@@ -1562,4 +1562,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Production estimate chip ("Updated … by X"), Bulk download Excel (8 columns). Not yet: Batching sheet, hourly
   mail, ops dispatch sheets.
 - **Past data**: `who.backfill(backend, since=)` fills them from the sheet's own history (one block write).
-  Trial: `?who=fill` (last 7 delivery days) and after every trial copy (the copy clears the tab). Live: not run yet.
+  `?who=fill` (last 7 delivery days, live and trial; only the 8 columns are written) and, on the trial, after every
+  trial copy (the copy clears the tab). Live filled on 24 Dec for delivery dates from 17 Dec.
