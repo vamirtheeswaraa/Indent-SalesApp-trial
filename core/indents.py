@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from core import changelog, config
+from core import changelog, config, who
 from core.lots import lot_size, normalize_lot, tray_lot
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, IndentSnapshot, fmt_num, to_number
@@ -507,7 +507,8 @@ def change_note(action: str, user: str, creator: str, stamp: str, detail: str = 
 
 
 def build_rows(indent_id: str, version: int, status: str, submitted_at: str, submitted_by: str,
-               header: IndentHeader, lines: list[IndentLine], note: str = "") -> list[dict]:
+               header: IndentHeader, lines: list[IndentLine], note: str = "",
+               who_values: dict | None = None) -> list[dict]:
     rows = []
     for line in lines:
         rows.append({
@@ -518,6 +519,7 @@ def build_rows(indent_id: str, version: int, status: str, submitted_at: str, sub
             "variety": line.variety, "lot": line.lot, "lot_size": lot_size(line.customer_sku_name),
             "qty": to_number(line.qty), "price": to_number(line.price), "amount": line.amount,
             "change_note": note, "remarks": clean_remark(line.remarks),
+            **(who_values or {}),
         })
     return rows
 
@@ -552,7 +554,8 @@ def submit_new(header: IndentHeader, lines: list[IndentLine], user: str, retro: 
         indent_id = next_indent_id(df["indent_id"], header.city, now.date())
         stamp = now.isoformat()
         rows = build_rows(indent_id, 1, STATUS_SUBMITTED, stamp, user, header, lines,
-                          note=change_note("Created", user, user, stamp))
+                          note=change_note("Created", user, user, stamp),
+                          who_values=who.for_version(df, indent_id, user, stamp, created=True))
         if _append_verified(backend, rows, indent_id, 1, stamp, user):
             clear_cache()
             return indent_id
@@ -617,7 +620,8 @@ def submit_update(indent_id: str, base_version: int, header: IndentHeader,
     creator = creator_of(df, indent_id)
     detail = ("to match PO: " if po_fix else "") + summarize_changes(changes)
     rows = build_rows(indent_id, new_v, STATUS_LOCKED if cur.status == STATUS_LOCKED else STATUS_SUBMITTED,
-                      stamp, user, header, lines, note=change_note("Edited", user, creator, stamp, detail))
+                      stamp, user, header, lines, note=change_note("Edited", user, creator, stamp, detail),
+                      who_values=who.for_version(df, indent_id, user, stamp, edited=True))
     if not _append_verified(backend, rows, indent_id, new_v, stamp, user):
         clear_cache()
         raise ConflictError(f"Someone else saved {indent_id} at the same moment. "
@@ -686,7 +690,8 @@ def _status_row(backend, df, cur, new_status: str, user: str, action: str, detai
     new_v = cur.version + 1
     stamp = config.now_iso()
     rows = build_rows(cur.indent_id, new_v, new_status, stamp, user, cur.header, cur.lines,
-                      note=change_note(action, user, creator_of(df, cur.indent_id), stamp, detail))
+                      note=change_note(action, user, creator_of(df, cur.indent_id), stamp, detail),
+                      who_values=who.for_version(df, cur.indent_id, user, stamp))
     if not _append_verified(backend, rows, cur.indent_id, new_v, stamp, user):
         clear_cache()
         raise ConflictError(f"Someone else saved {cur.indent_id} at the same moment. Please try again.")
@@ -762,6 +767,7 @@ def edit_po(indent_id: str, confirmed_at: str, po_qty: dict, po_number: str, use
                     "old_value": f"PO no {old_no}", "new_value": f"PO no {new_no}"})
     backend.append_dicts(CHANGE_LOG, log)
     clear_cache()
+    who.touch_soon(backend, indent_id)
     return len(log)
 
 
@@ -815,6 +821,7 @@ def remove_po(indent_id: str, confirmed_at: str, user: str, reason: str = "") ->
                         "no PO left; waiting for the PO again" + (f" · {reason.strip()}" if reason.strip() else ""))
             reopened = True
     clear_cache()
+    who.touch_soon(backend, indent_id)
     return reopened
 
 
@@ -832,6 +839,7 @@ def replace_po(indent_id: str, confirmed_at: str, po_file_name: str, user: str, 
     backend.update_cells(PO_FREEZE, int(row["_row"]), {"kind": PO_REMOVED})
     _log_po_removed(backend, indent_id, row, user, reason, f"replaced by PO {po_number or po_file_name}")
     clear_cache()
+    who.touch_soon(backend, indent_id)
     return cur.version
 
 
@@ -860,6 +868,7 @@ def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
         clear_cache()
+        who.touch_soon(backend, indent_id)
         return cur.version, True
     if cur is not None and can_add_po(cur.header.customer, cur.status, po_info(read_po_freeze(), indent_id),
                                       indent_id):
@@ -867,6 +876,7 @@ def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
         clear_cache()
+        who.touch_soon(backend, indent_id)
         return cur.version, True
     _check_editable(cur, indent_id, base_version, allow_locked=True)
     extra = " (PO has items not on the indent)" if po_has_extra else ""
@@ -874,12 +884,14 @@ def freeze(indent_id: str, base_version: int, po_file_name: str, user: str,
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_KIND, user, stamp, po_file_name,
                                                  po_file_link, po_number, po_qty)])
         clear_cache()
+        who.touch_soon(backend, indent_id)
         return cur.version, False
     new_v, stamp = _status_row(backend, df, cur, STATUS_FROZEN, user, "PO uploaded",
                                f"{po_file_name}; indent frozen{extra}")
     backend.append_dicts(PO_FREEZE, [_po_row(cur, new_v, PO_KIND, user, stamp, po_file_name,
                                              po_file_link, po_number, po_qty)])
     clear_cache()
+    who.touch_soon(backend, indent_id)
     return new_v, True
 
 
@@ -893,6 +905,7 @@ def end_pos(indent_id: str, base_version: int, user: str) -> int:
         # already Frozen by an earlier PO and still open for more: only close it
         backend.append_dicts(PO_FREEZE, [_po_row(cur, cur.version, PO_END, user, config.now_iso())])
         clear_cache()
+        who.touch_soon(backend, indent_id)
         return cur.version
     _check_editable(cur, indent_id, base_version, allow_locked=True)
     n = info["pos"]
@@ -900,6 +913,7 @@ def end_pos(indent_id: str, base_version: int, user: str) -> int:
                                f"{n} PO(s) received; indent frozen")
     backend.append_dicts(PO_FREEZE, [_po_row(cur, new_v, PO_END, user, stamp)])
     clear_cache()
+    who.touch_soon(backend, indent_id)
     return new_v
 
 
@@ -1177,7 +1191,8 @@ def cancel(indent_id: str, base_version: int, user: str, owner: bool = False) ->
     rows = build_rows(indent_id, new_v, STATUS_CANCELLED, stamp, user, cur.header, cur.lines,
                       note=change_note("Deleted", user, creator_of(df, indent_id), stamp,
                                        "whole indent deleted (Cancelled)"
-                                       + (" by the owner; it had a PO" if cur.status == STATUS_FROZEN else "")))
+                                       + (" by the owner; it had a PO" if cur.status == STATUS_FROZEN else "")),
+                      who_values=who.for_version(df, indent_id, user, stamp))
     if not _append_verified(backend, rows, indent_id, new_v, stamp, user):
         clear_cache()
         raise ConflictError(f"Someone else saved {indent_id} at the same moment. Please try again.")
@@ -1215,7 +1230,8 @@ def move_date(indent_id: str, base_version: int, new_date: str, user: str) -> in
     stamp = config.now_iso()
     rows = build_rows(indent_id, new_v, cur.status, stamp, user, header, cur.lines,
                       note=change_note("Date moved", user, creator_of(df, indent_id), stamp,
-                                       f"delivery date {old} -> {new_date} (owner)"))
+                                       f"delivery date {old} -> {new_date} (owner)"),
+                      who_values=who.for_version(df, indent_id, user, stamp, edited=True))
     if not _append_verified(backend, rows, indent_id, new_v, stamp, user):
         clear_cache()
         raise ConflictError(f"Someone else saved {indent_id} at the same moment. Please try again.")

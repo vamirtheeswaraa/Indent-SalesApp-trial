@@ -4,7 +4,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, reports
+from core import config, indents, reports, who
 from core.auth import User
 
 
@@ -13,6 +13,10 @@ def build_xlsx(lines: pd.DataFrame, ids: list[str], po: dict | None = None) -> b
     cur = indents.current_rows(lines, include_cancelled=True)
     cur = cur[cur["indent_id"].isin(ids)]
     po = po or {}
+    try:
+        byw = who.current_all()
+    except Exception:  # noqa: BLE001  never stop a download over the names
+        byw = {}
     summ = []
     for iid, part in cur.groupby("indent_id", sort=False):
         r = part.iloc[0]
@@ -22,7 +26,9 @@ def build_xlsx(lines: pd.DataFrame, ids: list[str], po: dict | None = None) -> b
                      "Store": r["store"], "Items": len(part), "Qty": float(part["qty"].sum()),
                      "Amount": round(float(part["amount"].sum()), 2),
                      "PO number": str(p.get("po_number", "") or ""), "Version": int(r["version"]),
-                     "Created by": indents.creator_of(lines, iid)})
+                     "Created by": indents.creator_of(lines, iid),
+                     # 24 Dec (user): who / when
+                     **{lab: (byw.get(str(iid)) or {}).get(k, "") for lab, k in who.LABELS}})
     s = pd.DataFrame(summ)
     if not s.empty:
         s = s.sort_values(["Delivery date", "Customer", "Store"]).reset_index(drop=True)

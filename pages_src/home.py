@@ -13,7 +13,7 @@ from html import escape
 
 import streamlit as st
 
-from core import config, indents
+from core import config, indents, who
 from core.auth import User
 from core.schema import STATUS_FROZEN, WAITING_FOR_PO
 from core.sheets import SheetError
@@ -137,9 +137,13 @@ def _indent_row(r, lines, user: User) -> None:
     from pages_src import po_upload
     waiting = r.status in WAITING_FOR_PO
     c = st.columns([2.2, 1, 1, 1], vertical_alignment="center")
-    c[0].markdown(f"**{r.indent_id}** · {r.store} · {r.lines} item{'s' if r.lines != 1 else ''}")
+    d = who.current_all().get(r.indent_id) or {}
+    by = (f"<br><span class='mt-muted' style='font-size:12px'>{who.text(d)}</span>" if d else "")
+    c[0].markdown(f"**{r.indent_id}** · {r.store} · {r.lines} item{'s' if r.lines != 1 else ''}{by}",
+                  unsafe_allow_html=True)
     with c[1].popover("View indent", icon=":material/visibility:", width="stretch"):
         st.markdown(f"**{r.indent_id}** · {r.customer} · {r.store} · delivery {_fmt_day(str(r.delivery_date))}")
+        st.markdown(who.CSS + who.html(who.current_all().get(r.indent_id)), unsafe_allow_html=True)
         po_upload._items_table(lines, r.indent_id)
     if c[2].button("Open · edit", icon=":material/edit:", key=f"hl_open_{r.indent_id}", width="stretch"):
         st.session_state["mi_open"] = r.indent_id          # All indents opens this indent (edit, PO, history)

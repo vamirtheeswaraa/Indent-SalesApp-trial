@@ -13,6 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from core import config, indents, mailer
+from core import who as who_
 from core.auth import User
 from core.schema import PO_END, STATUS_FROZEN, STATUS_LOCKED, STATUS_SUBMITTED, WAITING_FOR_PO
 from core.sheets import SheetError
@@ -91,14 +92,14 @@ def _po_view(r, lines: pd.DataFrame, user=None, edit: bool = False) -> None:
         num = str(p.get("po_number", "") or "").strip()
         name = str(p.get("po_file_name", "") or "").strip()
         link = str(p.get("po_file_link", "") or "").strip()
-        who = str(p.get("confirmed_by", "") or "").split("@")[0] or "—"
+        by_ = who_.name_of(p.get("confirmed_by", "")) or "—"
         file_ = f" · [open file]({link})" if link.startswith("http") else (f" · {name}" if name else "")
-        st.caption(f"**PO {num or i}** {_when(p.get('confirmed_at'))} by {who} · {_kind(name)}{file_}"
+        st.caption(f"**PO {num or i}** {_when(p.get('confirmed_at'))} by {by_} · {_kind(name)}{file_}"
                    + ("" if p in used else " · replaced by a later PO"))
     for p in recs:
         if str(p.get("kind", "") or "").strip().lower() == PO_END:
             st.caption(f"🔒 End of POs {_when(p.get('confirmed_at'))} by "
-                       f"{str(p.get('confirmed_by', '') or '').split('@')[0] or '—'}")
+                       f"{who_.name_of(p.get('confirmed_by', '')) or '—'}")
     earlier = [{"number": str(p.get("po_number", "") or "").strip(), "qty": indents._qty_json(p.get("po_qty_json"))}
                for p in used]
     mine = lines[lines["indent_id"] == r.indent_id] if not lines.empty else lines
@@ -228,20 +229,20 @@ def _to_city(r) -> str:
 def _card(r, lines: pd.DataFrame, po: dict, today: str, user=None) -> None:
     waiting = r.status in WAITING_FOR_PO
     late = waiting and str(r.delivery_date) < today
-    who = escape(str(r.created_by).split("@")[0])
     with st.container(border=True, key=f"mtcard_po_{r.indent_id}"):
         st.markdown(
             f"<div class='mt-card-head'><b>{escape(r.customer)}</b> · {escape(r.store)} "
             f"{common.badge(r.status)}</div>"
             f"<div class='mt-muted'>{'🔴 ' if late else ''}Delivery <b>{escape(_fmt_day(r.delivery_date))}</b>"
             f" · {escape(str(r.city))}{_to_city(r)}</div>"
-            f"<div class='mt-muted'><span class='mt-id'>{escape(r.indent_id)}</span> · by {who} · "
-            f"<b>₹ {r.total_amount:,.0f}</b></div>", unsafe_allow_html=True)
+            f"<div class='mt-muted'><span class='mt-id'>{escape(r.indent_id)}</span> · "
+            f"<b>₹ {r.total_amount:,.0f}</b></div>" + who_.CSS + who_.html(who_.current_all().get(r.indent_id)),
+            unsafe_allow_html=True)
         if not waiting:
             p = po.get(r.indent_id, {})
             name = str(p.get("po_file_name", "") or "PO")
             link = str(p.get("po_file_link", "") or "")
-            by = escape(str(p.get("confirmed_by", "")).split("@")[0])
+            by = escape(who_.name_of(p.get("confirmed_by", "")))
             shown = escape(name)
             label = f"<a href='{escape(link)}' target='_blank'>{shown}</a>" if link.startswith("http") else shown
             n_po = int(p.get("_pos", 1) or 1)

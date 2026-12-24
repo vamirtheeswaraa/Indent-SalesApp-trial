@@ -1546,3 +1546,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   it: **Our SKU name stays blank** (yellow, "Choose: new or ours") and Submit waits until someone picks **＋ New · <its name>**
   (first in the dropdown; added as a new SKU on Submit) or the SKU of ours it is (saved to PO_Item_Map). The closest name
   is only a hint in the yellow box (`new_skus.Item.close / shown`, `NEW`, `picked`). Nothing close = 🆕 as before.
+
+### 24 Dec (user-approved preview, TRIAL first): who created / edited / uploaded the PO / edited the PO
+
+- **Indent_Lines got 8 columns at the end**: created_by, created_at, edited_by, edited_at, po_by, po_at,
+  po_edited_by, po_edited_at (names, not e-mails: Access name, else made from the e-mail; time "YYYY-MM-DD HH:MM"
+  IST). Same rows as the indent, no separate tab (user). `core/who.py`, tests `tests/test_who.py`.
+- **Only a real change is an edit** (user): "Edited by" / "Date moved by" versions (items added / removed, qty,
+  price, remarks, details). A PO upload, End of POs, lock or delete is not. **PO edited** = a PO removed or
+  corrected (Change_Log po_removed / po_corrected), or replaced.
+- Every new version carries the values (`indents.build_rows(who_values=)`); a PO step that writes no version puts
+  them on the latest version's rows in place (`who.touch_soon`, background). Older versions keep what was true then.
+- Shown on: All indents cards + Open (names instead of e-mails in versions / PO tables), Upload PO cards and PO
+  list, the PO window, Home, Hourly tracker header ("entered 9:40 AM by X · edited … (last by Y) · PO … by Z"),
+  Production estimate chip ("Updated … by X"), Bulk download Excel (8 columns). Not yet: Batching sheet, hourly
+  mail, ops dispatch sheets.
+- **Past data**: `who.backfill(backend, since=)` fills them from the sheet's own history (one block write).
+  Trial: `?who=fill` (last 7 delivery days) and after every trial copy (the copy clears the tab). Live: not run yet.

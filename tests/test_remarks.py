@@ -15,7 +15,7 @@ def test_clean_remark():
 
 
 def test_line_round_trip_and_sheet_column():
-    assert TABS[INDENT_LINES][-2:] == ["remarks", "customer_city"]     # 5 Dec: customer_city after remarks
+    assert TABS[INDENT_LINES][-10:-8] == ["remarks", "customer_city"]   # 5 Dec: customer_city after remarks; 24 Dec who / when after
     line = IndentLine.from_dict({"parent_sku": "Avocado", "customer_sku_name": "1Pc - Avocado", "lot": "Pcs",
                                  "qty": 5, "price": 1, "remarks": " green colour "})
     assert line.remarks == "green colour" and line.to_dict()["remarks"] == "green colour"

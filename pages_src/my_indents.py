@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, masters
+from core import config, indents, masters, who
 from core.lots import lot_size
 from core.models import IndentLine, clean_remark, fmt_num, fmt_q, to_number
 from core.auth import User
@@ -143,6 +143,9 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
         top[1].markdown(f"<div class='mt-muted' style='text-align:right'>{escape(h.city)}{route} · {h.delivery_date} · "
                         f"{escape(h.expected_time)} · v{cur.version} · {len(live)} item(s) · "
                         f"{fmt_num(qty)} qty</div>", unsafe_allow_html=True)
+        line = who.html(who.current_all().get(indent_id))      # 24 Dec: who / when
+        if line:
+            st.markdown(who.CSS + line, unsafe_allow_html=True)
         head = st.columns(_CW)
         for col, label in zip(head, ["Parent SKU", "Customer SKU Name", "Lot size", "Qty", "Price", "", ""]):
             col.markdown(f"<span class='mt-muted'>{label}</span>", unsafe_allow_html=True)
@@ -295,8 +298,11 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
         f"<span><b>Date</b>{h.delivery_date}</span><span><b>City</b>{h.city}</span>"
         f"<span><b>Customer</b>{h.customer}</span><span><b>Store</b>{h.store}</span>"
         f"<span><b>Time</b>{h.expected_time}</span>"
-        f"<span><b>Last saved</b>{fmt_ts(cur.submitted_at)} by {cur.submitted_by}</span></div>",
+        f"<span><b>Last saved</b>{fmt_ts(cur.submitted_at)} by {escape(who.name_of(cur.submitted_by))}</span></div>",
         unsafe_allow_html=True)
+    line = who.html(who.current_all().get(indent_id))      # 24 Dec: who / when
+    if line:
+        st.markdown(who.CSS + line, unsafe_allow_html=True)
     cancelled = cur.status == "Cancelled"
     locked = cur.status == STATUS_LOCKED
     has_po = cur.status == STATUS_FROZEN
@@ -397,7 +403,7 @@ def _versions(df: pd.DataFrame, cur, frozen: bool) -> None:
         c[0].write(f"v{v['version']}")
         c[1].write(v["status"])
         c[2].write(fmt_ts(v["submitted_at"]))
-        c[3].write(v["submitted_by"])
+        c[3].write(who.name_of(v["submitted_by"]))
         c[4].write(str(v["lines"]))
         c[5].write(f"{v['amount']:,.2f}")
         note = str(v.get("change_note", "") or "")
@@ -443,7 +449,7 @@ def _po(cur, user: User) -> None:
     info = indents.po_info(po, cur.indent_id)
     st.dataframe(pd.DataFrame({
         "PO number": mine["po_number"], "File": mine["po_file_name"],
-        "Qty": mine["po_total_qty"], "By": mine["confirmed_by"],
+        "Qty": mine["po_total_qty"], "By": mine["confirmed_by"].map(who.name_of),
         "At": mine["confirmed_at"].map(fmt_ts)}), hide_index=True, width="stretch")
     if indents.is_multi_po(cur.header.customer, cur.indent_id) and not info["ended"]:
         st.caption("More POs can still be added. Use **Add and freeze** on the last one."

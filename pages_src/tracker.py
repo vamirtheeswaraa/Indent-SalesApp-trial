@@ -15,7 +15,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, reports, tracking
+from core import config, indents, reports, tracking, who
 from core.auth import User
 from core.sheets import SheetError
 from pages_src import common
@@ -57,11 +57,16 @@ def _hm(ts) -> str:
 
 
 def _head(b: dict) -> str:
-    bits = [b["store"], b["indent"], f"entered {_hm(b['entered'])}"]
+    d = who.current_all().get(b["indent"]) or {}
+    by = (lambda k: f" by {d[k]}" if d.get(k) else "")
+    bits = [b["store"], b["indent"], f"entered {_hm(b['entered'])}{by('created_by')}"]
     if b["edited"]:
-        bits.append("edited " + ", ".join(_hm(t) for t in b["edited"]))
+        bits.append("edited " + ", ".join(_hm(t) for t in b["edited"]) + (f" (last{by('edited_by')})"
+                                                                          if d.get("edited_by") else ""))
     if b["frozen_at"] is not None:
-        bits.append(f"PO {_hm(b['frozen_at'])}")
+        bits.append(f"PO {_hm(b['frozen_at'])}{by('po_by')}")
+    if d.get("po_edited_by"):
+        bits.append(f"PO edited {who.nice(d['po_edited_at'])}{by('po_edited_by')}")
     bits.append(f"{b['items']} item(s) · {fmt(b['qty'])} qty")
     bits.append(f"{b['changes']} change(s)" if b["changes"] else "no change")
     return " · ".join(bits)

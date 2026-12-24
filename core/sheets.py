@@ -226,6 +226,43 @@ class _Base:
         if cells:
             self._update_raw(tab, row_number, cells)
 
+    def update_rows(self, tab: str, rows: list[int], values: dict) -> None:
+        """24 Dec: the same values on several rows (e.g. who / when on every item row of an indent's latest
+        version). One write when the rows and the columns each sit side by side, else one cell at a time."""
+        rows = sorted({int(r) for r in rows if int(r) >= 2})
+        if not rows:
+            return
+        cols = [c for c in values]
+        if rows == list(range(rows[0], rows[-1] + 1)):
+            self.write_block(tab, rows[0], cols, [[values[c] for c in cols] for _ in rows])
+            return
+        for r in rows:
+            self.update_cells(tab, r, values)
+
+    def write_block(self, tab: str, first_row: int, cols: list[str], values: list[list]) -> None:
+        """Write a block of rows for these columns from `first_row` down (columns added to the header when
+        missing). One request when the columns sit side by side in the sheet."""
+        if not values:
+            return
+        header = self._header(tab)
+        canon = [_canonical_for(tab, h) or h for h in header]
+        missing = [c for c in cols if c not in canon]
+        if missing:
+            header = header + missing
+            self._set_header(tab, header)
+            self._headers[tab] = header
+            canon = canon + missing
+        idx = [canon.index(c) for c in cols]
+        if idx == list(range(idx[0], idx[0] + len(idx))):
+            self._block_raw(tab, first_row, idx[0], [[_to_cell(v) for v in row] for row in values])
+            return
+        for i, row in enumerate(values):
+            self._update_raw(tab, first_row + i, {c: _to_cell(v) for c, v in zip(idx, row)})
+
+    def _block_raw(self, tab: str, first_row: int, first_col: int, values: list[list]) -> None:
+        for i, row in enumerate(values):
+            self._update_raw(tab, first_row + i, {first_col + j: v for j, v in enumerate(row)})
+
     def delete_rows(self, tab: str, first: int, last: int) -> None:
         if last >= first >= 2:
             self._delete_raw(tab, first, last)
@@ -622,6 +659,18 @@ class GoogleBackend(_Base):
         with tab_scope(tab, "w"):
             data = [{"range": rowcol_to_a1(row, c + 1), "values": [[v]]} for c, v in cells.items()]
             self._call(ws.batch_update, data, value_input_option="RAW")
+
+    def _block_raw(self, tab, first_row, first_col, values):
+        from gspread.utils import rowcol_to_a1
+
+        ws = self._worksheet(tab)
+        last = rowcol_to_a1(first_row + len(values) - 1, first_col + max(len(r) for r in values))
+        rng = f"{rowcol_to_a1(first_row, first_col + 1)}:{last}"
+        need = first_row + len(values) - 1
+        with tab_scope(tab, "w"):
+            if need > ws.row_count:
+                self._call(ws.add_rows, need - ws.row_count)
+            self._call(ws.update, range_name=rng, values=[list(r) for r in values], value_input_option="RAW")
 
     def highlight(self, tab, first_row, last_row, cols, rgb=(1.0, 0.95, 0.6)):
         from gspread.utils import rowcol_to_a1

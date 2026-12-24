@@ -11,7 +11,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from core import alerts, config, indents, mailer, po_reader, pricing
+from core import alerts, config, indents, mailer, po_reader, pricing, who
 from core.masters import load_masters
 from core.auth import User
 from core.models import fmt_num, fmt_q
@@ -117,6 +117,9 @@ def _po_dialog(indent_id: str, user: User) -> None:
         _close()
         st.rerun()
     _strip(cur)
+    line = who.html(who.current_all().get(indent_id))      # 24 Dec: who / when
+    if line:
+        st.markdown(who.CSS + line, unsafe_allow_html=True)
     window = indents.po_window(indent_id)       # 7 Dec (Mumbai): upload or type, Add PO / Add and freeze
     multi = indents.is_multi_po(cur.header.customer, indent_id)
     info = indents.po_info(indents.read_po_freeze(), indent_id) if multi else None
@@ -1140,7 +1143,7 @@ def _earlier_pos(cur, indent_id: str, this_po: dict, first: bool = False) -> Non
              f"Indent vs this PO · {pending} item(s) still pending")
     with st.expander(title, expanded=True):
         if earlier:
-            st.caption(" · ".join(f"**{h}** {p['at'][:16]} by {p['by'].split('@')[0]}"
+            st.caption(" · ".join(f"**{h}** {p['at'][:16]} by {who.name_of(p['by'])}"
                                   for h, p in zip(heads, earlier)))
         st.dataframe(common.numbered(df).style.apply(paint, axis=1), hide_index=True, width="stretch")
 

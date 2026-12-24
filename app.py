@@ -119,6 +119,12 @@ if st.query_params.get("hourly") == "run":
 
 # 15 Dec (user): the trial app copies every live tab into its own sheet every hour; GitHub Actions opens it
 # with ?mirror=run (.github/workflows/trial-mirror.yml). Only on the trial copy; the live app ignores it.
+# 24 Dec: ?who=fill writes last week's who / when columns onto Indent_Lines (trial copy only).
+if st.query_params.get("who") == "fill" and _config.trial_copy():
+    from core import trial_mirror as _tm
+    st.text(f"WHO-RESULT: {_tm.fill_who()}")
+    st.stop()
+
 if st.query_params.get("mirror") == "run" and _config.trial_copy():
     from core import trial_mirror as _tm
     st.text(f"MIRROR-RESULT: {_tm.run()}")

@@ -89,4 +89,19 @@ def run() -> str:
         st.cache_data.clear()
     except Exception:  # noqa: BLE001
         pass
+    out.append(fill_who())        # 24 Dec: the copy has no who / when columns yet; fill last week's again
     return " · ".join(out) + f" · {time.time() - t0:.0f}s"
+
+
+def fill_who(days: int = 7) -> str:
+    """24 Dec (user): write who created / edited / uploaded the PO / edited the PO onto Indent_Lines for the
+    indents of the last `days` delivery days (from the sheet's own history). Never raises."""
+    from datetime import timedelta
+    try:
+        from core import who
+        from core.sheets import get_backend
+        since = (config.now_ist().date() - timedelta(days=days)).isoformat()
+        r = who.backfill(get_backend(), since=since)
+        return f"who: {r.get('indents', 0)} indents, {r.get('rows', 0)} rows from {since}"
+    except Exception as e:  # noqa: BLE001
+        return f"who not filled ({type(e).__name__}: {e})"

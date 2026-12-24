@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, masters, reports
+from core import config, indents, masters, reports, who
 from core.auth import User
 from core.pdf_report import sections_pdf, table_pdf
 from core.production_calc import (batching, delivery_dates, filter_lines, make_ready,
@@ -444,10 +444,11 @@ def _block_stamps(dem: pd.DataFrame) -> dict:
     if df is None or df.empty:
         return {}
     last: dict = {}
-    for r in df[df["status"].astype(str) == "Submitted"][["indent_id", "version", "submitted_at"]].to_dict("records"):
+    for r in df[df["status"].astype(str) == "Submitted"][["indent_id", "version", "submitted_at",
+                                                         "submitted_by"]].to_dict("records"):
         at = str(r["submitted_at"] or "")
-        if at > last.get(str(r["indent_id"]), ("", 0))[0]:
-            last[str(r["indent_id"])] = (at, int(r["version"] or 1))
+        if at > last.get(str(r["indent_id"]), ("", 0, ""))[0]:
+            last[str(r["indent_id"])] = (at, int(r["version"] or 1), str(r["submitted_by"] or ""))
     out = {}
     for (city, group), g in dem.groupby(["city", "group"], sort=False):
         ids = {i.strip() for s in g["indents"] for i in str(s).split(",") if i.strip()}
@@ -458,7 +459,8 @@ def _block_stamps(dem: pd.DataFrame) -> dict:
             when = datetime.fromisoformat(best[0]).strftime("%d %b, %I:%M %p").lstrip("0").replace(", 0", ", ")
         except ValueError:
             continue
-        out[f"{group} · {city}"] = ("Updated " if best[1] > 1 else "Placed ") + when
+        out[f"{group} · {city}"] = ("Updated " if best[1] > 1 else "Placed ") + when \
+            + (f" by {who.name_of(best[2])}" if best[2] else "")     # 24 Dec (user): who
     return out
 
 

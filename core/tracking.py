@@ -298,7 +298,10 @@ def grid(lines: pd.DataFrame, po: pd.DataFrame | None, day: str,
                                                                          in str(r["Status"]) else ""),
                              "po_kind": "bad",
                              "changed": True, "po_only": True})
-        edits = [ts_of[v] for v, g in vers[1:] if str(g["status"].iloc[0]) != "Frozen"]
+        # 24 Dec (user): only real changes count as edits (a PO upload / removal / End of POs never does)
+        edits = [ts_of[v] for v, g in vers[1:]
+                 if (str(g["change_note"].iloc[0]).startswith(("Edited by", "Date moved by"))
+                     if "change_note" in g.columns else str(g["status"].iloc[0]) != "Frozen")]
         blocks.append({"indent": iid, "customer": str(last["customer"]), "store": str(last["store"]),
                        "city": str(last["city"]), "status": str(last["status"]),
                        "entered": first_ts, "edited": edits, "frozen_at": frozen_at,
