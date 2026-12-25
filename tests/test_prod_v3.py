@@ -18,13 +18,14 @@ def test_line_base_packs_and_vendor_lots():
     assert v3.line_base({"cux_pack": "1Kg", "count_by": "vendor_lots", "boxes_moved": 3, "box_kg": 10}) == (30.0, "kg")
 
 
-def test_return_same_pack_fills_itself():
+def test_return_same_pack_is_typed_25_dec():
     line = {"stock_type": v3.RETURNS, "cux_pack": "5PC", "cux_packs": 40}            # 200 pcs came back
     d = {"conv": [{"pack": "2PC", "n": 20}, {"pack": "1Box", "n": 1, "per": 30}], "gt": 10, "dump": 5}
     c = v3.calc_pack(line, d)
-    assert c["base"] == 200 and c["conv"] == 70
-    assert c["same_packs"] == 23 and c["same"] == 115          # (200 - 70 - 15) // 5 = 23 packs
-    assert c["out"] == 200 and v3.state(c) == "ok"
+    assert c["base"] == 200 and c["conv"] == 70 and c["same_packs"] == 0      # nothing fills itself
+    d["same"] = 23
+    c = v3.calc_pack(line, d)
+    assert c["same"] == 115 and c["out"] == 200 and v3.state(c) == "ok"
     assert abs(c["eff"] - 185 / 200) < 1e-9
 
 

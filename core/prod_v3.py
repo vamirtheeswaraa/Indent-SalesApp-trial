@@ -277,12 +277,11 @@ def calc_pack(line: dict, d: dict) -> dict:
     conv = sum(conv_amount(c) for c in d.get("conv") or []) if _t(line.get("stock_type")) == RETURNS else 0.0
     gt, dump = num(d.get("gt")), num(d.get("dump"))
     typed = d.get("same") not in (None, "")
-    rest = max(0.0, base - conv - gt - dump)
-    same_packs = num(d.get("same")) if typed else math.floor(rest / q + 1e-9)
+    same_packs = num(d.get("same")) if typed else 0.0      # 25 Dec (user): typed only, no auto fill
     same = same_packs * q
     out = same + conv + gt + dump
     entered = typed or conv or gt or dump
-    return {"unit": u, "base": base, "same": same, "same_packs": same_packs, "auto": not typed, "conv": conv,
+    return {"unit": u, "base": base, "same": same, "same_packs": same_packs, "auto": False, "conv": conv,
             "gt": gt, "dump": dump, "out": out if entered else 0.0,
             "sum": (out / base if base else None) if entered else None,
             "eff": ((same + conv) / base if base else None) if entered else None}

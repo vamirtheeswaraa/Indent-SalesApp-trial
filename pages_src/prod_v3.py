@@ -515,17 +515,9 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
     st.markdown(f"<span class='v3-chip' style='background:#2563EB'>1 · Back to MT · same pack ({pack})</span>",
                 unsafe_allow_html=True)
     c = st.columns([1.2, 1, 1])
-    typed = c[0].toggle("Type it myself", key=f"v3p_{eid}_samet", value=d.get("same") not in (None, ""),
-                        help="Off: the packs fill themselves with what's left after the rows below.")
-    auto_box = None
-    if typed:
-        with c[1]:
-            v = _num_in(f"{pack} packs", f"v3p_{eid}_same", d.get("same"), whole=True)
-        d["same"] = v if v is not None else 0
-    else:
-        d["same"] = None
-        auto_box = c[1].empty()        # filled at the end, once the rows below are read
-    same_box = c[2].empty()
+    with c[0]:                          # 25 Dec (user): always typed, never filled by itself
+        d["same"] = _num_in(f"{pack} packs", f"v3p_{eid}_same", d.get("same"), whole=True)
+    same_box = c[1].empty()
     if ret:
         st.markdown("<span class='v3-chip' style='background:#0F766E'>2 · Converted to another pack</span>",
                     unsafe_allow_html=True)
@@ -564,9 +556,6 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
     with c[1]:
         d["dump"] = _num_in(f"Dump ({uw}){'' if ret else ' · rare'}", f"v3p_{eid}_dump", d.get("dump"))
     cn = v3.calc_pack(r, d)
-    if auto_box is not None:
-        auto_box.markdown(f"<div class='v3-l'>{pack} packs (auto: what's left)</div><div class='v3-ro'>"
-                          f"{cn['same_packs']:g}</div>", unsafe_allow_html=True)
     same_box.markdown(f"<div class='v3-l'>= {uw}</div><div class='v3-ro'>{cn['same']:,.4g}</div>",
                       unsafe_allow_html=True)
     if not base:
