@@ -7,4 +7,4 @@ def test_hidden_cities_12_dec():
     m = masters.Masters.__new__(masters.Masters)
     m.stores = pd.DataFrame({"City": ["PTP Bangalore", "PTP Nashik"], "Customer": ["A", "B"]})
     m.sku = pd.DataFrame({"City": ["PTP Trichy", "PTP Mumbai", "ptp  nashik"]})
-    assert m.cities() == ["PTP Bangalore", "PTP Mumbai"]
+    assert m.cities() == ["PTP Bangalore", "PTP Mumbai", "PTP Pune"]   # Pune after Mumbai (25 Dec)

@@ -34,6 +34,7 @@ def _key(s: str) -> str:
 
 
 HIDDEN_CITIES = ["PTP Nashik", "PTP Trichy"]   # 12 Dec (user): removed from the app
+EXTRA_CITIES = {"PTP Pune": "Mumbai"}   # 25 Dec (user): dispatch city before the sheet has rows for it
 
 
 @dataclass
@@ -85,8 +86,23 @@ class Masters:
         """Cities in the order they appear in the sheet (stores first). 12 Dec (user): cities in secret
         `hidden_cities` (default PTP Nashik, PTP Trichy) are left out everywhere; their sheet rows stay."""
         hidden = {_key(c) for c in (config.get("hidden_cities", HIDDEN_CITIES) or [])}
-        return [c for c in _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
-                if _key(c) not in hidden]
+        out = [c for c in _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+               if _key(c) not in hidden]
+        # 25 Dec (user): dispatch cities offered before the sheet has a row for them (secret `extra_cities`
+        # {city: city it is listed after}); once the sheet has the city, the sheet's place wins.
+        try:
+            extra = dict(config.get("extra_cities", EXTRA_CITIES) or {})
+        except (TypeError, ValueError):
+            extra = {}
+        have = {_key(c) for c in out}
+        if out:                                   # only next to real cities (an empty master stays empty)
+            for city, after in extra.items():
+                if _key(city) in have or _key(city) in hidden:
+                    continue
+                at = next((i + 1 for i, c in enumerate(out) if _key(after) and _key(after) in _key(c)), len(out))
+                out.insert(at, str(city))
+                have.add(_key(city))
+        return out
 
     def customers(self, city: str) -> list[str]:
         """Customers mapped for the city in the sheet (Customer List first,
