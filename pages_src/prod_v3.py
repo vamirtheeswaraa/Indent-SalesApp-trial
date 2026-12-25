@@ -397,7 +397,8 @@ def _saved(rows: list[dict], day, city: str, fac: str) -> None:
 # ======================================== Production Detail Process (new) ====================================
 def render_process(user: User) -> None:
     common.show_flash()
-    st.markdown(old.CSS + CSS, unsafe_allow_html=True)
+    from pages_src import processed2 as _p2     # 25 Dec (user): the same look as Production Detail Process
+    st.markdown(old.CSS + _p2.CSS + CSS, unsafe_allow_html=True)
     st.markdown("### Production Detail · new trial")
     _banner("Production Detail Process")
     try:
@@ -499,12 +500,29 @@ def _meta(r: dict) -> str:
 def _num_in(label: str, key: str, value, whole: bool = False):
     if key not in st.session_state:
         st.session_state[key] = None if value in (None, "") else (int(value) if whole else float(value))
+    # 25 Dec (user): the label is drawn like the read-only boxes' labels, so every box in a row lines up
+    st.markdown(f"<div class='p2-l'>{label}</div>", unsafe_allow_html=True)
     if whole:
-        return st.number_input(label, min_value=0, step=1, key=key, placeholder="0")
-    return st.number_input(label, min_value=0.0, step=1.0, key=key, format="%g", placeholder="0")
+        return st.number_input(label, min_value=0, step=1, key=key, placeholder="0", label_visibility="collapsed")
+    return st.number_input(label, min_value=0.0, step=1.0, key=key, format="%g", placeholder="0",
+                           label_visibility="collapsed")
+
+
+def _lock(col, label: str, text: str) -> None:
+    col.markdown(f"<div class='p2-l'>{label}</div><div class='p2-lock'>🔒 {text}</div>", unsafe_allow_html=True)
+
+
+def _ro(col, label: str, text: str, red: bool = False) -> None:
+    col.markdown(f"<div class='p2-l'>{label}</div><div class='p2-k'{' style=\"color:#B91C1C\"' if red else ''}>"
+                 f"{text}</div>", unsafe_allow_html=True)
+
+
+def _chip(text: str, colour: str) -> None:
+    st.markdown(f"<span class='p2-chip' style='background:{colour}'>{text}</span>", unsafe_allow_html=True)
 
 
 def _pack_body(r: dict, e: dict, eid: str, m) -> None:
+    """25 Dec (user): laid out like Production Detail Process: boxed sections, centred labels, aligned boxes."""
     d = e["detail"]
     pack = v3._t(r.get("cux_pack"))
     u, q = v3.pack_info(pack)
@@ -512,105 +530,138 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
     uw = v3.UNIT_WORD[unit]
     ret = v3._t(r.get("stock_type")) == v3.RETURNS
     d.setdefault("conv", [])
-    st.markdown(f"<span class='v3-chip' style='background:#2563EB'>1 · Back to MT · same pack ({pack})</span>",
-                unsafe_allow_html=True)
-    c = st.columns([1.2, 1, 1])
-    with c[0]:                          # 25 Dec (user): always typed, never filled by itself
-        d["same"] = _num_in(f"{pack} packs", f"v3p_{eid}_same", d.get("same"), whole=True)
-    same_box = c[1].empty()
-    if ret:
-        st.markdown("<span class='v3-chip' style='background:#0F766E'>2 · Converted to another pack</span>",
-                    unsafe_allow_html=True)
-        city_packs = v3.customer_packs(m.sku, v3._t(r.get("city")), v3._t(r.get("parent_sku")))
-        opts = [p for p in v3.sort_packs(city_packs + ["1Box"])
-                if p != pack and v3.pack_info(p)[0] in (u, "box")]
-        for i, cv in enumerate(d["conv"]):
-            cc = st.columns([0.3, 1.3, 1, 1, 1, 0.4], vertical_alignment="bottom")
-            cc[0].markdown(f"<div class='v3-ro' style='justify-content:center'>{i + 1}</div>", unsafe_allow_html=True)
-            k = f"v3p_{eid}_cv{i}"
-            if st.session_state.get(f"{k}_p") not in opts:
-                st.session_state[f"{k}_p"] = cv.get("pack") if cv.get("pack") in opts else None
-            cv["pack"] = cc[1].selectbox("Made into", opts, key=f"{k}_p", index=None, placeholder="Pick…") or ""
-            cu = v3.pack_info(cv["pack"])[0] if cv["pack"] else ""
-            with cc[2]:
-                cv["n"] = _num_in("No. of boxes" if cu == "box" else "No. of packs", f"{k}_n", cv.get("n"),
-                                  whole=True)
-            if cu == "box":
-                with cc[3]:
-                    cv["per"] = _num_in("Kg / box" if u == "kg" else "Pcs / box", f"{k}_per", cv.get("per"))
-            cc[4].markdown(f"<div class='v3-l'>= {uw}</div><div class='v3-ro'>{v3.conv_amount(cv):,.4g}</div>",
-                           unsafe_allow_html=True)
-            if cc[5].button("✕", key=f"{k}_rm"):
-                d["conv"].pop(i)
-                for s in ("_p", "_n", "_per"):
-                    st.session_state.pop(f"{k}{s}", None)
-                st.rerun(scope="fragment")
-        if st.button("＋ Convert some into another pack (e.g. 5Pc → 2Pc / 3Pc / Box)", key=f"v3p_{eid}_cvadd"):
-            d["conv"].append({"pack": "", "n": None, "per": None})
-            st.rerun(scope="fragment")
-    st.markdown(f"<span class='v3-chip' style='background:#475569'>{3 if ret else 2} · Not for MT</span>",
-                unsafe_allow_html=True)
-    c = st.columns(2)
-    with c[0]:
-        d["gt"] = _num_in(f"GT stock ({uw})", f"v3p_{eid}_gt", d.get("gt"))
-    with c[1]:
-        d["dump"] = _num_in(f"Dump ({uw}){'' if ret else ' · rare'}", f"v3p_{eid}_dump", d.get("dump"))
-    cn = v3.calc_pack(r, d)
-    same_box.markdown(f"<div class='v3-l'>= {uw}</div><div class='v3-ro'>{cn['same']:,.4g}</div>",
-                      unsafe_allow_html=True)
-    if not base:
-        st.caption("Nothing came back on this line.")
+    with st.container(key=f"p2i_{eid}"):
+        with st.container(key=f"p2mt_{eid}"):
+            _chip(f"1 · Back to MT · same pack ({pack})", "#2563EB")
+            c = st.columns([0.4, 1.1, 1.4, 1.4, 1.1, 0.5])
+            c[0].markdown("<div class='p2-no'>1</div>", unsafe_allow_html=True)
+            _ro(c[1], "Customer lot", pack)
+            with c[2]:                  # 25 Dec (user): always typed, never filled by itself
+                d["same"] = _num_in(f"MT Ready ({'boxes' if u == 'box' else 'packs'})", f"v3p_{eid}_same",
+                                    d.get("same"), whole=True)
+            same_box = c[4].empty()
+            _lock(c[3], f"MT Ready ({uw})", "Packs only")
+        if ret:
+            with st.container(key=f"p2mt_{eid}_cv"):
+                _chip("2 · Converted to another pack", "#0F766E")
+                city_packs = v3.customer_packs(m.sku, v3._t(r.get("city")), v3._t(r.get("parent_sku")))
+                opts = [p for p in v3.sort_packs(city_packs + ["1Box"])
+                        if p != pack and v3.pack_info(p)[0] in (u, "box")]
+                for i, cv in enumerate(d["conv"]):
+                    cc = st.columns([0.4, 1.1, 1.4, 1.4, 1.1, 0.5])
+                    cc[0].markdown(f"<div class='p2-no'>{i + 1}</div>", unsafe_allow_html=True)
+                    k = f"v3p_{eid}_cv{i}"
+                    if st.session_state.get(f"{k}_p") not in opts:
+                        st.session_state[f"{k}_p"] = cv.get("pack") if cv.get("pack") in opts else None
+                    cc[1].markdown("<div class='p2-l'>Made into</div>", unsafe_allow_html=True)
+                    cv["pack"] = cc[1].selectbox("Made into", opts, key=f"{k}_p", index=None,
+                                                 placeholder="Choose…", label_visibility="collapsed") or ""
+                    cu = v3.pack_info(cv["pack"])[0] if cv["pack"] else ""
+                    if cv["pack"]:
+                        with cc[2]:
+                            cv["n"] = _num_in("No. of boxes" if cu == "box" else "No. of packs", f"{k}_n",
+                                              cv.get("n"), whole=True)
+                        if cu == "box":
+                            with cc[3]:
+                                cv["per"] = _num_in("Kg / box" if u == "kg" else "Pcs / box", f"{k}_per",
+                                                    cv.get("per"))
+                        else:
+                            _lock(cc[3], "Per box", "Boxes only")
+                    else:
+                        _lock(cc[2], "No. of packs", "Choose the pack")
+                        _lock(cc[3], "Per box", "Choose the pack")
+                    _ro(cc[4], f"= {uw}", f"{v3.conv_amount(cv):,.4g}")
+                    cc[5].markdown("<div class='p2-l'>&nbsp;</div>", unsafe_allow_html=True)
+                    if cc[5].button("✕", key=f"{k}_rm", help="Remove this row"):
+                        d["conv"].pop(i)
+                        for sfx in ("_p", "_n", "_per"):
+                            st.session_state.pop(f"{k}{sfx}", None)
+                        st.rerun(scope="fragment")
+                with st.container(key=f"p2add_{eid}_cv"):
+                    if st.button("＋ Convert some into another pack (e.g. 5Pc → 2Pc / 3Pc / Box)",
+                                 key=f"v3p_{eid}_cvadd", width="stretch"):
+                        d["conv"].append({"pack": "", "n": None, "per": None})
+                        st.rerun(scope="fragment")
+        with st.container(key=f"p2tb_{eid}"):
+            _chip(f"{3 if ret else 2} · Not for MT", "#475569")
+            cols = st.columns(3)
+            with cols[0]:
+                st.markdown("<div class='p2-sub' style='color:#9F1239'>GT Stock</div>", unsafe_allow_html=True)
+                d["gt"] = _num_in(f"GT ({uw})", f"v3p_{eid}_gt", d.get("gt"))
+            with cols[1]:
+                st.markdown("<div class='p2-sub' style='color:#5B21B6'>Dump</div>", unsafe_allow_html=True)
+                d["dump"] = _num_in(f"Dump ({uw}){'' if ret else ' · rare'}", f"v3p_{eid}_dump", d.get("dump"))
+        cn = v3.calc_pack(r, d)
+        _ro(same_box, f"= {uw}", f"{cn['same']:,.4g}")
+        if not base:
+            st.caption("Nothing came back on this line.")
 
 
 def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
+    """25 Dec (user): the same look as Production Detail Process."""
     d = e["detail"]
     d.setdefault("rows", [{"pack": "", "n": None}])
     packs = v3.sort_packs(v3.customer_packs(m.sku, v3._t(r.get("city")), v3._t(r.get("parent_sku"))) + ["1Box"])
-    st.markdown("<span class='v3-chip' style='background:#2563EB'>1 · MT Ready by customer pack</span>",
-                unsafe_allow_html=True)
-    used = {x.get("pack") for x in d["rows"] if x.get("pack")}
-    for i, row in enumerate(d["rows"]):
-        k = f"v3p_{eid}_r{i}"
-        opts = [p for p in packs if p == row.get("pack") or p not in used]
-        if st.session_state.get(f"{k}_p") not in opts:
-            st.session_state[f"{k}_p"] = row.get("pack") if row.get("pack") in opts else None
-        cc = st.columns([0.3, 1.3, 1.2, 1.2, 0.4], vertical_alignment="bottom")
-        cc[0].markdown(f"<div class='v3-ro' style='justify-content:center'>{i + 1}</div>", unsafe_allow_html=True)
-        row["pack"] = cc[1].selectbox("Customer pack", opts, key=f"{k}_p", index=None, placeholder="Pick…") or ""
-        pu = v3.pack_info(row["pack"])[0] if row["pack"] else ""
-        if row["pack"]:
-            with cc[2]:
-                row["n"] = _num_in("MT Ready (boxes)" if pu == "box" else "MT Ready (packs)", f"{k}_n", row.get("n"),
-                                   whole=True)
-            kg = v3.mt_kg(r, row["pack"], row.get("n"))
-            cc[3].markdown(f"<div class='v3-l'>MT kg</div><div class='v3-ro'>"
-                           f"{'Needs Pcs/box' if kg is None else f'{kg:,.1f} kg'}</div>", unsafe_allow_html=True)
-        if len(d["rows"]) > 1 and cc[4].button("✕", key=f"{k}_rm"):
-            d["rows"].pop(i)
-            for s in ("_p", "_n"):
-                st.session_state.pop(f"{k}{s}", None)
-            st.rerun(scope="fragment")
-    if st.button("＋ Add customer pack", key=f"v3p_{eid}_radd", disabled=not all(x.get("pack") for x in d["rows"])):
-        d["rows"].append({"pack": "", "n": None})
-        st.rerun(scope="fragment")
-    st.markdown("<span class='v3-chip' style='background:#475569'>2 · For the whole table (once)</span>",
-                unsafe_allow_html=True)
     a, pcs = v3.num(r.get("box_kg")), v3.num(r.get("pcs_per_box"))
-    st.markdown("<div class='pa-sub' style='color:#1E3A8A'>Back to vendor lot · graded and boxed again "
-                "(sheet column W)</div>", unsafe_allow_html=True)
-    c = st.columns(3)
-    with c[0]:
-        d["left_box"] = _num_in(f"Boxes ({a:g} kg)", f"v3p_{eid}_lb", d.get("left_box"), whole=True)
-    with c[1]:
-        d["left_kg"] = _num_in("Loose kg", f"v3p_{eid}_lk", d.get("left_kg"))
-    for title, colr, kgk, pck in (("GT Stock", "#9F1239", "gt_kg", "gt_pcs"), ("Dump", "#5B21B6", "dump_kg", "dump_pcs")):
-        st.markdown(f"<div class='pa-sub' style='color:{colr}'>{title}</div>", unsafe_allow_html=True)
-        c = st.columns(3)
-        with c[0]:
-            d[kgk] = _num_in("Kg", f"v3p_{eid}_{kgk}", d.get(kgk))
-        if pcs:
+    with st.container(key=f"p2i_{eid}"):
+        with st.container(key=f"p2mt_{eid}"):
+            _chip("1 · MT Ready by customer lot", "#2563EB")
+            used = {x.get("pack") for x in d["rows"] if x.get("pack")}
+            for i, row in enumerate(d["rows"]):
+                k = f"v3p_{eid}_r{i}"
+                opts = [p for p in packs if p == row.get("pack") or p not in used]
+                if st.session_state.get(f"{k}_p") not in opts:
+                    st.session_state[f"{k}_p"] = row.get("pack") if row.get("pack") in opts else None
+                cc = st.columns([0.4, 1.1, 1.4, 1.4, 1.1, 0.5])
+                cc[0].markdown(f"<div class='p2-no'>{i + 1}</div>", unsafe_allow_html=True)
+                cc[1].markdown("<div class='p2-l'>Customer lot</div>", unsafe_allow_html=True)
+                row["pack"] = cc[1].selectbox("Customer lot", opts, key=f"{k}_p", index=None,
+                                              placeholder="Choose…", label_visibility="collapsed",
+                                              format_func=lambda p: f"{p} · {a:g} kg" if
+                                              v3.pack_info(p)[0] == "box" and a else p) or ""
+                pu = v3.pack_info(row["pack"])[0] if row["pack"] else ""
+                if row["pack"]:
+                    with cc[2]:
+                        row["n"] = _num_in("MT Ready (boxes)" if pu == "box" else "MT Ready (packs)", f"{k}_n",
+                                           row.get("n"), whole=True)
+                    _lock(cc[3], "MT Ready (kg)", "Packs only")
+                    kg = v3.mt_kg(r, row["pack"], row.get("n"))
+                    _ro(cc[4], "MT kg", "Needs Pcs/box" if kg is None else f"{kg:,.1f} kg", red=kg is None)
+                else:
+                    _lock(cc[2], "MT Ready (packs)", "Choose the lot")
+                    _lock(cc[3], "MT Ready (kg)", "Choose the lot")
+                    _ro(cc[4], "MT kg", "0.0 kg")
+                if len(d["rows"]) > 1:
+                    cc[5].markdown("<div class='p2-l'>&nbsp;</div>", unsafe_allow_html=True)
+                    if cc[5].button("✕", key=f"{k}_rm", help="Remove this customer lot"):
+                        d["rows"].pop(i)
+                        for sfx in ("_p", "_n"):
+                            st.session_state.pop(f"{k}{sfx}", None)
+                        st.rerun(scope="fragment")
+            ready = all(x.get("pack") for x in d["rows"])
+            with st.container(key=f"p2add_{eid}"):
+                if st.button("＋ Add customer lot", key=f"v3p_{eid}_radd", width="stretch", disabled=not ready,
+                             help=None if ready else "Pick the customer lot above first"):
+                    d["rows"].append({"pack": "", "n": None})
+                    st.rerun(scope="fragment")
+        with st.container(key=f"p2tb_{eid}"):
+            _chip("2 · For the whole table (once)", "#475569")
+            st.markdown("<div class='p2-sub' style='color:#1E3A8A'>Back to vendor lot · graded and boxed again</div>",
+                        unsafe_allow_html=True)
+            c = st.columns(3)
+            with c[0]:
+                d["left_box"] = _num_in(f"Boxes ({a:g} kg)", f"v3p_{eid}_lb", d.get("left_box"), whole=True)
             with c[1]:
-                d[pck] = _num_in("Pcs", f"v3p_{eid}_{pck}", d.get(pck), whole=True)
+                d["left_kg"] = _num_in("Loose kg", f"v3p_{eid}_lk", d.get("left_kg"))
+            for title, colr, kgk, pck in (("GT Stock", "#9F1239", "gt_kg", "gt_pcs"),
+                                          ("Dump", "#5B21B6", "dump_kg", "dump_pcs")):
+                st.markdown(f"<div class='p2-sub' style='color:{colr}'>{title}</div>", unsafe_allow_html=True)
+                c = st.columns(3)
+                with c[0]:
+                    d[kgk] = _num_in("Kg", f"v3p_{eid}_{kgk}", d.get(kgk))
+                if pcs:
+                    with c[1]:
+                        d[pck] = _num_in("Pcs", f"v3p_{eid}_{pck}", d.get(pck), whole=True)
 
 
 def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
@@ -621,11 +672,11 @@ def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
     c = v3.calc(r, d)
     s = v3.state(c)
     if vendor and c["used"] <= 0:
-        st.markdown(f"<div class='v3-note' style='background:#EEF5FB;color:#0C447C'>All "
+        st.markdown(f"<div class='p2-note' style='background:#EEF5FB;color:#0C447C'>All "
                     f"{v3.num(r.get('boxes_moved')):g} boxes were returned full · nothing to process on this lot."
                     "</div>", unsafe_allow_html=True)
     elif vendor and c["base"] <= 0 and c["left"] > 0:
-        st.markdown(f"<div class='v3-note' style='background:#FCEBEB;color:#791F1F'>Back to vendor lot "
+        st.markdown(f"<div class='p2-note' style='background:#FCEBEB;color:#791F1F'>Back to vendor lot "
                     f"({c['left']:,.1f} kg) is more than the {c['used']:,.1f} kg taken to the table. Check the boxes."
                     "</div>", unsafe_allow_html=True)
     else:
@@ -642,17 +693,17 @@ def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
             conv = f" · converted {c['conv']:,.4g}" if ret else ""
             parts = f"same pack {c['same']:,.4g}{conv} · GT {c['gt']:,.4g} · Dump {c['dump']:,.4g} {unit}"
         w = 0 if c["sum"] is None else min(c["sum"], 1) * 100
-        st.markdown(f"<div class='v3-sum' style='background:{bg};color:{fg}'><div class='r'><span>Sum check · {head}"
+        st.markdown(f"<div class='p2-sum' style='background:{bg};color:{fg}'><div><span>Sum check · {head}"
                     f"</span><span>{c['out']:,.4g} of {c['base']:,.4g} {unit} · "
-                    f"{'–' if s == 'empty' else v3.pct(c['sum'])}</span></div><div class='v3-bar'><div style='width:"
-                    f"{w:.0f}%;background:{fg}'></div></div><div class='r' style='font-weight:600'><span>Efficiency "
+                    f"{'–' if s == 'empty' else v3.pct(c['sum'])}</span></div><div class='p2-bar'><div style='width:"
+                    f"{w:.0f}%;background:{fg}'></div></div><div style='font-weight:600'><span>Efficiency "
                     f"{'–' if s == 'empty' else v3.pct(c['eff'])}</span><span>{parts}</span></div></div>",
                     unsafe_allow_html=True)
         if s == "over":
-            st.markdown(f"<div class='v3-note' style='background:#FCEBEB;color:#791F1F'>Can't save or submit · "
+            st.markdown(f"<div class='p2-note' style='background:#FCEBEB;color:#791F1F'>Can't save or submit · "
                         f"{v3.pct(c['sum'])}. It can't be more than 102%.</div>", unsafe_allow_html=True)
         elif s == "low":
-            st.markdown(f"<div class='v3-note' style='background:#FAEEDA;color:#633806'>{c['base'] - c['out']:,.4g} "
+            st.markdown(f"<div class='p2-note' style='background:#FAEEDA;color:#633806'>{c['base'] - c['out']:,.4g} "
                         f"{unit} not accounted yet (target 97–102%).</div>", unsafe_allow_html=True)
     b = st.columns([1, 2])
     save = b[0].button("Save", key=f"v3p_{eid}_save", width="stretch")
