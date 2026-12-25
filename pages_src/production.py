@@ -190,7 +190,7 @@ def render(user: User) -> None:
     show = common.numbered(prod if prod["Variety"].astype(bool).any() else prod.drop(columns=["Variety"]))
     _estimate_new(all_lines, m, label)
     _next_day(m)
-    gaps = not_in_base(all_lines, m)
+    gaps = not_in_base(all_lines, m) if user.is_full_owner else pd.DataFrame()   # 25 Dec: Creators only
     if not gaps.empty:
         with st.expander(f"⚠️ {len(gaps)} SKU name(s) have an indent but no mapping yet (not in the New "
                          "tab, or their spec is still empty): they show as \"not in New tab\" / \"mapping not "
@@ -675,7 +675,9 @@ def render_batching(user: User) -> None:
         st.markdown(f"<p class='bat-h'>{escape(head)}<span class='est-ts'>{escape(_fmt_date(day))}</span></p>"
                     + _batch_html(tab), unsafe_allow_html=True)
     # 25 Dec (user): the "Take from · warehouse" editor is off this page (its code and the Take_From tab stay)
-    if m.has_prod_base:
+    if not user.is_full_owner:          # 25 Dec (user): the mapping warning is for Creators only
+        pass
+    elif m.has_prod_base:
         gaps = not_in_base(lines, m)
         if not gaps.empty:
             with st.expander(f"⚠️ {len(gaps)} SKU name(s) are not in the New tab: their spec shows as "
