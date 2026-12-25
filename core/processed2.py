@@ -355,7 +355,8 @@ def publish(backend=None, cities=None) -> int:
         from core import indents
         from core import prod_actual as pa
         b = backend or indents.get_backend()
-        rows = track_rows(pa.read(b), read(b))
+        from core import prod_v3      # 25 Dec: the new pages' vendor lots too
+        rows = track_rows(*prod_v3.as_old(b, pa.read(b), read(b)))
         b.replace_tab(TRACK_TAB, [TRACK_HEAD] + rows)
         try:                                   # 4 Dec (user): also the team's "Auto" tab (BLR_Production Actual Master)
             from core import auto_sheet
@@ -373,7 +374,8 @@ def _publish_job(backend, cities):
         from core import indents
         from core import prod_actual as pa
         b = backend or indents.get_backend()
-        b.replace_tab(TRACK_TAB, [TRACK_HEAD] + track_rows(pa.read(b), read(b)))
+        from core import prod_v3      # 25 Dec: the new pages' vendor lots too
+        b.replace_tab(TRACK_TAB, [TRACK_HEAD] + track_rows(*prod_v3.as_old(b, pa.read(b), read(b))))
     except Exception:  # noqa: BLE001
         pass
     if not getattr(config, "trial_copy", lambda: False)():

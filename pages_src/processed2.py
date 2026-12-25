@@ -670,8 +670,8 @@ def render_tracking(user: User) -> None:
     st.markdown("### Production Summary")
     try:
         m = masters.load_masters()
-        lots = pa.read()
-        saved = p2.read()
+        from core import prod_v3      # 25 Dec (user): the new pre-production pages' vendor lots too
+        lots, saved = prod_v3.as_old(None, pa.read(), p2.read())
     except SheetError as e:
         common.sheet_error(e, "Could not load.")
         return

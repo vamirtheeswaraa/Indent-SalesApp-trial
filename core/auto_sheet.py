@@ -168,8 +168,10 @@ def publish(backend=None, cities=None) -> str:
         if client is None or not sheet_id():
             return "skipped: no Google connection"
         client = accounts.client_for(sheet_id(), client)     # 17 Dec: second account when listed (core/accounts.py)
-        data = rows(pa.read(b), p2.read(b))
-        cat = cat_rows(pa.read(b), p2.read(b))
+        from core import prod_v3      # 25 Dec: the new pre-production pages' vendor lots too
+        lots_, saved_ = prod_v3.as_old(b, pa.read(b), p2.read(b))
+        data = rows(lots_, saved_)
+        cat = cat_rows(lots_, saved_)
 
         def resolve():
             ss, ws = _worksheet(client)
@@ -389,7 +391,8 @@ def publish_new(backend=None, cities=None) -> str:
         client = getattr(b, "client", None)
         if client is None:
             return "skipped: no Google connection"
-        lots, saved = pa.read(b), p2.read(b)
+        from core import prod_v3      # 25 Dec: the new pre-production pages' vendor lots too
+        lots, saved = prod_v3.as_old(b, pa.read(b), p2.read(b))
     except Exception as e:  # noqa: BLE001
         return f"error {type(e).__name__}: {e}"
     notes = []
@@ -414,4 +417,45 @@ def publish_new(backend=None, cities=None) -> str:
             notes.append(f"{word}: {len(data)} rows")
         except Exception as e:  # noqa: BLE001 - e.g. the sheet is not shared with the app yet
             notes.append(f"{word}: error {type(e).__name__}: {e}")
+        try:                     # 25 Dec (user): Returns / MT Ready Leftover in their own tab of the same file
+            notes.append(f"{word} returns: {publish_returns(b, use, t['id'], word)} rows")
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"{word} returns: error {type(e).__name__}: {e}")
     return "; ".join(notes) or "no targets"
+
+
+def _returns_tab(ss):
+    from core import prod_v3
+    try:
+        return ss.worksheet(prod_v3.RETURNS_TAB)
+    except Exception:  # noqa: BLE001 - first time: make it with its heads
+        ws = ss.add_worksheet(prod_v3.RETURNS_TAB, rows=1000, cols=len(prod_v3.RETURNS_HEAD))
+        end = chr(ord("A") + len(prod_v3.RETURNS_HEAD) - 1)
+        ws.update(f"A1:{end}1", [prod_v3.RETURNS_HEAD], value_input_option="RAW")
+        ws.format("1:1", {"textFormat": {"bold": True}, "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE",
+                          "horizontalAlignment": "CENTER", "backgroundColor": {"red": 0.89, "green": 0.94,
+                                                                                 "blue": 0.98}})
+        ws.freeze(rows=1)
+        return ws
+
+
+def publish_returns(backend, client, sheet: str, word: str) -> int:
+    """25 Dec (user): rewrite row 2 down of the city's "Auto Returns" tab (Returns + MT Ready Leftover lines of
+    the new Inventory Taken page, with their Production Detail result)."""
+    from core import prod_v3
+    data = prod_v3.returns_rows(backend, word)
+    if not data:              # nothing to write: the sheet is not opened and no tab is made
+        return 0
+    last = chr(ord("A") + len(prod_v3.RETURNS_HEAD) - 1)
+
+    def apply(ws, data=data):
+        need = len(data) + 2
+        if ws.row_count < need:
+            ws.add_rows(need - ws.row_count)
+        ws.batch_clear([f"A2:{last}{max(ws.row_count, need)}"])
+        if data:
+            ws.update(f"A2:{last}{len(data) + 1}", data, value_input_option="USER_ENTERED")
+
+    handles.run(("auto_ret", id(client), sheet, prod_v3.RETURNS_TAB),
+                lambda: _returns_tab(client.open_by_key(sheet)), apply)
+    return len(data)

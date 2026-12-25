@@ -1663,3 +1663,25 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Cux City pills in every city** (`delivery._customer_city_box(hdr, m)`): a city in secret `customer_cities` keeps its
   list (Mumbai: Mumbai, Ahmedabad, Pune); every other city shows its own city first (the default) and then the other
   cities. Another city makes the indent inter-city as in Mumbai (Batching sheet "<store> → <city>", Take from).
+
+### 25 Dec night (user, TRIAL): the new pre-production pages replace the old two; their data reaches the summary
+
+- Trial menu **Pre-production** = Inventory Taken (Pre Prod) (`/preprod-new`), Production Detail
+  (`/production-detail-new`), Production Summary. Pre-Production Actual / Production Detail Process are out of the menu
+  (code + tabs Production_Actual / Processed_Table untouched; old addresses go to the landing page). Switch `prod_v3_on`.
+- **Vendor lots of the new pages feed everything the old ones fed** (`prod_v3.as_old`: PreProd_V3 vendor lines -> rows
+  shaped like Production_Actual, net boxes as B, Dispatch Facility as `taken_from`; newest Process_V3 save -> a
+  Processed_Table-like snapshot): Production Summary (page), Production_Tracking_2, Bangalore "Auto Production Summary",
+  every city's "Auto" / "Auto New" (`auto_sheet.publish` / `publish_new`). The trial never writes the teams' production
+  sheets (`trial_copy`), so the Auto tabs fill only on live. A save on the new pages calls `processed2.publish_soon`.
+- **Returns + MT Ready Leftover** do not go to "Auto": they go to a new tab **"Auto Returns"** in the same city
+  production file (`prod_v3.RETURNS_HEAD`, `returns_rows`, `auto_sheet.publish_returns`; made on first write, only when
+  the city has such lines).
+- Inventory Taken: Type order Unused Vendor Lot / MT Ready Leftover / Returns (green highlight); customer packs per
+  fruit from the production sheets (`prod_v3.CUSTOMER_LOTS`, secret `customer_lots`); Blueberry 1 Punnet / 1 Tray
+  (12 punnets); 1Box / 1Tray as a customer pack (kg per box; Avocado tray in pcs); no Count by switch; Garlic hidden
+  (`preprod_hidden_fruits`). Production Detail: same look as Production Detail Process; nothing filled by itself.
+- Same day, trial: Upload PO only on the Upload PO page; Batching sheet one block per delivery point (Production-sheet
+  look, Facility column, no Take-from editor); mapping warnings Creators only; Cux City = own city (+ Vijayawada for
+  Hyderabad); PTP Pune (Waykar; Swiggy, Zomato, Zepto, Reliance); Coimbatore Sulur; SL Veggies (only its customer;
+  SL Veggies / Ratnadeep points). **All of today's trial changes go to live only on the user's go-ahead.**

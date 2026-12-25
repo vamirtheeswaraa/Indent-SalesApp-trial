@@ -271,6 +271,7 @@ def add_line(backend, entry: dict, user: str) -> dict:
            "deleted": ""}
     _backend(backend).append_dicts(PREPROD_V3, [row])
     _clear()
+    _publish(backend, {_t(row.get("city"))})
     return row
 
 
@@ -292,6 +293,7 @@ def change_lines(backend, changes: dict[str, dict], user: str) -> int:
             b.update_cells(PREPROD_V3, row_no, changes[eid])
             n += 1
     _clear()
+    _publish(b, None)
     return n
 
 
@@ -323,6 +325,17 @@ def save_process(backend, line: dict, detail: dict, comment: str, status: str, u
         "entry_id": _t(line.get("entry_id")), "stock_type": _t(line.get("stock_type")), "status": status,
         "comment": _t(comment), "detail": json.dumps(detail, separators=(",", ":"))}])
     _clear()
+    _publish(backend, {_t(line.get("city"))})
+
+
+def _publish(backend, cities) -> None:
+    """25 Dec (user): a save here also refreshes Production_Tracking_2 and the city's production tabs
+    ("Auto" / "Auto New", "Auto Returns"; live only), in the background, at most once a minute."""
+    try:
+        from core import processed2 as p2
+        p2.publish_soon(_backend(backend), cities)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _clear() -> None:
@@ -424,3 +437,109 @@ def submit_block(c: dict, comment: str, line: dict | None = None) -> str:
 
 def pct(v) -> str:
     return "–" if v is None else f"{v * 100:.1f}%"
+
+
+# ---- 25 Dec (user): the new pages feed Production Summary and the production "Auto" tabs --------------------
+def _vendor_as_old(r: dict) -> dict:
+    """A vendor-lot line in the shape of a Production_Actual row (net boxes = taken - returned untouched)."""
+    return {"entry_id": f"v3-{_t(r.get('entry_id'))}", "saved_at": _t(r.get("saved_at")),
+            "saved_by": _t(r.get("saved_by")), "production_date": _t(r.get("production_date"))[:10],
+            "city": _t(r.get("city")), "parent_sku": _t(r.get("parent_sku")), "origin": _t(r.get("origin")),
+            "variety": _t(r.get("variety")), "brand": _t(r.get("brand")), "size": _t(r.get("size")),
+            "box_kg": _t(r.get("box_kg")), "pcs_per_box": _t(r.get("pcs_per_box")),
+            "table_no": _t(r.get("table_no")), "boxes_moved": f"{net_boxes(r):g}", "stock_type": VENDOR,
+            "executive": _t(r.get("executive")), "taken_from": _t(r.get("facility")), "lot_no": "", "loose_pcs": ""}
+
+
+def _process_as_old(r: dict, saved: dict) -> list[dict]:
+    """The newest Production Detail save of a vendor lot as a Processed_Table snapshot (mt rows + table row)."""
+    from core import processed2 as p2
+    old = _vendor_as_old(r)
+    d = saved.get("detail") or {}
+    base = {"save_id": f"v3-{_t(r.get('entry_id'))}", "saved_at": saved.get("saved_at") or "",
+            "saved_by": saved.get("saved_by") or "", "production_date": old["production_date"], "city": old["city"],
+            "item_key": p2.item_key(old), "table_no": old["table_no"], "parent_sku": old["parent_sku"],
+            "variety": old["variety"], "size": old["size"], "origin": old["origin"], "brand": old["brand"],
+            "status": "submitted" if saved.get("status") == "submitted" else "draft", "executive": old["executive"]}
+    out = []
+    for ln in d.get("rows") or []:
+        pack, n = _t(ln.get("pack")), num(ln.get("n"))
+        if not pack or not n:
+            continue
+        unit = p2.lot_unit(pack)
+        if unit in ("PC", "Pack") and pack_info(pack)[0] != "punnet" and "tray" not in pack.lower():
+            out.append({**base, "kind": "mt", "cux_lot": pack, "mt_packs": n, "mt_loose_kg": 0.0})
+        else:
+            out.append({**base, "kind": "mt", "cux_lot": pack, "mt_packs": 0.0,
+                        "mt_loose_kg": mt_kg(r, pack, n) or 0.0})
+    out.append({**base, "kind": "table", "cux_lot": "",
+                **{f: num(d.get(f)) for f in ("left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs",
+                                              "dump_kg", "dump_pcs")},
+                "comment": saved.get("comment") or ""})
+    return out
+
+
+def as_old(backend=None, lots: pd.DataFrame | None = None, saved: pd.DataFrame | None = None):
+    """(lots, saved) of the old pages with the new pages' vendor lots added in the same shape, so Production
+    Summary, Production_Tracking_2 and the city "Auto" tabs read both. Returns / MT Leftover are left out (they
+    go to the separate "Auto Returns" tab). Never raises: on an error the old data comes back unchanged."""
+    from core import processed2 as p2
+    from core import prod_actual as pa
+    b = _backend(backend)
+    lots = pa.read(b) if lots is None else lots
+    saved = p2.read(b) if saved is None else saved
+    try:
+        lines = read_lines(b)
+        if lines.empty or "stock_type" not in lines.columns:
+            return lots, saved
+        vend = lines[lines["stock_type"].astype(str) == VENDOR].to_dict("records")
+        if not vend:
+            return lots, saved
+        proc = latest(read_process(b))
+        new_lots = pd.DataFrame([_vendor_as_old(r) for r in vend])
+        snaps = [x for r in vend if _t(r.get("entry_id")) in proc
+                 for x in _process_as_old(r, proc[_t(r.get("entry_id"))])]
+        lots2 = pd.concat([lots, new_lots], ignore_index=True) if lots is not None and not lots.empty else new_lots
+        if snaps:
+            new_saved = pd.DataFrame(snaps)
+            saved = pd.concat([saved, new_saved], ignore_index=True) if saved is not None and not saved.empty \
+                else new_saved
+        return lots2, saved
+    except Exception:  # noqa: BLE001
+        return lots, saved
+
+
+RETURNS_TAB = "Auto Returns"
+RETURNS_HEAD = ["Production Date", "City", "Dispatch Facility", "Type", "Parent SKU", "Customer pack",
+                "Count", "Unit", "Came back / left over", "Back to MT (same pack)", "Converted to other packs",
+                "GT", "Dump", "Sum check %", "MT efficiency %", "Status", "Executive", "Table #", "Comments",
+                "Entered at", "Entered by"]
+
+
+def returns_rows(backend=None, city_word: str = "") -> list[list]:
+    """25 Dec (user): Returns and MT Ready Leftover lines, one row each, for the "Auto Returns" tab."""
+    b = _backend(backend)
+    lines = read_lines(b)
+    if lines.empty or "stock_type" not in lines.columns:
+        return []
+    proc = latest(read_process(b))
+    out = []
+    recs = lines[lines["stock_type"].astype(str).isin([RETURNS, LEFTOVER])].to_dict("records")
+    recs.sort(key=lambda r: (_t(r.get("production_date")), _t(r.get("city")), _t(r.get("saved_at"))))
+    for r in recs:
+        if city_word and city_word.casefold() not in _t(r.get("city")).casefold():
+            continue
+        s = proc.get(_t(r.get("entry_id")), {})
+        base, unit = line_base(r)
+        c = calc_pack(r, s.get("detail") or {})
+        count = num(r.get("cux_packs"))
+        out.append([_t(r.get("production_date"))[:10], _t(r.get("city")), _t(r.get("facility")),
+                    _t(r.get("stock_type")), _t(r.get("parent_sku")), _t(r.get("cux_pack")),
+                    round(count, 2), UNIT_WORD.get(unit, unit), round(base, 2), round(c["same"], 2),
+                    round(c["conv"], 2), round(c["gt"], 2), round(c["dump"], 2),
+                    round(c["sum"] * 100, 1) if c["sum"] is not None else "",
+                    round(c["eff"] * 100, 1) if c["eff"] is not None else "",
+                    {"submitted": "Submitted", "draft": "In process"}.get(s.get("status"), "Not started"),
+                    _t(r.get("executive")), _t(r.get("table_no")), s.get("comment") or "",
+                    _t(r.get("saved_at")), _t(r.get("saved_by"))])
+    return out

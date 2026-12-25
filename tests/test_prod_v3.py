@@ -124,3 +124,30 @@ def test_box_or_tray_as_customer_pack_25_dec():
     assert v3.line_base(tray) == (60.0, "pcs")
     c = v3.calc_pack(tray, {"same": 2, "gt": 20})
     assert c["same"] == 40 and c["out"] == 60
+
+
+def test_new_pages_feed_summary_and_returns_tab_25_dec(tmp_path, monkeypatch):
+    from core import indents, sheets
+    from core import processed2 as p2
+    backend = sheets.LocalBackend(tmp_path)
+    backend.ensure_tabs()
+    monkeypatch.setattr(indents, "get_backend", lambda: backend)
+    monkeypatch.setattr(sheets, "get_backend", lambda: backend)
+    monkeypatch.setattr(p2, "publish_soon", lambda b=None, cities=None: None)
+    day = "2026-12-25"
+    v = v3.add_line(backend, {"production_date": day, "city": "PTP Bangalore", "facility": "PTP_Cheemchandra",
+                              "stock_type": v3.VENDOR, "parent_sku": "Apple", "origin": "China", "variety": "Fuji",
+                              "brand": "Fruitceo", "size": "80C", "box_kg": 6.5, "pcs_per_box": 80,
+                              "boxes_moved": 10, "returned_boxes": 0, "executive": "Gokul", "table_no": "2"}, "x")
+    v3.save_process(backend, v, {"rows": [{"pack": "2PC", "n": 300}], "gt_kg": 5, "dump_kg": 2},
+                    "", "submitted", "x")
+    r = v3.add_line(backend, {"production_date": day, "city": "PTP Bangalore", "facility": "PTP_Cheemchandra",
+                              "stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "2PC", "cux_packs": 20,
+                              "executive": "Gokul", "table_no": "2"}, "x")
+    v3.save_process(backend, r, {"same": 15, "gt": 10}, "", "draft", "x")
+    lots, saved = v3.as_old(backend)
+    assert (lots["stock_type"] == v3.VENDOR).any() and not (lots["stock_type"] == v3.RETURNS).any()
+    rows = p2.track_rows(lots, saved)
+    assert any("Fuji" in [str(c) for c in row] for row in rows)
+    ret = v3.returns_rows(backend, "Bangalore")
+    assert len(ret) == 1 and ret[0][3] == v3.RETURNS and ret[0][8] == 40 and ret[0][9] == 30
