@@ -41,3 +41,10 @@ def test_pune_facility_25_dec():
     from core import config
     assert config.facilities("PTP Pune") == ["Waykar"]
     assert config.facilities("PTP Coimbatore") == ["Sulur"]
+
+
+def test_sl_veggies_only_its_customer_25_dec():
+    from core import config
+    assert config.facility_customers("SL Veggies") == ["SL Veggies"]
+    assert config.facility_stores("SL Veggies") == ["SL Veggies", "Ratnadeep"]
+    assert config.facility_customers("Packhouse") == [] and config.facility_stores("Packhouse") == []

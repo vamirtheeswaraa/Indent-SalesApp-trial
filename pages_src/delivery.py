@@ -475,6 +475,12 @@ def render(m: Masters) -> bool:
 
             # 4. Customer
             customers = _my_customers(m, hdr.city)
+            only = config.facility_customers(hdr.facility)          # 25 Dec: SL Veggies -> only SL Veggies
+            if only:
+                customers = [next((c for c in customers if _same(c, x)), x) for x in only]
+                if ind["mode"] != "edit" and not hdr.customer and len(customers) == 1:
+                    state.set_header_field("customer", customers[0])
+                    hdr = state.header()
             if hdr.customer and hdr.customer not in customers and ind["mode"] == "edit":
                 customers = customers + [hdr.customer]
             k = _k("customer")
@@ -489,12 +495,17 @@ def render(m: Masters) -> bool:
                 hdr = state.header()
             if hdr.customer:
                 stores = _my_stores(m, hdr.city, hdr.customer)
-                if hdr.store and hdr.store not in stores:
-                    if ind["mode"] == "edit":
-                        stores = stores + [hdr.store]
-                    else:           # e.g. a facility name kept by an older draft: never a delivery point
-                        state.set_header_field("store", "")
+                fixed = config.facility_stores(hdr.facility) if ind["mode"] != "edit" else []
+                if fixed:           # 25 Dec (user): SL Veggies, Ratnadeep at SL Veggies; the first is the default
+                    sheet = m.stores_for(hdr.city, hdr.customer)
+                    fixed = [next((x for x in sheet if _same(x, f)), f) for f in fixed]
+                    stores = fixed + [x for x in stores if not any(_same(x, f) for f in fixed)]
+                    if not hdr.store:
+                        state.set_header_field("store", fixed[0])
                         hdr = state.header()
+                    pick = next((f for f in fixed if _same(f, hdr.store)), "")
+                    if pick and not any(_same(x, pick) for x in sheet):     # saved to the Customer List on Submit
+                        st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": pick}
                 placed = _placed_map(hdr.delivery_date, hdr.city, hdr.customer)
                 mine = ind["indent_id"] if ind["mode"] == "edit" else ""
 

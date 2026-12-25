@@ -411,6 +411,39 @@ def _ckey(v) -> str:
     return " ".join(str(v or "").split()).casefold()
 
 
+def facility_customers(facility: str) -> list[str]:
+    """25 Dec (user): a facility that serves only its own customers (SL Veggies, Hyderabad: only the customer
+    SL Veggies). Secret `facility_customers` {facility: [customers]}; a facility not listed shows every customer."""
+    v = get("facility_customers", {"SL Veggies": ["SL Veggies"]})
+    try:
+        items = dict(v).items()
+    except (TypeError, ValueError):
+        return []
+    f = _ckey(facility)
+    for name, cust in items:
+        if f and _ckey(name) == f:
+            cust = [cust] if isinstance(cust, str) else list(cust or [])
+            return [str(c).strip() for c in cust if str(c).strip()]
+    return []
+
+
+def facility_stores(facility: str) -> list[str]:
+    """25 Dec (user): delivery points offered at a facility before the Customer List has them (SL Veggies ->
+    SL Veggies, Ratnadeep); the first is picked by default, more can be added with + Add store location.
+    Secret `facility_stores` {facility: [stores]}."""
+    v = get("facility_stores", {"SL Veggies": ["SL Veggies", "Ratnadeep"]})
+    try:
+        items = dict(v).items()
+    except (TypeError, ValueError):
+        return []
+    f = _ckey(facility)
+    for name, xs in items:
+        if f and _ckey(name) == f:
+            xs = [xs] if isinstance(xs, str) else list(xs or [])
+            return [str(x).strip() for x in xs if str(x).strip()]
+    return []
+
+
 def facilities(city: str) -> list[str]:
     """27 Nov (user): facilities of a city, picked on Create indent after the city. Secret
     `facilities` {word of the city: [names]}; the first one is the default (old indents)."""
