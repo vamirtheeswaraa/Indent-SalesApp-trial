@@ -418,7 +418,7 @@ def facilities(city: str) -> list[str]:
                          "Mumbai": ["PTP_Nishigandha", "PTP_Satyaraj", "PTP_Hiravathi"],   # Mumbai: user 5 Dec
                          "Chennai": ["PTP_Kern", "PTP_Packhouse"],   # Chennai dispatch facilities: user 12 Dec
                          "Delhi": ["DS Cold Packhouse", "DS Cold Primary"],   # Delhi: user 14 Dec (Primary added 14 Dec night)
-                         "Hyderabad": ["Packhouse", "DP World", "Bulk Facility", "SL Veggies"]})   # Hyderabad: user 15 Dec
+                         "Hyderabad": ["Packhouse", "DP World", "Bulk Facility", "SL Veggies", "SLV"]})   # Hyderabad: user 15 Dec; SLV 25 Dec
     try:
         items = dict(v).items()
     except (TypeError, ValueError):
@@ -486,7 +486,8 @@ def stock_facilities(city: str) -> list[str]:
 def customer_cities(city: str) -> list[str]:
     """5 Dec (user): on Create indent, the city the customer's delivery point is in (Zepto Ahmedabad is
     supplied from Mumbai). The indent's own city first. Secret `customer_cities` {word of the city: [cities]}."""
-    got = _by_city_word("customer_cities", {"Mumbai": ["PTP Mumbai", "PTP Ahmedabad", "PTP Pune"]}, city)
+    got = _by_city_word("customer_cities", {"Mumbai": ["PTP Mumbai", "PTP Ahmedabad", "PTP Pune"],
+                                                 "Hyderabad": ["PTP Hyderabad", "PTP Vijayawada"]}, city)   # 25 Dec (user)
     if not got:
         return []
     own = " ".join(str(city or "").split())

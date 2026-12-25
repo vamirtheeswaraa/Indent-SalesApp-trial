@@ -148,10 +148,10 @@ def _indent_row(r, lines, user: User) -> None:
     if c[2].button("Open · edit", icon=":material/edit:", key=f"hl_open_{r.indent_id}", width="stretch"):
         st.session_state["mi_open"] = r.indent_id          # All indents opens this indent (edit, PO, history)
         st.switch_page(common.PAGES["my_indents"])
-    if waiting:
-        if c[3].button("Upload PO", icon=":material/upload_file:", type="primary", key=f"hl_po_{r.indent_id}",
+    if waiting:                              # 25 Dec (user): a PO is uploaded only on the Upload PO page
+        if c[3].button("Go to Upload PO", icon=":material/upload_file:", key=f"hl_po_{r.indent_id}",
                        width="stretch"):
-            indent_actions.ask("po", r.indent_id)
+            st.switch_page(common.PAGES["po"])
     elif c[3].button("View PO", icon=":material/description:", key=f"hl_vpo_{r.indent_id}", width="stretch"):
         po_upload._po_dialog_view(r, lines, user)
 

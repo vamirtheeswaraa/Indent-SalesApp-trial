@@ -8,7 +8,7 @@ def test_facilities_and_defaults():
     assert config.facilities("PTP Chennai") == ["PTP_Kern", "PTP_Packhouse"]   # 12 Dec (user): dispatch facilities
     assert not config.is_direct_facility("PTP_Kern") and config.facility_of("PTP Chennai") == "PTP_Kern"
     assert config.facilities("PTP Delhi") == ["DS Cold Packhouse", "DS Cold Primary"]   # 14 Dec (user): Delhi facilities
-    assert config.facilities("PTP Hyderabad") == ["Packhouse", "DP World", "Bulk Facility", "SL Veggies"]   # 15 Dec (user)
+    assert config.facilities("PTP Hyderabad") == ["Packhouse", "DP World", "Bulk Facility", "SL Veggies", "SLV"]   # 15 Dec; SLV 25 Dec (user)
     assert config.is_direct_facility("PTP_Spar") and config.is_direct_facility("ptp_fusion_huskur")
     assert not config.is_direct_facility("PTP_Cheemchandra") and not config.is_direct_facility("")
     assert config.facility_of("PTP Bangalore", "") == "PTP_Cheemchandra"
@@ -28,3 +28,10 @@ def test_chennai_one_indent_per_facility():
     assert config.facility_split("PTP Chennai")
     assert config.facility_split("PTP Bangalore")
     assert not config.facility_split("PTP Hyderabad")
+
+
+def test_cux_city_lists_25_dec():
+    from core import config
+    assert config.customer_cities("PTP Hyderabad") == ["PTP Hyderabad", "PTP Vijayawada"]
+    assert config.customer_cities("PTP Mumbai")[0] == "PTP Mumbai"
+    assert config.customer_cities("PTP Bangalore") == []      # the page shows only the dispatch city itself

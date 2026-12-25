@@ -552,12 +552,9 @@ def _customer_city_box(hdr, m: Masters | None = None) -> None:
     warehouse picks where each line's stock comes from (Batching sheet → Take from)."""
     opts = config.customer_cities(hdr.city)
     if not opts and hdr.city and m is not None:
-        # 25 Dec (user): the same Cux City pills in every city: the dispatch city first (default), then the others
-        try:
-            every = [c for c in m.cities() if _ckey(c) != _ckey(hdr.city)]
-        except Exception:  # noqa: BLE001
-            every = []
-        opts = [" ".join(str(hdr.city).split())] + every
+        # 25 Dec (user): Cux City pills in every city; only the dispatch city itself unless other cities are
+        # named for it in `customer_cities` (Mumbai: Ahmedabad, Pune; Hyderabad: Vijayawada)
+        opts = [" ".join(str(hdr.city).split())]
     if not opts:        # 6 Dec: customer city is picked before the customer
         if hdr.customer_city:
             state.set_header_field("customer_city", "")

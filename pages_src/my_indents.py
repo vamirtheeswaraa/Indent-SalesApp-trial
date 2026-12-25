@@ -172,12 +172,7 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
         b = st.columns([1, 1, 1, 1.2, 2], vertical_alignment="center")
         if editable and b[0].button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}", width="stretch"):
             _ask_line("add", cur, "")
-        more_po = has_po and indents.is_multi_po(cur.header.customer, cur.indent_id)      # the dialog checks End of POs
-        if (not has_po or more_po) and cur.status != "Cancelled" and b[1].button(
-                "Add PO" if more_po else "Upload PO", icon=":material/upload_file:", key=f"cd_p_{indent_id}",
-                width="stretch"):
-            st.session_state.pop("mi_line", None)
-            indent_actions.ask("po", indent_id)
+        # 25 Dec (user): no PO upload on the card; a PO is uploaded only on the Upload PO page
         if b[2].button("Open", icon=":material/open_in_full:", key=f"cd_o_{indent_id}", width="stretch",
                        help="Versions, change log, PO, lock, change date"):
             st.session_state["mi_open"] = indent_id
@@ -335,15 +330,10 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
                        help="Open the indent on the Indent page to change delivery details or add items"
                        if can else why):
             _request_open(cur)
-        can_replace = has_po and user.can_fix_po and not indents.is_multi_po(h.customer, indent_id)
-        can_add = has_po and indents.can_add_po(h.customer, cur.status,
-                                               indents.po_info(indents.read_po_freeze(), indent_id), indent_id)
-        if c[1].button("Replace PO" if can_replace else "Add PO" if can_add else "Upload PO",
-                       icon=":material/upload_file:", disabled=has_po and not (can_replace or can_add),
-                       help="Upload the PO again; the new one replaces the old" if can_replace
-                       else "This customer sends several POs: add the next one" if can_add
-                       else "Upload the customer's PO (PDF)" if not has_po else "PO already uploaded"):
-            indent_actions.ask("po", indent_id)
+        # 25 Dec (user): Upload / Add / Replace PO only on the Upload PO page
+        if c[1].button("Go to Upload PO", icon=":material/upload_file:", key=f"mi_gopo_{indent_id}",
+                       help="POs are uploaded, added and replaced on the Upload PO page"):
+            st.switch_page(common.PAGES["po"])
         if not frozen and c[3].button("Lock", icon=":material/lock:", key=f"lock_{indent_id}",
                                       help="Processing started: stop all edits. The PO can still be "
                                            "uploaded later."):
@@ -445,7 +435,7 @@ def _po(cur, user: User) -> None:
     if not mine.empty and "kind" in mine.columns:
         mine = mine[mine["kind"].astype(str).str.strip().str.lower() != "end"]
     if mine.empty:
-        st.caption("No PO yet. Use **Upload PO** above (or on the home screen) to add the customer's PO.")
+        st.caption("No PO yet. Upload it on the **Upload PO** page.")
         return
     info = indents.po_info(po, cur.indent_id)
     st.dataframe(pd.DataFrame({
