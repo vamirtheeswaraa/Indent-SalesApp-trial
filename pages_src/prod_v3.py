@@ -154,7 +154,9 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
                         unsafe_allow_html=True)
 
     sku = m.sku[m.sku["City"] == city]
-    parents = sorted({str(p).strip() for p in sku["Parent SKU"] if str(p).strip()}, key=str.casefold)
+    hide = {str(x).casefold() for x in (config.get("preprod_hidden_fruits", ["Garlic"]) or [])}   # 25 Dec (user)
+    parents = sorted({str(p).strip() for p in sku["Parent SKU"] if str(p).strip()
+                      and str(p).strip().casefold() not in hide}, key=str.casefold)
     st.markdown("<div class='pa-sec'><span class='num'>2 · </span>Fruit</div>", unsafe_allow_html=True)
     fk = f"v3e_fruit_{st.session_state.get('v3e_n', 0)}"
     with st.container(key="pa_fruits"):

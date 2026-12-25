@@ -99,3 +99,11 @@ def test_blueberry_only_punnet_and_tray_25_dec():
     assert v3.box_pack("Avocado") == "1Tray" and v3.box_pack("Apple") == "1Box"
     line = {"stock_type": v3.RETURNS, "cux_pack": "1 Tray", "cux_packs": 3}
     assert v3.line_base(line) == (36.0, "punnet")
+
+
+def test_customer_lots_from_production_sheets_25_dec():
+    import pandas as pd
+    sku = pd.DataFrame({"City": ["PTP Bangalore"], "Parent SKU": ["Apple"], "Customer SKU Name": ["7PC - Odd Apple"]})
+    packs = v3.customer_packs(sku, "PTP Bangalore", "Apple")
+    assert "7PC" not in packs and "2PC" in packs and "1Kg" in packs
+    assert v3.customer_packs(sku, "PTP Bangalore", "Kiwi") == ["1PC", "2PC", "3PC", "6PC"]

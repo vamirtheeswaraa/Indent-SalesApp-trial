@@ -91,6 +91,33 @@ def punnet_fruit(parent) -> bool:
     return _t(parent).casefold() in config.punnets_per_tray()
 
 
+# 25 Dec (user): the customer lots each fruit really uses, as in the production sheets ("Manual" tabs, Cux Lot +
+# unit; full-box weights left out). A fruit listed here gets only these; others fall back to its SKU names.
+CUSTOMER_LOTS = {
+    "Apple": ["1PC", "2PC", "3PC", "4PC", "5PC", "6PC", "500gm", "1Kg"],
+    "Avocado": ["1PC", "5PC", "4Kg"],
+    "Dragon Fruit": ["1PC"], "Grapefruit": ["1PC"], "Lemon": ["1PC"], "Pear": ["2PC"],
+    "Grapes": ["200gm", "250gm"], "Longan": ["200gm", "250gm"], "Litchi": ["200gm", "250gm"],
+    "Kiwi": ["1PC", "2PC", "3PC", "6PC"],
+    "Mandarin": ["2PC", "3PC", "250gm", "500gm"],
+    "Orange": ["1PC", "2PC", "4PC"],
+    "Plum": ["250gm", "500gm"],
+}
+_LOT_ALIASES = {"avocados": "avocado", "dragon": "dragon fruit", "dragonfruit": "dragon fruit",
+                "grape fruit": "grapefruit", "lichi": "litchi"}
+
+
+def customer_lots(parent) -> list[str]:
+    from core import config
+    table = config.get("customer_lots", CUSTOMER_LOTS)
+    try:
+        table = {str(k).strip().casefold(): list(v) for k, v in dict(table).items()}
+    except (TypeError, ValueError):
+        return []
+    key = _t(parent).casefold()
+    return [str(x) for x in table.get(_LOT_ALIASES.get(key, key)) or []]
+
+
 def box_pack(parent) -> str:
     """25 Dec (user): Avocado and Blueberry come in trays, every other fruit in boxes."""
     from core import config
@@ -103,6 +130,9 @@ def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
     from core.processed import pack_label
     if punnet_fruit(parent):        # 25 Dec (user): Blueberry is only 1 Punnet or 1 Tray (12 punnets)
         return ["1 Punnet", "1 Tray"]
+    fixed = customer_lots(parent)
+    if fixed:
+        return sort_packs(fixed)
     if sku is None or sku.empty or "Parent SKU" not in sku.columns:
         return []
     d = sku[(sku["City"].astype(str) == city)
