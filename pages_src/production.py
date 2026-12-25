@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from html import escape
 
 import pandas as pd
 import streamlit as st
@@ -225,6 +226,44 @@ def _sheet_html(df: pd.DataFrame, mark: str = "") -> str:
                          for c, v in zip(df.columns, row)) + "</tr>"
         for row in df.itertuples(index=False, name=None))
     return f"<div class='est-wrap'><table class='est-sheet'><tr>{head}</tr>{body}</table></div>"
+
+
+_BAT_CSS = """<style>
+.bat-h{font-size:14px;font-weight:600;color:#27500A;margin:1rem 0 .35rem}
+.est-sheet td.n,.est-sheet th.n{text-align:right}
+.est-sheet td.num{color:#8a8880;width:28px}
+.est-sheet tr.st-red td{background:#FDF1F1}
+.est-sheet tr.st-yel td{background:#FFF9E3}
+.est-sheet tr.st-org td{background:#FFF3E6}
+.bat-st{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;white-space:nowrap;background:#EAF3DE;color:#27500A}
+.bat-st.red{background:#F8DCDC;color:#8A1F1F}.bat-st.yel{background:#FBEFC2;color:#6B4E00}
+.bat-st.org{background:#FBE1C4;color:#7A3E00}.bat-st.none{background:#F1EFE8;color:#5f5e5a}
+</style>"""
+_BAT_TONE = {PO_LOW: "red", NOT_ON_PO: "red", PO_HIGH: "yel", NOT_ON_INDENT: "org", NO_PO: "none"}
+_BAT_NUM = ("Indent qty", "PO qty", "Difference")
+_NCLS = " class='n'"
+
+
+def _batch_html(df: pd.DataFrame) -> str:
+    """25 Dec (user): a Batching sheet block drawn like the Production sheet tables (pale green header),
+    the row lightly tinted by its status and the status as a small coloured chip."""
+    head = "".join(f"<th{_NCLS if c in _BAT_NUM else ''}>{escape(str(c))}</th>" for c in df.columns)
+    rows = []
+    for r in df.to_dict("records"):
+        tone = _BAT_TONE.get(r.get("Status"), "")
+        cells = []
+        for c in df.columns:
+            v = r[c]
+            v = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
+            if c == "Status":
+                cells.append(f"<td><span class='bat-st {tone}'>{escape(v)}</span></td>")
+            elif c == "#":
+                cells.append(f"<td class='num'>{escape(v)}</td>")
+            else:
+                cells.append(f"<td{_NCLS if c in _BAT_NUM else ''}>{escape(v)}</td>")
+        rows.append(f"<tr class='st-{tone}'>" + "".join(cells) + "</tr>" if tone in ("red", "yel", "org")
+                    else "<tr>" + "".join(cells) + "</tr>")
+    return f"<div class='est-wrap'><table class='est-sheet'><tr>{head}</tr>{''.join(rows)}</table></div>"
 
 
 def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
@@ -622,10 +661,17 @@ def render_batching(user: User) -> None:
     for c_ in ("Indent qty", "PO qty", "Difference"):        # blank, not "None", while there is no PO
         show[c_] = [("+" if c_ == "Difference" and isinstance(x, (int, float)) and x > 0 else "")
                     + fmt_num(x) if x is not None and x != "" and not pd.isna(x) else "" for x in show[c_]]
-    fills = {k: f"background-color: #{v}; color: #1a1a1a" for k, v in STATUS_COLOURS.items()}
-    styled = show.style.apply(lambda r: [fills.get(r["Status"], "")] * len(r), axis=1)
-    st.dataframe(styled, hide_index=True, width="stretch",
-                 column_config={"Spec": st.column_config.TextColumn(width="medium")})
+    # 25 Dec (user): the page shows one block per delivery point, like the PDF, in the Production sheet's look
+    st.markdown(_EST_CSS + _BAT_CSS, unsafe_allow_html=True)
+    page_cols = ["#"] + [c_ for c_ in cols if c_ in show.columns]
+    for i, ((day, city, cust, store), part) in enumerate(show.groupby(
+            ["Delivery date", "City", "Customer", "Delivery point"], sort=False), start=1):
+        f = str(part["Facility"].iloc[0]) if "Facility" in part.columns and str(part["Facility"].iloc[0]) else ""
+        head = f"{i}) {city} / {f + ' / ' if f else ''}{cust} / {store}"
+        tab = part[page_cols].reset_index(drop=True)
+        tab["#"] = range(1, len(tab) + 1)
+        st.markdown(f"<p class='bat-h'>{escape(head)}<span class='est-ts'>{escape(_fmt_date(day))}</span></p>"
+                    + _batch_html(tab), unsafe_allow_html=True)
     if has_src:
         _take_from_editor(bat, lines, user)
     if m.has_prod_base:
