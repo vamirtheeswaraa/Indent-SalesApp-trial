@@ -80,3 +80,22 @@ def test_errors():
 def test_mt_kg_needs_pieces():
     assert v3.mt_kg({"box_kg": 10}, "2PC", 5) is None
     assert v3.mt_kg({"box_kg": 10}, "500gm", 4) == 2.0
+
+
+def test_weight_range_is_not_a_customer_lot_25_dec():
+    import pandas as pd
+    sku = pd.DataFrame({"City": ["PTP Bangalore"] * 3, "Parent SKU": ["Mandarin"] * 3,
+                        "Customer SKU Name": ["200-250gm - BH-Mini Orange", "3PC - Baby Orange", "1Kg - Mandarin"]})
+    packs = v3.customer_packs(sku, "PTP Bangalore", "Mandarin")
+    assert not any("-" in p for p in packs) and "3PC" in [p.upper() for p in packs]
+
+
+def test_blueberry_only_punnet_and_tray_25_dec():
+    import pandas as pd
+    sku = pd.DataFrame({"City": ["PTP Bangalore"] * 2, "Parent SKU": ["Blueberry"] * 2,
+                        "Customer SKU Name": ["125gm - Blueberry", "1PC - Blueberry"]})
+    assert v3.customer_packs(sku, "PTP Bangalore", "Blueberry") == ["1 Punnet", "1 Tray"]
+    assert v3.pack_info("1 Tray") == ("punnet", 12.0) and v3.pack_info("1Tray")[0] == "box"
+    assert v3.box_pack("Avocado") == "1Tray" and v3.box_pack("Apple") == "1Box"
+    line = {"stock_type": v3.RETURNS, "cux_pack": "1 Tray", "cux_packs": 3}
+    assert v3.line_base(line) == (36.0, "punnet")

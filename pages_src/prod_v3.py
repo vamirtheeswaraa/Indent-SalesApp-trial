@@ -244,10 +244,12 @@ def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab,
     k = f"v3v_{pa.pkey(parent)}"
     with st.container(key="pa_card"):
         _head(parent, "new lot on table", city, fac, day)
-        st.markdown(old._sec(3, "Number of boxes"), unsafe_allow_html=True)
+        bw = "tray" if v3.box_pack(parent) == "1Tray" else "box"     # 25 Dec: trays only Avocado / Blueberry
+        Bw = bw.title()
+        st.markdown(old._sec(3, f"Number of {bw}s"), unsafe_allow_html=True)
         c = st.columns(4)
-        boxes = c[0].number_input("Number of boxes", min_value=0.0, step=1.0, value=None, format="%g", key=f"{k}_n",
-                                  placeholder="Boxes")
+        boxes = c[0].number_input(f"Number of {bw}s", min_value=0.0, step=1.0, value=None, format="%g", key=f"{k}_n",
+                                  placeholder=f"{Bw}s")
         st.markdown(old._sec(4, "Origin, variety, spec, brand"), unsafe_allow_html=True)
         r = st.columns(4)
         with r[0]:
@@ -262,26 +264,26 @@ def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab,
                                    " · ".join(x for x in (parent, origin) if x))
         _, pcs0 = pa.defaults(opts, origin=origin, variety=variety, size=size) if size else (None, None)
         weights = pa.box_weights(opts, origin=origin, variety=variety, size=size) if size else []
-        st.markdown(old._sec(5, "Weight of the box"), unsafe_allow_html=True)
+        st.markdown(old._sec(5, f"Weight of the {bw}"), unsafe_allow_html=True)
         r2 = st.columns(2)
         wk = f"{k}_w_{origin}_{variety}_{size}"
         if len(weights) > 1:
-            w = r2[0].selectbox("Box kg", weights, index=None, placeholder="Choose the box weight", key=wk,
+            w = r2[0].selectbox(f"{Bw} kg", weights, index=None, placeholder=f"Choose the {bw} weight", key=wk,
                                 format_func=lambda x: f"{float(x):g} kg", accept_new_options=True)
         else:
-            w = r2[0].number_input("Box kg", min_value=0.0, step=0.5, format="%g", key=wk,
-                                   value=float(weights[0]) if weights else None, placeholder="Box weight in kg")
+            w = r2[0].number_input(f"{Bw} kg", min_value=0.0, step=0.5, format="%g", key=wk,
+                                   value=float(weights[0]) if weights else None, placeholder=f"{Bw} weight in kg")
         box_kg = v3.num(w)
         pcs = int(pcs0 or 0)
         if pcs or not size:
-            old._locked(r2[1], "Pcs/box", pcs, "pcs", size)
+            old._locked(r2[1], f"Pcs/{bw}", pcs, "pcs", size)
         elif pa.pkey(parent) in old.pr_piece_only():
             d = old.pr_default_pcs(parent)
-            pcs = int(r2[1].number_input("Pcs/box", min_value=0, step=1, value=int(d) if d else None,
-                                         key=f"{k}_pcs_{origin}_{variety}_{size}", placeholder="Pieces in a box") or 0)
+            pcs = int(r2[1].number_input(f"Pcs/{bw}", min_value=0, step=1, value=int(d) if d else None,
+                                         key=f"{k}_pcs_{origin}_{variety}_{size}", placeholder=f"Pieces in a {bw}") or 0)
         else:
-            r2[1].markdown("<div class='pa-l'>Pcs/box</div><div class='pa-ro'>Kg only</div>", unsafe_allow_html=True)
-        st.markdown(old._sec(6, "Assign box to grading executive"), unsafe_allow_html=True)
+            r2[1].markdown(f"<div class='pa-l'>Pcs/{bw}</div><div class='pa-ro'>Kg only</div>", unsafe_allow_html=True)
+        st.markdown(old._sec(6, f"Assign {bw} to grading executive"), unsafe_allow_html=True)
         c = st.columns([2, 1, 1])
         with c[0]:
             person = _people(city, exec_tab, f"pa_ex_{pa.pkey(city)}", k)
@@ -545,7 +547,9 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
             with st.container(key=f"p2mt_{eid}_cv"):
                 _chip("2 · Converted to another pack", "#0F766E")
                 city_packs = v3.customer_packs(m.sku, v3._t(r.get("city")), v3._t(r.get("parent_sku")))
-                opts = [p for p in v3.sort_packs(city_packs + ["1Box"])
+                bw = "tray" if v3.box_pack(r.get("parent_sku")) == "1Tray" else "box"
+                opts = [p for p in v3.sort_packs(city_packs + ([] if v3.punnet_fruit(r.get("parent_sku"))
+                                                                 else [v3.box_pack(r.get("parent_sku"))]))
                         if p != pack and v3.pack_info(p)[0] in (u, "box")]
                 for i, cv in enumerate(d["conv"]):
                     cc = st.columns([0.4, 1.1, 1.4, 1.4, 1.1, 0.5])
@@ -559,17 +563,17 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
                     cu = v3.pack_info(cv["pack"])[0] if cv["pack"] else ""
                     if cv["pack"]:
                         with cc[2]:
-                            cv["n"] = _num_in("No. of boxes" if cu == "box" else "No. of packs", f"{k}_n",
+                            cv["n"] = _num_in(f"No. of {bw}s" if cu == "box" else "No. of packs", f"{k}_n",
                                               cv.get("n"), whole=True)
                         if cu == "box":
                             with cc[3]:
-                                cv["per"] = _num_in("Kg / box" if u == "kg" else "Pcs / box", f"{k}_per",
+                                cv["per"] = _num_in(f"Kg / {bw}" if u == "kg" else f"Pcs / {bw}", f"{k}_per",
                                                     cv.get("per"))
                         else:
-                            _lock(cc[3], "Per box", "Boxes only")
+                            _lock(cc[3], f"Per {bw}", f"{bw.title()}es only" if bw == "box" else "Trays only")
                     else:
                         _lock(cc[2], "No. of packs", "Choose the pack")
-                        _lock(cc[3], "Per box", "Choose the pack")
+                        _lock(cc[3], f"Per {bw}", "Choose the pack")
                     _ro(cc[4], f"= {uw}", f"{v3.conv_amount(cv):,.4g}")
                     cc[5].markdown("<div class='p2-l'>&nbsp;</div>", unsafe_allow_html=True)
                     if cc[5].button("✕", key=f"{k}_rm", help="Remove this row"):
@@ -578,7 +582,7 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
                             st.session_state.pop(f"{k}{sfx}", None)
                         st.rerun(scope="fragment")
                 with st.container(key=f"p2add_{eid}_cv"):
-                    if st.button("＋ Convert some into another pack (e.g. 5Pc → 2Pc / 3Pc / Box)",
+                    if st.button(f"＋ Convert some into another pack (e.g. 5Pc → 2Pc / 3Pc / {bw.title()})",
                                  key=f"v3p_{eid}_cvadd", width="stretch"):
                         d["conv"].append({"pack": "", "n": None, "per": None})
                         st.rerun(scope="fragment")
@@ -601,7 +605,9 @@ def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
     """25 Dec (user): the same look as Production Detail Process."""
     d = e["detail"]
     d.setdefault("rows", [{"pack": "", "n": None}])
-    packs = v3.sort_packs(v3.customer_packs(m.sku, v3._t(r.get("city")), v3._t(r.get("parent_sku"))) + ["1Box"])
+    bw = "tray" if v3.box_pack(r.get("parent_sku")) == "1Tray" else "box"      # 25 Dec: trays only for Avocado / Blueberry
+    packs = v3.sort_packs(v3.customer_packs(m.sku, v3._t(r.get("city")), v3._t(r.get("parent_sku")))
+                          + ([] if v3.punnet_fruit(r.get("parent_sku")) else [v3.box_pack(r.get("parent_sku"))]))
     a, pcs = v3.num(r.get("box_kg")), v3.num(r.get("pcs_per_box"))
     with st.container(key=f"p2i_{eid}"):
         with st.container(key=f"p2mt_{eid}"):
@@ -622,7 +628,7 @@ def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
                 pu = v3.pack_info(row["pack"])[0] if row["pack"] else ""
                 if row["pack"]:
                     with cc[2]:
-                        row["n"] = _num_in("MT Ready (boxes)" if pu == "box" else "MT Ready (packs)", f"{k}_n",
+                        row["n"] = _num_in(f"MT Ready ({bw}s)" if pu == "box" else "MT Ready (packs)", f"{k}_n",
                                            row.get("n"), whole=True)
                     _lock(cc[3], "MT Ready (kg)", "Packs only")
                     kg = v3.mt_kg(r, row["pack"], row.get("n"))
@@ -650,7 +656,7 @@ def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
                         unsafe_allow_html=True)
             c = st.columns(3)
             with c[0]:
-                d["left_box"] = _num_in(f"Boxes ({a:g} kg)", f"v3p_{eid}_lb", d.get("left_box"), whole=True)
+                d["left_box"] = _num_in(f"{bw.title()}s ({a:g} kg)", f"v3p_{eid}_lb", d.get("left_box"), whole=True)
             with c[1]:
                 d["left_kg"] = _num_in("Loose kg", f"v3p_{eid}_lk", d.get("left_kg"))
             for title, colr, kgk, pck in (("GT Stock", "#9F1239", "gt_kg", "gt_pcs"),

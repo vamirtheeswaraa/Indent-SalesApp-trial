@@ -54,7 +54,9 @@ def pack_info(pack) -> tuple[str, float]:
     """('pcs', 2) for 2PC, ('kg', 0.25) for 250gm, ('kg', 1) for 1Kg, ('box', 0) for any box ('1Box',
     '14.5 Kg Box'), ('punnet', 1) for a punnet, ('pack', 1) for anything else (e.g. '200-250gm': counted in packs)."""
     p = _t(pack)
-    if re.search(r"\bbox(es)?\b|box$", p, flags=re.I):
+    if re.fullmatch(r"1 tray", p, flags=re.I):         # 25 Dec: Blueberry's tray = 12 punnets (punnet fruit only)
+        return "punnet", float(max(config_punnets(), 1))
+    if re.search(r"\b(box|tray)(es|s)?\b|(box|tray)$", p, flags=re.I):      # a tray is a box too
         return "box", 0.0
     m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(pc|pcs|piece|pieces)", p, flags=re.I)
     if m:
@@ -79,10 +81,28 @@ def sort_packs(packs) -> list[str]:
     return sorted(dict.fromkeys(p for p in packs if _t(p)), key=_order)
 
 
+def config_punnets() -> int:
+    from core import config
+    return max(config.punnets_per_tray().values() or [12])
+
+
+def punnet_fruit(parent) -> bool:
+    from core import config
+    return _t(parent).casefold() in config.punnets_per_tray()
+
+
+def box_pack(parent) -> str:
+    """25 Dec (user): Avocado and Blueberry come in trays, every other fruit in boxes."""
+    from core import config
+    return "1Tray" if _t(parent).casefold() in {x.casefold() for x in config.tray_parents()} else "1Box"
+
+
 def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
     """The customer packs of a fruit in a city: the lot of each of its SKU names (2PC, 1Kg, 250gm, 1 Punnet)."""
     from core import lots
     from core.processed import pack_label
+    if punnet_fruit(parent):        # 25 Dec (user): Blueberry is only 1 Punnet or 1 Tray (12 punnets)
+        return ["1 Punnet", "1 Tray"]
     if sku is None or sku.empty or "Parent SKU" not in sku.columns:
         return []
     d = sku[(sku["City"].astype(str) == city)
@@ -93,7 +113,8 @@ def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
     out = []
     for name in d[col].astype(str):
         lab = re.sub(r"\s+(?=(g|gm|gms|kg)\b)", "", pack_label(lots.lot_size(name)), flags=re.I)
-        if lab and pack_info(lab)[0] != "box":
+        # 25 Dec (user): a weight range (200-250gm) is not a customer lot
+        if lab and pack_info(lab)[0] != "box" and not re.search(r"\d\s*(-|to)\s*\d", lab, re.I):
             out.append(lab)
     return sort_packs(out)
 
