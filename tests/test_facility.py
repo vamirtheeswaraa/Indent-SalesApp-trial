@@ -13,7 +13,7 @@ def test_facilities_and_defaults():
     assert not config.is_direct_facility("PTP_Cheemchandra") and not config.is_direct_facility("")
     assert config.facility_of("PTP Bangalore", "") == "PTP_Cheemchandra"
     assert config.facility_of("PTP Bangalore", float("nan")) == "PTP_Cheemchandra"
-    assert config.facility_of("PTP Bangalore", "PTP_Spar") == "PTP_Spar" and config.facility_of("PTP Pune") == ""
+    assert config.facility_of("PTP Bangalore", "PTP_Spar") == "PTP_Spar" and config.facility_of("PTP Pune") == "Waykar"
 
 
 def test_header_keeps_facility_but_does_not_require_it():
@@ -40,3 +40,4 @@ def test_cux_city_lists_25_dec():
 def test_pune_facility_25_dec():
     from core import config
     assert config.facilities("PTP Pune") == ["Waykar"]
+    assert config.facilities("PTP Coimbatore") == ["Sulur"]
