@@ -645,7 +645,9 @@ def render_batching(user: User) -> None:
     bat = common.numbered(view)
     has_var = bat["Variety"].astype(bool).any()
     has_src = "Take from" in bat.columns
-    cols = (["Customer city", "Take from"] if has_src else []) + ["Parent SKU", "Customer SKU Name"] + \
+    has_fac = "Facility" in bat.columns and bat["Facility"].astype(str).str.strip().astype(bool).any()
+    cols = (["Facility"] if has_fac else []) + (["Customer city", "Take from"] if has_src else []) + \
+        ["Parent SKU", "Customer SKU Name"] + \
         (["Variety"] if has_var else []) + ["Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status"]
     has_rem = bat["Remarks"].astype(bool).any()          # 30 Nov: shown on screen / PDF only when any line has one
     has_ref = bat["PO no"].astype(bool).any() or bat["PO time"].astype(bool).any()   # 2 Dec: PO-only rows, per PO
