@@ -264,7 +264,7 @@ if sees_production:
     pages["tracking2"] = st.Page(lambda: processed2.render_tracking(user), title="Production Summary", icon="📊",
                                  url_path="production-summary")
     # 25 Dec (user): the v3 test page as a NEW trial beside the pages in use (own tabs; old pages untouched)
-    if str(_config.get("prod_v3_on", _config.trial_copy())).strip().lower() in {"1", "true", "yes", "on"}:
+    if str(_config.get("prod_v3_on", True)).strip().lower() in {"1", "true", "yes", "on"}:
         pages["v3_entry"] = st.Page(lambda: prod_v3_page.render_entry(user), title="Inventory Taken (Pre Prod)",
                                     icon="📥", url_path="preprod-new")
         pages["v3_process"] = st.Page(lambda: prod_v3_page.render_process(user),
