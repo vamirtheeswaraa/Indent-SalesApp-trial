@@ -144,8 +144,16 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
     st.markdown("<div class='pa-sec'><span class='num'>1 · </span>Type</div>", unsafe_allow_html=True)
     if st.session_state.get("v3e_type") not in v3.TYPES:
         st.session_state["v3e_type"] = v3.TYPES[0]
-    stock = st.segmented_control("Type", v3.TYPES, key="v3e_type", format_func=label,
-                                 label_visibility="collapsed") or v3.TYPES[0]
+    st.markdown("""<style>
+.st-key-v3_type button[data-variant="segmented_control"][aria-checked="true"] {background:#1F6B4A !important;
+ border-radius:10px !important;
+ box-shadow:0 0 0 3px #BFE3CF !important;}
+.st-key-v3_type [aria-checked="true"] p {color:#fff !important; font-weight:800 !important;}
+.st-key-v3_type [aria-checked="false"] p {color:#CBD5E1 !important;}
+</style>""", unsafe_allow_html=True)
+    with st.container(key="v3_type"):         # 25 Dec (user): the chosen type stands out
+        stock = st.segmented_control("Type", v3.TYPES, key="v3e_type", format_func=label,
+                                     label_visibility="collapsed") or v3.TYPES[0]
     st.markdown(f"<div class='v3-hint'>{TYPE_HINT[stock]}</div>", unsafe_allow_html=True)
     just = st.session_state.pop("v3e_just", None)
     if just:
@@ -202,24 +210,32 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
         st.markdown(old._sec(4, "How many came back" if stock == v3.RETURNS else "How many are left over"),
                     unsafe_allow_html=True)
         by = "packs"
-        n = lots = lot_kg = None
+        n = lots = lot_kg = per_lot = None
         if not pack:
             st.caption("Pick the customer pack first.")
         else:
-            if u == "kg":
-                by_l = st.segmented_control("Count by", ["Customer Packs", "Vendor Lots"], key=f"{k}_by",
-                                            default="Customer Packs") or "Customer Packs"
-                by = "vendor_lots" if by_l == "Vendor Lots" else "packs"
+            # 25 Dec (user): every pack can also be counted in vendor lots (boxes / trays)
+            by_l = st.segmented_control("Count by", ["Customer Packs", "Vendor Lots"], key=f"{k}_by",
+                                        default="Customer Packs") or "Customer Packs"
+            by = "vendor_lots" if by_l == "Vendor Lots" else "packs"
             c = st.columns(3)
             if by == "vendor_lots":
-                lots = c[0].number_input("No. of vendor lots", min_value=0.0, step=1.0, value=None, format="%g",
-                                         key=f"{k}_lots", placeholder="Vendor lots")
-                lot_kg = c[1].number_input("Vendor lot kg", min_value=0.0, step=0.5, value=None, format="%g",
-                                           key=f"{k}_lotkg", placeholder="kg")
-                tot = (lots or 0) * (lot_kg or 0)
-                c[2].markdown(f"<div class='v3-l'>= kg</div><div class='v3-ro'>{tot:,.4g} kg</div>"
-                              if tot else "<div class='v3-l'>= kg</div><div class='v3-ro'>–</div>",
-                              unsafe_allow_html=True)
+                bw = "tray" if v3.box_pack(parent) == "1Tray" else "box"
+                lots = c[0].number_input(f"No. of vendor lots ({bw}es)" if bw == "box" else "No. of vendor lots (trays)",
+                                         min_value=0.0, step=1.0, value=None, format="%g", key=f"{k}_lots",
+                                         placeholder="Vendor lots")
+                if u == "kg":
+                    lot_kg = c[1].number_input("Vendor lot kg", min_value=0.0, step=0.5, value=None, format="%g",
+                                               key=f"{k}_lotkg", placeholder="kg")
+                    tot, word = (lots or 0) * (lot_kg or 0), "kg"
+                else:
+                    word = v3.UNIT_WORD[u]
+                    dflt = 12 if u == "punnet" else None
+                    per_lot = c[1].number_input(f"{word.title()} per vendor lot", min_value=0, step=1,
+                                                value=dflt, key=f"{k}_perlot", placeholder=word)
+                    tot = (lots or 0) * (per_lot or 0)
+                c[2].markdown(f"<div class='v3-l'>= {word}</div><div class='v3-ro'>"
+                              f"{f'{tot:,.4g} {word}' if tot else '–'}</div>", unsafe_allow_html=True)
             else:
                 n = c[0].number_input("No. of customer packs", min_value=0, step=1, value=None, key=f"{k}_n",
                                       placeholder="Packs")
@@ -237,6 +253,7 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
         entry = {"production_date": day.isoformat(), "city": city, "facility": fac, "stock_type": stock,
                  "parent_sku": parent, "cux_pack": pack or "", "count_by": by,
                  "cux_packs": n or "", "boxes_moved": lots or "", "box_kg": lot_kg or "",
+                 "pcs_per_box": per_lot or "" if by == "vendor_lots" and u != "kg" else "",
                  "executive": person, "table_no": table or ""}
         _add_foot(entry, facs, k, user, [f"{k}_n", f"{k}_lots", f"{k}_t", f"{k}_pack"])
 

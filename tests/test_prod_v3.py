@@ -107,3 +107,11 @@ def test_customer_lots_from_production_sheets_25_dec():
     packs = v3.customer_packs(sku, "PTP Bangalore", "Apple")
     assert "7PC" not in packs and "2PC" in packs and "1Kg" in packs
     assert v3.customer_packs(sku, "PTP Bangalore", "Kiwi") == ["1PC", "2PC", "3PC", "6PC"]
+
+
+def test_any_pack_in_vendor_lots_25_dec():
+    line = {"stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "2PC", "count_by": "vendor_lots",
+            "boxes_moved": 3, "pcs_per_box": 90, "executive": "A", "table_no": "1", "facility": "F"}
+    assert v3.line_base(line) == (270.0, "pcs")
+    assert v3.errors(line, ["F"]) == []
+    assert v3.TYPES == [v3.VENDOR, v3.LEFTOVER, v3.RETURNS]

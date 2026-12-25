@@ -29,7 +29,7 @@ from core import config
 from core.schema import PREPROD_V3, PROCESS_V3
 
 VENDOR, RETURNS, LEFTOVER = "Unused Vendor Lot", "Returns", "MT Ready Leftover"
-TYPES = [RETURNS, LEFTOVER, VENDOR]          # the order of the day: returns, then leftover, then fresh boxes
+TYPES = [VENDOR, LEFTOVER, RETURNS]          # 25 Dec (user): Unused Vendor Lot, MT Ready Leftover, Returns
 SHORT = {RETURNS: "Returns", LEFTOVER: "MT Leftover", VENDOR: "Vendor lot"}
 HIGH, LOW, MIN_SUBMIT = 1.02, 0.97, 0.95
 UNIT_WORD = {"pcs": "pcs", "kg": "kg", "punnet": "punnets", "pack": "packs", "box": "boxes"}
@@ -152,8 +152,10 @@ def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
 def line_base(r: dict) -> tuple[float, str]:
     """(how much came back / was left over, unit) of a Returns / Leftover line."""
     u, q = pack_info(r.get("cux_pack"))
-    if u == "kg" and _t(r.get("count_by")) == "vendor_lots":
-        return num(r.get("boxes_moved")) * num(r.get("box_kg")), "kg"
+    if _t(r.get("count_by")) == "vendor_lots":      # 25 Dec (user): any pack can be counted in vendor lots
+        if u == "kg":
+            return num(r.get("boxes_moved")) * num(r.get("box_kg")), "kg"
+        return num(r.get("boxes_moved")) * num(r.get("pcs_per_box")), u if u != "box" else "pack"
     return num(r.get("cux_packs")) * (q or 1), u if u != "box" else "pack"
 
 
@@ -187,8 +189,11 @@ def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
         elif _t(e.get("count_by")) == "vendor_lots":
             if not num(e.get("boxes_moved")):
                 miss.append("No. of vendor lots")
-            if not num(e.get("box_kg")):
-                miss.append("Vendor lot kg")
+            if pack_info(e.get("cux_pack"))[0] == "kg":
+                if not num(e.get("box_kg")):
+                    miss.append("Vendor lot kg")
+            elif not num(e.get("pcs_per_box")):
+                miss.append("Per vendor lot")
         elif not num(e.get("cux_packs")):
             miss.append("No. of customer packs")
     if not _t(e.get("executive")):
@@ -207,7 +212,9 @@ def describe(r: dict) -> str:
         return " · ".join(b for b in bits if b)
     base, u = line_base(r)
     if _t(r.get("count_by")) == "vendor_lots":
-        q = f"{num(r.get('boxes_moved')):g} vendor lots × {num(r.get('box_kg')):g} kg"
+        per = (f"{num(r.get('box_kg')):g} kg" if pack_info(r.get("cux_pack"))[0] == "kg"
+               else f"{num(r.get('pcs_per_box')):g} {UNIT_WORD[u]}")
+        q = f"{num(r.get('boxes_moved')):g} vendor lots × {per}"
     else:
         q = f"{num(r.get('cux_packs')):g} packs"
     return f"{fruit} · {_t(r.get('cux_pack'))} · {q} = {base:,.4g} {UNIT_WORD[u]}"
