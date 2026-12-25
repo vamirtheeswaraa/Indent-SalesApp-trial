@@ -35,3 +35,8 @@ def test_cux_city_lists_25_dec():
     assert config.customer_cities("PTP Hyderabad") == ["PTP Hyderabad", "PTP Vijayawada"]
     assert config.customer_cities("PTP Mumbai")[0] == "PTP Mumbai"
     assert config.customer_cities("PTP Bangalore") == []      # the page shows only the dispatch city itself
+
+
+def test_pune_facility_25_dec():
+    from core import config
+    assert config.facilities("PTP Pune") == ["Waykar"]
