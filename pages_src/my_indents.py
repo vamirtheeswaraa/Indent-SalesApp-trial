@@ -57,15 +57,12 @@ def _page(user: User) -> None:
     part, not the whole app (faster, smoother). st.rerun() inside still
     reruns the whole app when a full refresh is needed."""
     common.show_flash()
-    head = st.columns([3, 1.3], vertical_alignment="bottom")
-    head[0].markdown("### All indents" if user.is_owner or user.city_scoped else "### My indents")
+    # 25 Dec (user): no Upload PO here; POs are uploaded only on the Upload PO page
+    st.markdown("### All indents" if user.is_owner or user.city_scoped else "### My indents")
     if user.city_scoped:
-        head[0].caption("Indents of every user in " + ", ".join(user.cities) + ". Open (not yet PO) indents are on top.")
+        st.caption("Indents of every user in " + ", ".join(user.cities) + ". Open (not yet PO) indents are on top.")
     else:
-        head[0].caption("Open (not yet PO) indents are on top; PO-frozen ones follow.")
-    if head[1].button("Upload PO", icon=":material/upload_file:", type="primary", width="stretch",
-                      key="mi_po_btn", help="Indents waiting for a PO, and the PO upload"):
-        st.switch_page(common.PAGES["po"])
+        st.caption("Open (not yet PO) indents are on top; PO-frozen ones follow.")
     try:
         df = indents.read_lines()
     except SheetError as e:
@@ -169,27 +166,30 @@ def _card(df: pd.DataFrame, indent_id: str, user: User) -> None:
                     _ask_line("del", cur, x.customer_sku_name)
         if not live:
             st.caption("No items with qty.")
-        b = st.columns([1, 1, 1, 1.2, 2], vertical_alignment="center")
-        if editable and b[0].button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}", width="stretch"):
-            _ask_line("add", cur, "")
-        # 25 Dec (user): no PO upload on the card; a PO is uploaded only on the Upload PO page
-        if b[2].button("Open", icon=":material/open_in_full:", key=f"cd_o_{indent_id}", width="stretch",
-                       help="Versions, change log, PO, lock, change date"):
-            st.session_state["mi_open"] = indent_id
-            st.rerun()
-        # 16 Dec (user): the whole-indent Delete is on the card too (it was only inside Open), e.g. an indent
-        # placed at the wrong facility: delete it and place it again. Same rule as in Open.
-        if cur.status != "Cancelled" and user.can_delete_indent and indents.owner_can_delete(h.delivery_date) \
-                and b[3].button("Delete indent", icon=":material/delete_forever:", key=f"cd_x_{indent_id}",
-                                width="stretch", help="Delete the whole indent (until 2 days after the "
-                                                      "delivery date, also after a PO)"):
-            st.session_state.pop("mi_line", None)
-            indent_actions.ask("delete", indent_id)
+        # 25 Dec (user): the buttons sit side by side, no gaps (Upload PO is only on the Upload PO page)
+        can_del = cur.status != "Cancelled" and user.can_delete_indent and indents.owner_can_delete(h.delivery_date)
+        btns = (["add"] if editable else []) + ["open"] + (["del"] if can_del else [])
+        b = st.columns([1] * len(btns) + [max(4 - len(btns), 1) + 1], vertical_alignment="center")
+        for col, kind in zip(b, btns):
+            if kind == "add" and col.button("Add item", icon=":material/add:", key=f"cd_a_{indent_id}",
+                                            width="stretch"):
+                _ask_line("add", cur, "")
+            if kind == "open" and col.button("Open", icon=":material/open_in_full:", key=f"cd_o_{indent_id}",
+                                             width="stretch", help="Versions, change log, PO, lock, change date"):
+                st.session_state["mi_open"] = indent_id
+                st.rerun()
+            # 16 Dec (user): the whole-indent Delete is on the card too (same rule as in Open)
+            if kind == "del" and col.button("Delete indent", icon=":material/delete_forever:",
+                                            key=f"cd_x_{indent_id}", width="stretch",
+                                            help="Delete the whole indent (until 2 days after the "
+                                                 "delivery date, also after a PO)"):
+                st.session_state.pop("mi_line", None)
+                indent_actions.ask("delete", indent_id)
         note = [f"{gone} item(s) removed (qty 0)"] if gone else []
         if why:
             note.append(why)
         if note:
-            b[4].caption(" · ".join(note))
+            b[-1].caption(" · ".join(note))
 
 
 def _ask_line(kind: str, cur, name: str) -> None:
@@ -324,32 +324,29 @@ def _detail(df: pd.DataFrame, indent_id: str, user: User) -> None:
     elif cancelled:
         st.info("This indent was deleted (Cancelled). It is kept here for history only.")
     else:
-        c = st.columns([1.2, 1, 0.9, 0.9, 1.8])
+        c = st.columns([1.2, 0.9, 0.9, 1, 2])   # 25 Dec: no PO button, no gap
         can = open_ and not frozen
         if c[0].button("Edit whole indent", icon=":material/edit_note:", type="primary", disabled=not can,
                        help="Open the indent on the Indent page to change delivery details or add items"
                        if can else why):
             _request_open(cur)
         # 25 Dec (user): Upload / Add / Replace PO only on the Upload PO page
-        if c[1].button("Go to Upload PO", icon=":material/upload_file:", key=f"mi_gopo_{indent_id}",
-                       help="POs are uploaded, added and replaced on the Upload PO page"):
-            st.switch_page(common.PAGES["po"])
-        if not frozen and c[3].button("Lock", icon=":material/lock:", key=f"lock_{indent_id}",
+        if not frozen and c[2].button("Lock", icon=":material/lock:", key=f"lock_{indent_id}",
                                       help="Processing started: stop all edits. The PO can still be "
                                            "uploaded later."):
             indent_actions.ask("lock", indent_id)
         if not has_po and indents.is_multi_po(h.customer, indent_id) and not indents.po_window(indent_id) \
-                and c[3].button(
+                and c[2].button(
                 "End of POs", icon=":material/done_all:", key=f"endpo_{indent_id}",
                 help="No more POs for this indent: freeze it and show the differences"):
             indent_actions.ask("end", indent_id)
         if user.can_delete_indent and indents.owner_can_delete(cur.header.delivery_date):
-            if c[2].button("Delete", icon=":material/delete:", key=f"own_del_{indent_id}",
+            if c[1].button("Delete", icon=":material/delete:", key=f"own_del_{indent_id}",
                            help="Delete this indent (allowed until 2 days after the delivery date, "
                                 "also after the cutoff and after a PO)"):
                 indent_actions.ask("delete", indent_id)
         if user.is_owner:
-            with c[4].popover("Change date", icon=":material/event:"):
+            with c[3].popover("Change date", icon=":material/event:"):
                 today = config.now_ist().date()
                 opts = [(today + timedelta(days=k)).isoformat() for k in (-2, -1, 0, 1)]
                 opts = [d for d in opts if d != h.delivery_date]
