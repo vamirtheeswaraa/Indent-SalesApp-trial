@@ -470,7 +470,7 @@ def render(m: Masters) -> bool:
             direct = config.is_direct_facility(hdr.facility)
 
             # 3. Customer city (6 Dec order: city -> facility -> customer city -> customer -> delivery point)
-            _customer_city_box(state.header())
+            _customer_city_box(state.header(), m)
             hdr = state.header()
 
             # 4. Customer
@@ -546,11 +546,18 @@ def _ckey(v) -> str:
     return " ".join(str(v or "").split()).casefold()
 
 
-def _customer_city_box(hdr) -> None:
+def _customer_city_box(hdr, m: Masters | None = None) -> None:
     """5 Dec (user): 'Customer city' after the store, only in cities set up for inter-city indents
     (secret `customer_cities`). Default = the indent's own city; another city makes it inter-city: the
     warehouse picks where each line's stock comes from (Batching sheet → Take from)."""
     opts = config.customer_cities(hdr.city)
+    if not opts and hdr.city and m is not None:
+        # 25 Dec (user): the same Cux City pills in every city: the dispatch city first (default), then the others
+        try:
+            every = [c for c in m.cities() if _ckey(c) != _ckey(hdr.city)]
+        except Exception:  # noqa: BLE001
+            every = []
+        opts = [" ".join(str(hdr.city).split())] + every
     if not opts:        # 6 Dec: customer city is picked before the customer
         if hdr.customer_city:
             state.set_header_field("customer_city", "")

@@ -1657,3 +1657,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Not done yet: these lines are not written to the production "Auto" tabs or Production Summary; no "None today" mark.
 - **25 Dec 6 PM (user): names**: the two new trial pages are **Inventory Taken (Pre Prod)** and **Production Detail**
   (addresses unchanged: `/preprod-new`, `/production-detail-new`); the pages in use and Production Summary keep their names.
+
+### 25 Dec 6 PM (user, TRIAL only): Cux City on Create indent in every city
+
+- **Cux City pills in every city** (`delivery._customer_city_box(hdr, m)`): a city in secret `customer_cities` keeps its
+  list (Mumbai: Mumbai, Ahmedabad, Pune); every other city shows its own city first (the default) and then the other
+  cities. Another city makes the indent inter-city as in Mumbai (Batching sheet "<store> → <city>", Take from).
