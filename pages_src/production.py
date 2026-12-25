@@ -674,8 +674,7 @@ def render_batching(user: User) -> None:
         tab["#"] = range(1, len(tab) + 1)
         st.markdown(f"<p class='bat-h'>{escape(head)}<span class='est-ts'>{escape(_fmt_date(day))}</span></p>"
                     + _batch_html(tab), unsafe_allow_html=True)
-    if has_src:
-        _take_from_editor(bat, lines, user)
+    # 25 Dec (user): the "Take from · warehouse" editor is off this page (its code and the Take_From tab stay)
     if m.has_prod_base:
         gaps = not_in_base(lines, m)
         if not gaps.empty:
