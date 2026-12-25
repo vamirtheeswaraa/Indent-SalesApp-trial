@@ -230,38 +230,16 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
             tot = (n or 0) * ((per_lot if word == "pcs" else lot_kg) or 0)
             c[2].markdown(f"<div class='v3-l'>= {word}</div><div class='v3-ro'>"
                           f"{f'{tot:,.4g} {word}' if tot else '–'}</div>", unsafe_allow_html=True)
-        else:
-            # 25 Dec (user): every pack can also be counted in vendor lots (boxes / trays)
-            by_l = st.segmented_control("Count by", ["Customer Packs", "Vendor Lots"], key=f"{k}_by",
-                                        default="Customer Packs") or "Customer Packs"
-            by = "vendor_lots" if by_l == "Vendor Lots" else "packs"
+        else:                               # 25 Dec (user): customer packs only; boxes come in as 1Box / 1Tray
             c = st.columns(3)
-            if by == "vendor_lots":
-                bw = "tray" if v3.box_pack(parent) == "1Tray" else "box"
-                lots = c[0].number_input(f"No. of vendor lots ({bw}es)" if bw == "box" else "No. of vendor lots (trays)",
-                                         min_value=0.0, step=1.0, value=None, format="%g", key=f"{k}_lots",
-                                         placeholder="Vendor lots")
-                if u == "kg":
-                    lot_kg = c[1].number_input("Vendor lot kg", min_value=0.0, step=0.5, value=None, format="%g",
-                                               key=f"{k}_lotkg", placeholder="kg")
-                    tot, word = (lots or 0) * (lot_kg or 0), "kg"
-                else:
-                    word = v3.UNIT_WORD[u]
-                    dflt = 12 if u == "punnet" else None
-                    per_lot = c[1].number_input(f"{word.title()} per vendor lot", min_value=0, step=1,
-                                                value=dflt, key=f"{k}_perlot", placeholder=word)
-                    tot = (lots or 0) * (per_lot or 0)
-                c[2].markdown(f"<div class='v3-l'>= {word}</div><div class='v3-ro'>"
-                              f"{f'{tot:,.4g} {word}' if tot else '–'}</div>", unsafe_allow_html=True)
-            else:
-                n = c[0].number_input("No. of customer packs", min_value=0, step=1, value=None, key=f"{k}_n",
-                                      placeholder="Packs")
-                per = f"{q:g} kg" if u == "kg" else "1 punnet" if u == "punnet" else f"{q:g} pcs"
-                c[1].markdown(f"<div class='v3-l'>{'Kg / pack' if u == 'kg' else 'Per pack'}</div>"
-                              f"<div class='v3-ro'>{per}</div>", unsafe_allow_html=True)
-                tot = (n or 0) * (q or 1)
-                c[2].markdown(f"<div class='v3-l'>= {v3.UNIT_WORD[u]}</div><div class='v3-ro'>"
-                              f"{f'{tot:,.4g} {v3.UNIT_WORD[u]}' if tot else '–'}</div>", unsafe_allow_html=True)
+            n = c[0].number_input("No. of customer packs", min_value=0, step=1, value=None, key=f"{k}_n",
+                                  placeholder="Packs")
+            per = f"{q:g} kg" if u == "kg" else f"{q:g} punnet{'s' if q != 1 else ''}" if u == "punnet" else f"{q:g} pcs"
+            c[1].markdown(f"<div class='v3-l'>{'Kg / pack' if u == 'kg' else 'Per pack'}</div>"
+                          f"<div class='v3-ro'>{per}</div>", unsafe_allow_html=True)
+            tot = (n or 0) * (q or 1)
+            c[2].markdown(f"<div class='v3-l'>= {v3.UNIT_WORD[u]}</div><div class='v3-ro'>"
+                          f"{f'{tot:,.4g} {v3.UNIT_WORD[u]}' if tot else '–'}</div>", unsafe_allow_html=True)
         st.markdown(old._sec(5, "Assign to grading executive"), unsafe_allow_html=True)
         c = st.columns([2, 1, 1])
         with c[0]:
