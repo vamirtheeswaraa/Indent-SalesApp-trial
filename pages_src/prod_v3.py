@@ -93,12 +93,12 @@ def _top(prefix: str, user: User, m, all_fac: bool):
     city = c[1].selectbox("Dispatch City", cities, key=f"{prefix}_city")
     facs = old._facilities(city)
     fac = ""
-    if facs:
-        opts_f = (["All"] + facs) if all_fac else facs
+    if facs and all_fac:
+        opts_f = ["All"] + facs
         k = f"{prefix}_fac_{pa.pkey(city)}"
         if st.session_state.get(k) not in opts_f:
             st.session_state.pop(k, None)
-        fac = c[2].selectbox("Facility", opts_f, key=k, index=0 if all_fac else None, placeholder="Choose…") or ""
+        fac = c[2].selectbox("Facility", opts_f, key=k, index=0, placeholder="Choose…") or ""
         if fac == "All":
             fac = ""
     return day, city, fac
@@ -130,6 +130,11 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
         st.info("No city on your access.")
         return
     facs = old._facilities(city)
+    if facs:    # 25 Dec (user): clickable facility pills above "1 · Type", like Create indent
+        k = f"v3e_fac_{pa.pkey(city)}"
+        if st.session_state.get(k) not in facs:
+            st.session_state.pop(k, None)
+        fac = st.pills("Dispatch Facility", facs, key=k) or ""
     mine = v3.day_lines(lines, day.isoformat(), city) + _just_added(day.isoformat(), city, lines)
     here = [r for r in mine if not fac or v3._t(r.get("facility")) == fac]
 

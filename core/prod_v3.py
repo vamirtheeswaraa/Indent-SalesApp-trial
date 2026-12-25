@@ -114,7 +114,7 @@ def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
     """What is still to fill before Add."""
     miss = []
     if facilities and not _t(e.get("facility")):
-        miss.append("Facility (top)")
+        miss.append("Dispatch Facility")
     if not _t(e.get("parent_sku")):
         miss.append("Fruit")
     if _t(e.get("stock_type")) == VENDOR:

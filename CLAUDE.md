@@ -1640,7 +1640,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   takes a line out) and **Process_V3** (one snapshot per save, newest per entry_id wins; `detail` = JSON).
   Trial-only tabs: the hourly live copy leaves them alone. Switch: secret `prod_v3_on` (default = `trial_copy`), so
   cherry-picked to live the pages stay hidden.
-- **Entry**: Date · City · **Facility** (dark, top; required when the city has facilities). **Type** = Returns /
+- **Entry**: Date · City (dark, top), then **Dispatch Facility** pills above "1 · Type" (like Create indent; required when the city has facilities; 25 Dec 6 PM, user). **Type** = Returns /
   MT Ready Leftover / Unused Vendor Lot ("· ✓ n" = lines added), then Fruit. Returns / Leftover ask only the
   **customer pack** (the city's SKU lots for that fruit, boxes left out) and how many: packs, or for a kg pack
   **Customer Packs** / **Vendor Lots** (lots × lot kg); executive + table. Vendor lot: boxes, origin, variety, spec,

@@ -69,7 +69,7 @@ def test_submit_rules():
 
 def test_errors():
     e = {"stock_type": v3.RETURNS, "parent_sku": "Mandarin", "cux_pack": "1Kg", "count_by": "vendor_lots"}
-    assert v3.errors(e, ["PTP_Spar"]) == ["Facility (top)", "No. of vendor lots", "Vendor lot kg",
+    assert v3.errors(e, ["PTP_Spar"]) == ["Dispatch Facility", "No. of vendor lots", "Vendor lot kg",
                                          "Executive name", "Table number"]
     v = {"stock_type": v3.VENDOR, "parent_sku": "Apple", "facility": "X", "boxes_moved": 2, "origin": "NZ",
          "size": "90C", "box_kg": 18, "executive": "A", "table_no": "1"}
