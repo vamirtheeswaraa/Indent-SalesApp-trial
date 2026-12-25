@@ -424,25 +424,26 @@ def publish_new(backend=None, cities=None) -> str:
     return "; ".join(notes) or "no targets"
 
 
-def _returns_tab(ss):
-    from core import prod_v3
+def _returns_tab(ss, word: str):
+    """The city's "Auto Returns" tab. Made on the first line; the look and the lock are put on when its heads are
+    not today's (a new tab, or one made before 26 Dec), so nobody has to set it up by hand."""
+    from core import auto_style, prod_v3
+    cols = prod_v3.returns_cols(word)
     try:
-        return ss.worksheet(prod_v3.RETURNS_TAB)
-    except Exception:  # noqa: BLE001 - first time: make it with its heads
-        ws = ss.add_worksheet(prod_v3.RETURNS_TAB, rows=1000, cols=len(prod_v3.RETURNS_HEAD))
-        end = chr(ord("A") + len(prod_v3.RETURNS_HEAD) - 1)
-        ws.update(f"A1:{end}1", [prod_v3.RETURNS_HEAD], value_input_option="RAW")
-        ws.format("1:1", {"textFormat": {"bold": True}, "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE",
-                          "horizontalAlignment": "CENTER", "backgroundColor": {"red": 0.89, "green": 0.94,
-                                                                                 "blue": 0.98}})
-        ws.freeze(rows=1)
-        return ws
+        ws = ss.worksheet(prod_v3.RETURNS_TAB)
+    except Exception as e:  # noqa: BLE001
+        if type(e).__name__ != "WorksheetNotFound":
+            raise
+        ws = ss.add_worksheet(prod_v3.RETURNS_TAB, rows=1000, cols=len(cols))
+    if [str(h) for h in ws.row_values(1)] != [c.name for c in cols]:
+        auto_style.apply(ss, ws, cols, status_col="Status")
+    return ws
 
 
 def publish_returns(backend, client, sheet: str, word: str) -> int:
     """25 Dec (user): rewrite row 2 down of the city's "Auto Returns" tab (Returns + MT Ready Leftover lines of
-    the new Inventory Taken page, with their Production Detail result)."""
-    from core import prod_v3
+    the new Inventory Taken page, with their Production Detail result). 26 Dec: styled and locked like "Auto"."""
+    from core import auto_style, prod_v3
     data = prod_v3.returns_rows(backend, word)
     if not data:              # nothing to write: the sheet is not opened and no tab is made
         return 0
@@ -450,12 +451,13 @@ def publish_returns(backend, client, sheet: str, word: str) -> int:
 
     def apply(ws, data=data):
         need = len(data) + 2
-        if ws.row_count < need:
-            ws.add_rows(need - ws.row_count)
+        if ws.row_count < need:          # 26 Dec: more rows, with the same look
+            ws.add_rows(need - ws.row_count + 500)
+            auto_style.apply(ws.spreadsheet, ws, prod_v3.returns_cols(word), status_col="Status")
         ws.batch_clear([f"A2:{last}{max(ws.row_count, need)}"])
-        if data:
-            ws.update(f"A2:{last}{len(data) + 1}", data, value_input_option="USER_ENTERED")
+        # RAW: text stays as typed (a comment starting with "=" is never a formula); dates are numbers already
+        ws.update(f"A2:{last}{len(data) + 1}", data, value_input_option="RAW")
 
     handles.run(("auto_ret", id(client), sheet, prod_v3.RETURNS_TAB),
-                lambda: _returns_tab(client.open_by_key(sheet)), apply)
+                lambda: _returns_tab(client.open_by_key(sheet), word), apply)
     return len(data)

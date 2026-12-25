@@ -244,13 +244,14 @@ def _backend(backend=None):
     return get_backend()
 
 
-def read_lines(backend=None) -> pd.DataFrame:
+def read_lines(backend=None, deleted: bool = False) -> pd.DataFrame:
+    """The saved lines; deleted ones only when asked for (the "Auto Returns" tab keeps them)."""
     from core import store_settings
     df = store_settings._read(backend, PREPROD_V3)
     if df is None or df.empty or "entry_id" not in df.columns:
         return pd.DataFrame(columns=["entry_id"])
     df = df.drop_duplicates("entry_id", keep="last")
-    if "deleted" in df.columns:
+    if "deleted" in df.columns and not deleted:
         df = df[df["deleted"].astype(str).str.strip().str.lower() != "yes"]
     return df
 
@@ -286,11 +287,12 @@ def change_lines(backend, changes: dict[str, dict], user: str) -> int:
         return 0
     head = [str(h).strip().casefold() for h in values[0]]
     col = head.index("entry_id") if "entry_id" in head else 0
+    stamp = {"changed_at": config.now_iso(), "changed_by": user}      # 26 Dec: who corrected / deleted it
     n = 0
     for row_no, r in enumerate(values[1:], start=2):
         eid = str(r[col]).strip() if len(r) > col else ""
         if eid in changes:
-            b.update_cells(PREPROD_V3, row_no, changes[eid])
+            b.update_cells(PREPROD_V3, row_no, {**changes[eid], **stamp})
             n += 1
     _clear()
     _publish(b, None)
@@ -510,16 +512,43 @@ def as_old(backend=None, lots: pd.DataFrame | None = None, saved: pd.DataFrame |
 
 
 RETURNS_TAB = "Auto Returns"
-RETURNS_HEAD = ["Production Date", "City", "Dispatch Facility", "Type", "Parent SKU", "Customer pack",
-                "Count", "Unit", "Came back / left over", "Back to MT (same pack)", "Converted to other packs",
-                "GT", "Dump", "Sum check %", "MT efficiency %", "Status", "Executive", "Table #", "Comments",
-                "Entered at", "Entered by"]
+SHEET_UNIT = {"pcs": "Pcs", "kg": "KG", "punnet": "Punnets", "pack": "Packs", "box": "Boxes"}
+
+
+def returns_cols(city_word: str = "") -> list:
+    """26 Dec (user): the tab in the look of the Mumbai "Auto" tab (core/auto_style.py)."""
+    from core import auto_sheet
+    from core import auto_style as sty
+    facs = list(dict.fromkeys(auto_sheet.facility_name(f) for f in config.facilities(city_word)))
+    chips = {f: sty.FACILITY[i % len(sty.FACILITY)] for i, f in enumerate(facs)}
+    c = sty.Col
+    return [c("Production Date", width=103, kind="date"), c("City", width=95),
+            c("Production Facility", width=129, chips=chips),
+            c("Production prod Classification", width=175, chips={t: sty.TYPE[t] for t in (RETURNS, LEFTOVER)}),
+            c("Parent SKU Name", width=103, chips=sty.FRUIT), c("Cux Lot", width=70), c("Qty\n(Cux lots)", width=70),
+            c("Unit", width=80, chips=sty.UNIT), c("Came back /\nleft over", width=84),
+            c("Back to MT\n(same pack)", width=84), c("Converted to\nother packs", sty.AMBER, 84),
+            c("GT Stock", sty.GT, 75), c("Dump", sty.DUMP, 75), c("Sum 0 Check", sty.CALC, 77, "pct"),
+            c("MT Efficiency %", sty.BLACK, 91, "pct", bands=True), c("Status", width=95, chips=sty.STATUS),
+            c("Prod -Exec name", width=111), c("Prod - Table #", width=85),
+            c("Operations team Comments", width=161), *sty.WHO]
+
+
+RETURNS_HEAD = ["Production Date", "City", "Production Facility", "Production prod Classification", "Parent SKU Name",
+                "Cux Lot", "Qty\n(Cux lots)", "Unit", "Came back /\nleft over", "Back to MT\n(same pack)",
+                "Converted to\nother packs", "GT Stock", "Dump", "Sum 0 Check", "MT Efficiency %", "Status",
+                "Prod -Exec name", "Prod - Table #", "Operations team Comments", "Entered at", "Entered by",
+                "Last updated at", "Last updated by"]
 
 
 def returns_rows(backend=None, city_word: str = "") -> list[list]:
-    """25 Dec (user): Returns and MT Ready Leftover lines, one row each, for the "Auto Returns" tab."""
+    """25 Dec (user): Returns and MT Ready Leftover lines, one row each, for the "Auto Returns" tab.
+    26 Dec: a line deleted in the app stays, Status "Deleted"; who / when at the end (names, not e-mails).
+    Last updated = the newest of the Production Detail save and a correction / delete on Inventory Taken."""
+    from core import auto_sheet, who
+    from core import auto_style as sty
     b = _backend(backend)
-    lines = read_lines(b)
+    lines = read_lines(b, deleted=True)
     if lines.empty or "stock_type" not in lines.columns:
         return []
     proc = latest(read_process(b))
@@ -532,14 +561,19 @@ def returns_rows(backend=None, city_word: str = "") -> list[list]:
         s = proc.get(_t(r.get("entry_id")), {})
         base, unit = line_base(r)
         c = calc_pack(r, s.get("detail") or {})
-        count = num(r.get("cux_packs"))
-        out.append([_t(r.get("production_date"))[:10], _t(r.get("city")), _t(r.get("facility")),
-                    _t(r.get("stock_type")), _t(r.get("parent_sku")), _t(r.get("cux_pack")),
-                    round(count, 2), UNIT_WORD.get(unit, unit), round(base, 2), round(c["same"], 2),
+        gone = _t(r.get("deleted")).lower() == "yes"
+        status = "Deleted" if gone else {"submitted": "Submitted", "draft": "In process"}.get(s.get("status"),
+                                                                                               "Not started")
+        upd = max((s.get("saved_at") or "", s.get("saved_by") or ""), (_t(r.get("changed_at")), _t(r.get("changed_by"))))
+        table = _t(r.get("table_no"))
+        out.append([sty.serial(r.get("production_date"), day_only=True), _t(r.get("city")),
+                    auto_sheet.facility_name(r.get("facility")), _t(r.get("stock_type")),
+                    auto_sheet.sheet_name(r.get("parent_sku")), _t(r.get("cux_pack")),
+                    round(num(r.get("cux_packs")), 2), SHEET_UNIT.get(unit, unit), round(base, 2), round(c["same"], 2),
                     round(c["conv"], 2), round(c["gt"], 2), round(c["dump"], 2),
-                    round(c["sum"] * 100, 1) if c["sum"] is not None else "",
-                    round(c["eff"] * 100, 1) if c["eff"] is not None else "",
-                    {"submitted": "Submitted", "draft": "In process"}.get(s.get("status"), "Not started"),
-                    _t(r.get("executive")), _t(r.get("table_no")), s.get("comment") or "",
-                    _t(r.get("saved_at")), _t(r.get("saved_by"))])
+                    round(c["sum"], 4) if c["sum"] is not None else "",
+                    round(c["eff"], 4) if c["eff"] is not None else "", status,
+                    _t(r.get("executive")), int(table) if table.isdigit() else table, s.get("comment") or "",
+                    sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
+                    sty.serial(upd[0]), who.name_of(upd[1])])
     return out

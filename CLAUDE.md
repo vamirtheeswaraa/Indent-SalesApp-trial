@@ -1685,3 +1685,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   look, Facility column, no Take-from editor); mapping warnings Creators only; Cux City = own city (+ Vijayawada for
   Hyderabad); PTP Pune (Waykar; Swiggy, Zomato, Zepto, Reliance); Coimbatore Sulur; SL Veggies (only its customer;
   SL Veggies / Ratnadeep points). **All of today's trial changes go to live only on the user's go-ahead.**
+
+### 26 Dec (user-approved preview, live + trial): "Auto Returns" in the Mumbai look; the pattern for every new tab
+
+- **Pattern (user: "any new sheet given to you, this is the pattern needed")**: every NEW tab the app writes for the teams is
+  a list of `Col` given to `core/auto_style.py` `apply()`: Mumbai "Auto" font / head colours / borders / d-m-yy dates,
+  coloured dropdown chips, efficiency colours, the whole tab **locked** (editors = the app's account + `owner_email`
+  only), and the last four columns **Entered at / Entered by / Last updated at / Last updated by** (names, not e-mails).
+- **Auto Returns** (`prod_v3.returns_cols`, `returns_rows`; 23 columns A-W; every city's production file) uses it. The look
+  and lock are put on by the app when the tab's heads are not today's, so new cities need no setting up. Values are
+  written RAW (dates / times as numbers). A line **deleted** in the app stays, Status "Deleted", struck through, with who
+  and when. PreProd_V3 got **changed_at, changed_by** (last columns). The trial never writes these files.
+- Google always lets the file's owner edit a locked tab. Dropdowns are not strict (an unlisted name = small warning mark).
+- **Inventory Taken (Pre Prod)**: labels on one line, every box / button 40 px high, "boxs" -> "boxes", phone spacing.
+  Old CSS and new CSS must be joined with a line break, else the second `<style>` is read as text.

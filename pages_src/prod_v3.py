@@ -52,7 +52,26 @@ CSS = """<style>
 [class*="st-key-v3c_on_"] {border:2px solid #2563EB;}
 .st-key-v3_add button, [class*="st-key-v3sub_"] button {background:#1F6B4A !important; border-color:#1F6B4A !important;
  color:#fff !important; font-weight:800;}
+.st-key-v3_type button[data-variant="segmented_control"][aria-checked="true"] {background:#1F6B4A !important;
+ border-radius:10px !important;
+ box-shadow:0 0 0 3px #BFE3CF !important;}
+.st-key-v3_type [aria-checked="true"] p {color:#fff !important; font-weight:800 !important;}
+.st-key-v3_type [aria-checked="false"] p {color:#CBD5E1 !important;}
+/* 26 Dec (user): one line for every label and one height for every box / button, so rows sit level */
+.st-key-pa_card .pa-lbl, .st-key-pa_card .v3-l, .st-key-pa_card .pa-l, .st-key-pa_card [data-testid="stWidgetLabel"] {
+ height:21px !important; min-height:21px !important; line-height:21px !important; margin:0 0 4px 0 !important;
+ font-size:.86rem !important; font-weight:700 !important; color:#475569 !important; padding:0 !important;}
+.st-key-pa_card [data-testid="stWidgetLabel"] p {line-height:21px !important;}
+.st-key-pa_card [data-testid="stSelectbox"] [role="group"], .st-key-pa_card [data-testid="stNumberInputContainer"],
+.st-key-pa_card [data-testid="stTextInputRootElement"], .st-key-pa_card .v3-ro, .st-key-pa_card .pa-ro {
+ height:40px !important; min-height:40px !important; border-radius:10px !important; box-sizing:border-box;}
+.st-key-pa_card [data-testid="stNumberInputContainer"] input, .st-key-pa_card [data-testid="stTextInputRootElement"] input {
+ height:100% !important;}
+.st-key-pa_card [class*="st-key-pa_nwrow_"] button:not([data-testid="stSelectbox"] button), .st-key-v3_add button {
+ height:40px !important; min-height:40px !important; border-radius:10px !important;}
 @media (max-width: 640px) {
+ .st-key-pa_card .pa-sec {margin-top:14px !important;}
+ .st-key-pa_card .pa-todo {display:block; border-radius:12px;}
  .st-key-v3_top [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important;}
  .st-key-v3_top [data-testid="stHorizontalBlock"] > div {min-width:calc(50% - .5rem) !important; flex:1 1 calc(50% - .5rem) !important;}
 }
@@ -66,6 +85,10 @@ SUM_COL = {"empty": ("#F3F4F6", "#6B7280"), "low": ("#FAEEDA", "#854F0B"), "ok":
 def _tag(stock: str) -> str:
     bg, fg = TAG_COL.get(stock, ("#eee", "#333"))
     return f"<span class='v3-tag' style='background:{bg};color:{fg}'>{v3.SHORT.get(stock, stock)}</span>"
+
+
+def _many(bw: str) -> str:
+    return "boxes" if bw == "box" else f"{bw}s"
 
 
 def _banner(page: str) -> None:
@@ -107,7 +130,7 @@ def _top(prefix: str, user: User, m, all_fac: bool):
 # ============================================ Pre-Production Actual (new) ====================================
 def render_entry(user: User) -> None:
     common.show_flash()
-    st.markdown(old.CSS + CSS, unsafe_allow_html=True)
+    st.markdown(old.CSS + "\n" + CSS, unsafe_allow_html=True)
     st.markdown("### Inventory Taken (Pre Prod) · new trial")
     _banner("Pre-Production Actual")
     try:
@@ -141,16 +164,9 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
     def label(t):
         n = sum(1 for r in here if v3._t(r.get("stock_type")) == t)
         return f"{t} · ✓ {n}" if n else t
-    st.markdown("<div class='pa-sec'><span class='num'>1 · </span>Type</div>", unsafe_allow_html=True)
+    st.markdown(old._sec(1, "Type"), unsafe_allow_html=True)
     if st.session_state.get("v3e_type") not in v3.TYPES:
         st.session_state["v3e_type"] = v3.TYPES[0]
-    st.markdown("""<style>
-.st-key-v3_type button[data-variant="segmented_control"][aria-checked="true"] {background:#1F6B4A !important;
- border-radius:10px !important;
- box-shadow:0 0 0 3px #BFE3CF !important;}
-.st-key-v3_type [aria-checked="true"] p {color:#fff !important; font-weight:800 !important;}
-.st-key-v3_type [aria-checked="false"] p {color:#CBD5E1 !important;}
-</style>""", unsafe_allow_html=True)
     with st.container(key="v3_type"):         # 25 Dec (user): the chosen type stands out
         stock = st.segmented_control("Type", v3.TYPES, key="v3e_type", format_func=label,
                                      label_visibility="collapsed") or v3.TYPES[0]
@@ -165,7 +181,7 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
     hide = {str(x).casefold() for x in (config.get("preprod_hidden_fruits", ["Garlic"]) or [])}   # 25 Dec (user)
     parents = sorted({str(p).strip() for p in sku["Parent SKU"] if str(p).strip()
                       and str(p).strip().casefold() not in hide}, key=str.casefold)
-    st.markdown("<div class='pa-sec'><span class='num'>2 · </span>Fruit</div>", unsafe_allow_html=True)
+    st.markdown(old._sec(2, "Fruit"), unsafe_allow_html=True)
     fk = f"v3e_fruit_{st.session_state.get('v3e_n', 0)}"
     with st.container(key="pa_fruits"):
         parent = st.pills("Fruit", parents, key=fk, label_visibility="collapsed")
@@ -176,7 +192,7 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
             _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user)
     else:
         st.caption("Pick a fruit.")
-    _saved(here, day, city, fac)
+    _saved(here, day, city, fac, user)
 
 
 def _just_added(day: str, city: str, lines: pd.DataFrame) -> list[dict]:
@@ -218,7 +234,8 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
         elif u == "box":                    # 25 Dec (user): the customer's pack is a whole box / tray
             bw = "tray" if pack == "1Tray" else "box"
             c = st.columns(3)
-            n = c[0].number_input(f"No. of {bw}s", min_value=0, step=1, value=None, key=f"{k}_n", placeholder=f"{bw}s")
+            n = c[0].number_input(f"No. of {_many(bw)}", min_value=0, step=1, value=None, key=f"{k}_n",
+                                  placeholder=_many(bw))
             if v3.box_unit(parent) == "pcs":
                 per_lot = c[1].number_input(f"Pcs per {bw}", min_value=0, step=1, value=None, key=f"{k}_perlot",
                                             placeholder="pcs")
@@ -260,10 +277,10 @@ def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab,
         _head(parent, "new lot on table", city, fac, day)
         bw = "tray" if v3.box_pack(parent) == "1Tray" else "box"     # 25 Dec: trays only Avocado / Blueberry
         Bw = bw.title()
-        st.markdown(old._sec(3, f"Number of {bw}s"), unsafe_allow_html=True)
+        st.markdown(old._sec(3, f"Number of {_many(bw)}"), unsafe_allow_html=True)
         c = st.columns(4)
-        boxes = c[0].number_input(f"Number of {bw}s", min_value=0.0, step=1.0, value=None, format="%g", key=f"{k}_n",
-                                  placeholder=f"{Bw}s")
+        boxes = c[0].number_input(f"Number of {_many(bw)}", min_value=0.0, step=1.0, value=None, format="%g", key=f"{k}_n",
+                                  placeholder=_many(bw).title())
         st.markdown(old._sec(4, "Origin, variety, spec, brand"), unsafe_allow_html=True)
         r = st.columns(4)
         with r[0]:
@@ -337,7 +354,7 @@ def _add_foot(entry: dict, facs, k: str, user: User, clear: list[str]) -> None:
         st.rerun(scope="fragment")
 
 
-def _saved(rows: list[dict], day, city: str, fac: str) -> None:
+def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
     st.markdown(f"#### {day.strftime('%d/%b/%y')} - Total Production Items Taken · {len(rows)}"
                 f"{' · ' + fac if fac else ''}")
     if not rows:
@@ -396,7 +413,7 @@ def _saved(rows: list[dict], day, city: str, fac: str) -> None:
         if c[0].button(f"Save changes · {len(changes)}", type="primary", key="v3e_save", disabled=bool(bad),
                        width="stretch"):
             try:
-                v3.change_lines(get_backend(), changes, "")
+                v3.change_lines(get_backend(), changes, user.email)
             except SheetError as e:
                 st.error(f"Not saved: {e}")
                 return
@@ -577,7 +594,7 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
                     cu = v3.pack_info(cv["pack"])[0] if cv["pack"] else ""
                     if cv["pack"]:
                         with cc[2]:
-                            cv["n"] = _num_in(f"No. of {bw}s" if cu == "box" else "No. of packs", f"{k}_n",
+                            cv["n"] = _num_in(f"No. of {_many(bw)}" if cu == "box" else "No. of packs", f"{k}_n",
                                               cv.get("n"), whole=True)
                         if cu == "box":
                             with cc[3]:
@@ -642,7 +659,7 @@ def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
                 pu = v3.pack_info(row["pack"])[0] if row["pack"] else ""
                 if row["pack"]:
                     with cc[2]:
-                        row["n"] = _num_in(f"MT Ready ({bw}s)" if pu == "box" else "MT Ready (packs)", f"{k}_n",
+                        row["n"] = _num_in(f"MT Ready ({_many(bw)})" if pu == "box" else "MT Ready (packs)", f"{k}_n",
                                            row.get("n"), whole=True)
                     _lock(cc[3], "MT Ready (kg)", "Packs only")
                     kg = v3.mt_kg(r, row["pack"], row.get("n"))
