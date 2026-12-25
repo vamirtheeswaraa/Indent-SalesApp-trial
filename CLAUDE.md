@@ -1655,3 +1655,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   never over 102 %, Submit needs 95 % and a comment below 100 %; a vendor lot whose boxes all went back can be
   submitted with nothing typed.
 - Not done yet: these lines are not written to the production "Auto" tabs or Production Summary; no "None today" mark.
+- **25 Dec 6 PM (user): names**: the two new trial pages are **Inventory Taken (Pre Prod)** and **Production Detail**
+  (addresses unchanged: `/preprod-new`, `/production-detail-new`); the pages in use and Production Summary keep their names.

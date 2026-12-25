@@ -265,10 +265,10 @@ if sees_production:
                                  url_path="production-summary")
     # 25 Dec (user): the v3 test page as a NEW trial beside the pages in use (own tabs; old pages untouched)
     if str(_config.get("prod_v3_on", _config.trial_copy())).strip().lower() in {"1", "true", "yes", "on"}:
-        pages["v3_entry"] = st.Page(lambda: prod_v3_page.render_entry(user), title="Pre-Production Actual (new)",
+        pages["v3_entry"] = st.Page(lambda: prod_v3_page.render_entry(user), title="Inventory Taken (Pre Prod)",
                                     icon="🧪", url_path="preprod-new")
         pages["v3_process"] = st.Page(lambda: prod_v3_page.render_process(user),
-                                      title="Production Detail Process (new)", icon="🧪",
+                                      title="Production Detail", icon="🧪",
                                       url_path="production-detail-new")
     # 5 Dec (user): inter-city indents (Zepto Ahmedabad supplied from Mumbai)
     pages["transfer"] = st.Page(lambda: transfers.render_send(user), title="Inter-city transfer", icon="🚚",

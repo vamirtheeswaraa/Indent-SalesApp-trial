@@ -280,7 +280,8 @@ def main() -> int:
                 no_error(page, name, size)
                 slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
                 page.screenshot(path=str(SHOTS / f"{size}_{slug}.png"), full_page=True)
-                if "(new)" in name.lower():       # 25 Dec: the new trial pages have their own layout
+                if "(new)" in name.lower() or name.strip() in ("Inventory Taken (Pre Prod)", "Production Detail"):
+                    # 25 Dec: the new trial pages have their own layout
                     continue
                 if "pre-production actual" in name.lower():
                     check_preprod(page, size)

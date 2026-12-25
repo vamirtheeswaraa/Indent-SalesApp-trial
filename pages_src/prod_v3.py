@@ -20,7 +20,7 @@ from pages_src import prod_actual as old
 TABLES = [str(i) for i in range(1, 11)]
 TYPE_HINT = {
     v3.RETURNS: "Customer packs that came back (all customers together). Regrading is entered later in "
-                "Production Detail Process (new).",
+                "Production Detail.",
     v3.LEFTOVER: "MT Ready packs made earlier and not sent: e.g. 100 made, 70 went, the 30 left over come back here. "
                  "Same pack, no conversion.",
     v3.VENDOR: "Fresh boxes from the cold room."}
@@ -108,7 +108,7 @@ def _top(prefix: str, user: User, m, all_fac: bool):
 def render_entry(user: User) -> None:
     common.show_flash()
     st.markdown(old.CSS + CSS, unsafe_allow_html=True)
-    st.markdown("### Pre-Production Actual · new trial")
+    st.markdown("### Inventory Taken (Pre Prod) · new trial")
     _banner("Pre-Production Actual")
     try:
         m = masters.load_masters()
@@ -398,7 +398,7 @@ def _saved(rows: list[dict], day, city: str, fac: str) -> None:
 def render_process(user: User) -> None:
     common.show_flash()
     st.markdown(old.CSS + CSS, unsafe_allow_html=True)
-    st.markdown("### Production Detail Process · new trial")
+    st.markdown("### Production Detail · new trial")
     _banner("Production Detail Process")
     try:
         m = masters.load_masters()
@@ -417,7 +417,7 @@ def _process_body(user: User, m, lines, saved: dict) -> None:
         return
     rows = v3.day_lines(lines, day.isoformat(), city, fac)
     if not rows:
-        st.info("No lines for this day yet. Add them on **Pre-Production Actual · new trial** first.")
+        st.info("No lines for this day yet. Add them on **Inventory Taken (Pre Prod)** first.")
         return
     box = st.session_state.setdefault("v3p_data", {})
     for r in rows:
