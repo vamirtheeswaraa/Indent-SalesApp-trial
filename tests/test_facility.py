@@ -48,3 +48,9 @@ def test_sl_veggies_only_its_customer_25_dec():
     assert config.facility_customers("SL Veggies") == ["SL Veggies"]
     assert config.facility_stores("SL Veggies") == ["SL Veggies", "Ratnadeep"]
     assert config.facility_customers("Packhouse") == [] and config.facility_stores("Packhouse") == []
+
+
+def test_pune_customers_25_dec():
+    from core import config
+    assert config.city_customers("PTP Pune") == ["Swiggy", "Zomato", "Zepto", "Reliance"]
+    assert config.city_customers("PTP Bangalore") == []

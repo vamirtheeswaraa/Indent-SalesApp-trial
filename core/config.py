@@ -411,6 +411,13 @@ def _ckey(v) -> str:
     return " ".join(str(v or "").split()).casefold()
 
 
+def city_customers(city: str) -> list[str]:
+    """25 Dec (user): the customers offered on Create indent in a city that has none in the sheet yet (Pune:
+    Swiggy, Zomato, Zepto, Reliance; no Namdhari / Firstclub). Secret `city_customers` {word of the city: [..]}."""
+    got = _by_city_word("city_customers", {"Pune": ["Swiggy", "Zomato", "Zepto", "Reliance"]}, city)
+    return [str(c).strip() for c in (got or []) if str(c).strip()]
+
+
 def facility_customers(facility: str) -> list[str]:
     """25 Dec (user): a facility that serves only its own customers (SL Veggies, Hyderabad: only the customer
     SL Veggies). Secret `facility_customers` {facility: [customers]}; a facility not listed shows every customer."""

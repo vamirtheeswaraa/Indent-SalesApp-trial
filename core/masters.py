@@ -110,6 +110,11 @@ class Masters:
         city are the five MT customers offered."""
         found = (list(self.stores.loc[self._city_match(self.stores, city), "Customer"])
                  + list(self.sku.loc[self.sku["City"].map(_key) == _key(city), "Customer"]))
+        # 25 Dec (user): a city can have its own customer list (Pune), else the sheet's, else the MT five
+        # (the city's list stays on once the sheet gets its first stores there)
+        own = config.city_customers(city)
+        if own:
+            return _unique_in_order(own + found)
         return _unique_in_order(found) or list(DEFAULT_CUSTOMERS)
 
 
