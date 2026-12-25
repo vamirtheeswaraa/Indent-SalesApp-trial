@@ -149,9 +149,20 @@ def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
     return sort_packs(out)
 
 
+def box_unit(parent) -> str:
+    """25 Dec (user): a customer pack that is a whole box / tray: Avocado trays are counted in pieces, boxes in kg."""
+    return "pcs" if box_pack(parent) == "1Tray" else "kg"
+
+
+def box_per(r: dict) -> float:
+    return num(r.get("pcs_per_box")) if box_unit(r.get("parent_sku")) == "pcs" else num(r.get("box_kg"))
+
+
 def line_base(r: dict) -> tuple[float, str]:
     """(how much came back / was left over, unit) of a Returns / Leftover line."""
     u, q = pack_info(r.get("cux_pack"))
+    if u == "box":                                   # 25 Dec: the customer's pack is the box / tray itself
+        return num(r.get("cux_packs")) * box_per(r), box_unit(r.get("parent_sku"))
     if _t(r.get("count_by")) == "vendor_lots":      # 25 Dec (user): any pack can be counted in vendor lots
         if u == "kg":
             return num(r.get("boxes_moved")) * num(r.get("box_kg")), "kg"
@@ -186,6 +197,11 @@ def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
     else:
         if not _t(e.get("cux_pack")):
             miss.append("Customer pack")
+        elif pack_info(e.get("cux_pack"))[0] == "box":
+            if not num(e.get("cux_packs")):
+                miss.append("No. of boxes / trays")
+            if not box_per(e):
+                miss.append("Pcs per tray" if box_unit(e.get("parent_sku")) == "pcs" else "Kg per box")
         elif _t(e.get("count_by")) == "vendor_lots":
             if not num(e.get("boxes_moved")):
                 miss.append("No. of vendor lots")
@@ -332,6 +348,8 @@ def calc_pack(line: dict, d: dict) -> dict:
     Everything is in the pack's unit (pcs / kg / punnets)."""
     base, u = line_base(line)
     q = pack_info(line.get("cux_pack"))[1] or 1
+    if pack_info(line.get("cux_pack"))[0] == "box":
+        q = box_per(line) or 1
     conv = sum(conv_amount(c) for c in d.get("conv") or []) if _t(line.get("stock_type")) == RETURNS else 0.0
     gt, dump = num(d.get("gt")), num(d.get("dump"))
     typed = d.get("same") not in (None, "")

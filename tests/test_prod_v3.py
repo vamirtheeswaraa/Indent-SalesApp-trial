@@ -115,3 +115,12 @@ def test_any_pack_in_vendor_lots_25_dec():
     assert v3.line_base(line) == (270.0, "pcs")
     assert v3.errors(line, ["F"]) == []
     assert v3.TYPES == [v3.VENDOR, v3.LEFTOVER, v3.RETURNS]
+
+
+def test_box_or_tray_as_customer_pack_25_dec():
+    box = {"stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "1Box", "cux_packs": 2, "box_kg": 18}
+    assert v3.line_base(box) == (36.0, "kg")
+    tray = {"stock_type": v3.RETURNS, "parent_sku": "Avocado", "cux_pack": "1Tray", "cux_packs": 3, "pcs_per_box": 20}
+    assert v3.line_base(tray) == (60.0, "pcs")
+    c = v3.calc_pack(tray, {"same": 2, "gt": 20})
+    assert c["same"] == 40 and c["out"] == 60

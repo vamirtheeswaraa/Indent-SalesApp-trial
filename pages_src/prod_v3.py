@@ -198,6 +198,8 @@ def _head(parent: str, what: str, city: str, fac: str, day, colour: str = "") ->
 def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
     k = f"v3p_{pa.pkey(parent)}_{'r' if stock == v3.RETURNS else 'm'}"
     packs = v3.customer_packs(m.sku, city, parent)
+    if packs and not v3.punnet_fruit(parent):          # 25 Dec (user): a box / tray can be the customer's pack too
+        packs = packs + [v3.box_pack(parent)]
     with st.container(key="pa_card"):
         _head(parent, stock, city, fac, day, "background:#FDF2F4;color:#9F1239" if stock == v3.RETURNS
               else "background:#F5F3FF;color:#5B21B6")
@@ -213,6 +215,21 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
         n = lots = lot_kg = per_lot = None
         if not pack:
             st.caption("Pick the customer pack first.")
+        elif u == "box":                    # 25 Dec (user): the customer's pack is a whole box / tray
+            bw = "tray" if pack == "1Tray" else "box"
+            c = st.columns(3)
+            n = c[0].number_input(f"No. of {bw}s", min_value=0, step=1, value=None, key=f"{k}_n", placeholder=f"{bw}s")
+            if v3.box_unit(parent) == "pcs":
+                per_lot = c[1].number_input(f"Pcs per {bw}", min_value=0, step=1, value=None, key=f"{k}_perlot",
+                                            placeholder="pcs")
+                word = "pcs"
+            else:
+                lot_kg = c[1].number_input(f"Kg per {bw}", min_value=0.0, step=0.5, value=None, format="%g",
+                                           key=f"{k}_lotkg", placeholder="kg")
+                word = "kg"
+            tot = (n or 0) * ((per_lot if word == "pcs" else lot_kg) or 0)
+            c[2].markdown(f"<div class='v3-l'>= {word}</div><div class='v3-ro'>"
+                          f"{f'{tot:,.4g} {word}' if tot else '–'}</div>", unsafe_allow_html=True)
         else:
             # 25 Dec (user): every pack can also be counted in vendor lots (boxes / trays)
             by_l = st.segmented_control("Count by", ["Customer Packs", "Vendor Lots"], key=f"{k}_by",
@@ -253,7 +270,7 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
         entry = {"production_date": day.isoformat(), "city": city, "facility": fac, "stock_type": stock,
                  "parent_sku": parent, "cux_pack": pack or "", "count_by": by,
                  "cux_packs": n or "", "boxes_moved": lots or "", "box_kg": lot_kg or "",
-                 "pcs_per_box": per_lot or "" if by == "vendor_lots" and u != "kg" else "",
+                 "pcs_per_box": (per_lot or "") if (by == "vendor_lots" and u != "kg") or u == "box" else "",
                  "executive": person, "table_no": table or ""}
         _add_foot(entry, facs, k, user, [f"{k}_n", f"{k}_lots", f"{k}_t", f"{k}_pack"])
 
