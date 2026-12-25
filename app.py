@@ -266,9 +266,9 @@ if sees_production:
     # 25 Dec (user): the v3 test page as a NEW trial beside the pages in use (own tabs; old pages untouched)
     if str(_config.get("prod_v3_on", _config.trial_copy())).strip().lower() in {"1", "true", "yes", "on"}:
         pages["v3_entry"] = st.Page(lambda: prod_v3_page.render_entry(user), title="Inventory Taken (Pre Prod)",
-                                    icon="🧪", url_path="preprod-new")
+                                    icon="📥", url_path="preprod-new")
         pages["v3_process"] = st.Page(lambda: prod_v3_page.render_process(user),
-                                      title="Production Detail", icon="🧪",
+                                      title="Production Detail", icon="✅",
                                       url_path="production-detail-new")
     # 5 Dec (user): inter-city indents (Zepto Ahmedabad supplied from Mumbai)
     pages["transfer"] = st.Page(lambda: transfers.render_send(user), title="Inter-city transfer", icon="🚚",
@@ -301,9 +301,14 @@ if sees_production:   # owner and warehouse; sales do not get production or the 
     # 15 Dec (user): the Dashboard for every user but Avo-only ones; warehouse sees it first (read only)
     sections["Production"] = ([] if makes_indents else [pages["dashboard"]]) + [pages["production"],
                                                                                 pages["batching"], pages["tracker"]]
-    sections["Pre-production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"]]
     if "v3_entry" in pages:
-        sections["Pre-production · new trial"] = [pages["v3_entry"], pages["v3_process"]]
+        # 25 Dec (user, trial): the new two replace Pre-Production Actual / Production Detail Process in the menu;
+        # the old pages' code and their sheet tabs are untouched (their addresses go to the landing page)
+        sections["Pre-production"] = [pages["v3_entry"], pages["v3_process"], pages["tracking2"]]
+        pages.pop("preprod2", None)
+        pages.pop("processed2", None)
+    else:
+        sections["Pre-production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"]]
     # 8 Dec (user): Inter-city transfer / Receive transfer are out of the menu (code and tabs kept)
 if "avo" in pages:
     sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]
