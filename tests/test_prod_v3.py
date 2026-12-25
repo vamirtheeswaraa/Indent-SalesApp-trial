@@ -1,0 +1,81 @@
+"""25 Dec: new trial of Pre-Production Actual + Production Detail Process (core/prod_v3.py)."""
+from core import prod_v3 as v3
+
+
+def test_pack_info():
+    assert v3.pack_info("2PC") == ("pcs", 2.0)
+    assert v3.pack_info("5Pc") == ("pcs", 5.0)
+    assert v3.pack_info("1Kg") == ("kg", 1.0)
+    assert v3.pack_info("250gm") == ("kg", 0.25)
+    assert v3.pack_info("1Box")[0] == "box"
+    assert v3.pack_info("1 Punnet") == ("punnet", 1.0)
+    assert v3.sort_packs(["1Kg", "2PC", "1Box", "1PC", "250gm"]) == ["1PC", "2PC", "250gm", "1Kg", "1Box"]
+
+
+def test_line_base_packs_and_vendor_lots():
+    assert v3.line_base({"cux_pack": "2PC", "cux_packs": 50}) == (100.0, "pcs")
+    assert v3.line_base({"cux_pack": "1Kg", "cux_packs": 20}) == (20.0, "kg")
+    assert v3.line_base({"cux_pack": "1Kg", "count_by": "vendor_lots", "boxes_moved": 3, "box_kg": 10}) == (30.0, "kg")
+
+
+def test_return_same_pack_fills_itself():
+    line = {"stock_type": v3.RETURNS, "cux_pack": "5PC", "cux_packs": 40}            # 200 pcs came back
+    d = {"conv": [{"pack": "2PC", "n": 20}, {"pack": "1Box", "n": 1, "per": 30}], "gt": 10, "dump": 5}
+    c = v3.calc_pack(line, d)
+    assert c["base"] == 200 and c["conv"] == 70
+    assert c["same_packs"] == 23 and c["same"] == 115          # (200 - 70 - 15) // 5 = 23 packs
+    assert c["out"] == 200 and v3.state(c) == "ok"
+    assert abs(c["eff"] - 185 / 200) < 1e-9
+
+
+def test_leftover_has_no_conversion_and_typed_same():
+    line = {"stock_type": v3.LEFTOVER, "cux_pack": "2PC", "cux_packs": 30}           # 60 pcs
+    c = v3.calc_pack(line, {"same": 25, "conv": [{"pack": "1PC", "n": 10}], "gt": 4})
+    assert c["conv"] == 0 and c["same"] == 50 and c["out"] == 54
+    assert v3.state(c) == "low"
+    assert "95%" in v3.submit_block(c, "")
+    assert v3.state(v3.calc_pack(line, {"same": 35})) == "over"
+
+
+def test_empty_pack_line():
+    c = v3.calc_pack({"stock_type": v3.RETURNS, "cux_pack": "2PC", "cux_packs": 10}, {})
+    assert v3.state(c) == "empty" and c["sum"] is None
+
+
+def test_vendor_lot_net_boxes_and_back_to_lot():
+    line = {"stock_type": v3.VENDOR, "box_kg": 10, "pcs_per_box": 50, "boxes_moved": 10, "returned_boxes": 3}
+    assert v3.net_boxes(line) == 7
+    d = {"rows": [{"pack": "2PC", "n": 200}, {"pack": "1Box", "n": 1}], "left_box": 1, "left_kg": 2,
+         "gt_kg": 3, "dump_pcs": 25}
+    c = v3.calc_vendor(line, d)
+    assert c["used"] == 70 and c["left"] == 12 and c["base"] == 58
+    assert c["mt"] == 200 * 2 * 0.2 + 10                       # 90 kg
+    assert c["dump"] == 5 and c["gt"] == 3
+    assert c["out"] == 98 and v3.state(c) == "over"
+
+
+def test_vendor_all_boxes_returned_can_submit():
+    line = {"stock_type": v3.VENDOR, "box_kg": 10, "boxes_moved": 4, "returned_boxes": 4}
+    c = v3.calc_vendor(line, {})
+    assert c["used"] == 0 and v3.submit_block(c, "", line) == ""
+
+
+def test_submit_rules():
+    line = {"stock_type": v3.RETURNS, "cux_pack": "1PC", "cux_packs": 100}
+    assert v3.submit_block(v3.calc_pack(line, {"same": 98}), "") .startswith("Below 100%")
+    assert v3.submit_block(v3.calc_pack(line, {"same": 98}), "two soft") == ""
+    assert v3.submit_block(v3.calc_pack(line, {"same": 100}), "") == ""
+
+
+def test_errors():
+    e = {"stock_type": v3.RETURNS, "parent_sku": "Mandarin", "cux_pack": "1Kg", "count_by": "vendor_lots"}
+    assert v3.errors(e, ["PTP_Spar"]) == ["Facility (top)", "No. of vendor lots", "Vendor lot kg",
+                                         "Executive name", "Table number"]
+    v = {"stock_type": v3.VENDOR, "parent_sku": "Apple", "facility": "X", "boxes_moved": 2, "origin": "NZ",
+         "size": "90C", "box_kg": 18, "executive": "A", "table_no": "1"}
+    assert v3.errors(v, ["X"]) == []
+
+
+def test_mt_kg_needs_pieces():
+    assert v3.mt_kg({"box_kg": 10}, "2PC", 5) is None
+    assert v3.mt_kg({"box_kg": 10}, "500gm", 4) == 2.0

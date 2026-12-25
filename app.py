@@ -88,6 +88,7 @@ from pages_src import indent_actions  # noqa: E402   (10 Dec: PO window cancel o
 from pages_src import push_ui  # noqa: E402   (26 Nov: browser push alerts)
 from pages_src import prod_actual  # noqa: E402   (30 Nov: Pre-Production Actual, moved from the trial app)
 from pages_src import processed2  # noqa: E402   (30 Nov: Production Detail Process + Production Summary)
+from pages_src import prod_v3 as prod_v3_page  # noqa: E402   (25 Dec: new trial of the two pre-production pages)
 from pages_src import transfers  # noqa: E402   (5 Dec: Inter-city transfer + Receive transfer)
 from pages_src import avo as avo_page  # noqa: E402   (11 Dec: Avo Monitoring, from the trial app)
 from core import avo as _avo  # noqa: E402
@@ -182,6 +183,7 @@ _masters_warm_once()
 GATE_PATHS = ("dashboard", "home", "indent", "bulk-indents", "delivery-times", "upload-po", "upload-po-new", "tracker", "indents", "production",
               "batching", "city-sku-report", "access", "preprod-actual", "batching-plan",
               "dispatch", "returns", "dispatch-check", "return-grading", "production-detail", "production-summary",
+              "preprod-new", "production-detail-new",
               "transfer", "receive-transfer", "avo-monitoring", "avo-access", "avo-quality", "avo-summary")
 user = common.current_user()
 common.flush_cookie()
@@ -261,6 +263,13 @@ if sees_production:
                                   url_path="production-detail")
     pages["tracking2"] = st.Page(lambda: processed2.render_tracking(user), title="Production Summary", icon="📊",
                                  url_path="production-summary")
+    # 25 Dec (user): the v3 test page as a NEW trial beside the pages in use (own tabs; old pages untouched)
+    if str(_config.get("prod_v3_on", _config.trial_copy())).strip().lower() in {"1", "true", "yes", "on"}:
+        pages["v3_entry"] = st.Page(lambda: prod_v3_page.render_entry(user), title="Pre-Production Actual (new)",
+                                    icon="🧪", url_path="preprod-new")
+        pages["v3_process"] = st.Page(lambda: prod_v3_page.render_process(user),
+                                      title="Production Detail Process (new)", icon="🧪",
+                                      url_path="production-detail-new")
     # 5 Dec (user): inter-city indents (Zepto Ahmedabad supplied from Mumbai)
     pages["transfer"] = st.Page(lambda: transfers.render_send(user), title="Inter-city transfer", icon="🚚",
                                 url_path="transfer")
@@ -293,6 +302,8 @@ if sees_production:   # owner and warehouse; sales do not get production or the 
     sections["Production"] = ([] if makes_indents else [pages["dashboard"]]) + [pages["production"],
                                                                                 pages["batching"], pages["tracker"]]
     sections["Pre-production"] = [pages["preprod2"], pages["processed2"], pages["tracking2"]]
+    if "v3_entry" in pages:
+        sections["Pre-production · new trial"] = [pages["v3_entry"], pages["v3_process"]]
     # 8 Dec (user): Inter-city transfer / Receive transfer are out of the menu (code and tabs kept)
 if "avo" in pages:
     sections["Avo Monitoring"] = [p_ for k_, p_ in pages.items() if k_ == "avo" or k_.startswith("avo_")]

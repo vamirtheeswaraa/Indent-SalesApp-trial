@@ -39,6 +39,8 @@ PREPROD_ENTRIES = "Production_Actual"  # 25 Nov: lots put on grading tables (Pre
 GRADING_EXECUTIVES = "Grading_Executives"   # 27 Nov: grading executives per city (Pre-Production Actual)
 SPEC_ADDED = "Spec_Added"             # 24 Dec: who added which count to the mapping's Parent tab from the app
 BRAND_MASTER = "Brand_Master"         # 26 Nov: brands per SKU (Parent SKU + Origin + Variety + Size)
+PREPROD_V3 = "PreProd_V3"            # 25 Dec: new trial Pre-Production Actual (own tab; old pages untouched)
+PROCESS_V3 = "Process_V3"            # 25 Dec: new trial Production Detail Process (snapshots, newest wins)
 PROCESSED_TABLE = "Processed_Table"    # 26 Nov: Production Detail Process, table by table (snapshots, newest wins)
 PROCESSED = "Processed"                # 25 Nov: older per-lot layout (its logic is shared; no page on live)
 TAKE_FROM = "Take_From"                # 5 Dec: warehouse picks the stock facility per batching line (last row wins)
@@ -69,6 +71,11 @@ TABS: dict[str, list[str]] = {
                       "dump_pcs", "comment", "executive"],
     SPEC_ADDED: ["Parent SKU", "Variety", "Origin", "Spec", "Origin Lot", "Added by", "Added at"],
     BRAND_MASTER: ["Parent SKU", "Origin", "Variety", "Size", "Brand", "Added by", "Added at"],
+    PREPROD_V3: ["entry_id", "saved_at", "saved_by", "production_date", "city", "facility", "stock_type",
+                 "parent_sku", "origin", "variety", "brand", "size", "box_kg", "pcs_per_box", "boxes_moved",
+                 "returned_boxes", "cux_pack", "cux_packs", "count_by", "executive", "table_no", "deleted"],
+    PROCESS_V3: ["save_id", "saved_at", "saved_by", "production_date", "city", "entry_id", "stock_type",
+                 "status", "comment", "detail"],
     PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",
                       "variety", "brand", "size", "box_kg", "pcs_per_box", "table_no", "boxes_moved",
                       "stock_type", "executive", "taken_from", "lot_no", "loose_pcs"],

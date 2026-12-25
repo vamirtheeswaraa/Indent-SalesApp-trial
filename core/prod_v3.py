@@ -1,0 +1,351 @@
+"""New trial of Pre-Production Actual + Production Detail Process (25 Dec, user: "a new trial, don't change the old").
+
+Built from the v3 test page of 21 Dec. Own tabs (PreProd_V3, Process_V3): the old pages, the production tabs and
+the Production Summary never read them.
+
+Lines (Pre-Production Actual, new):
+  * Unused Vendor Lot: boxes, origin, variety, spec, brand, box kg, pcs/box. Full boxes that come back untouched
+    are typed later on the saved line (returned_boxes); net boxes = boxes - returned.
+  * Returns / MT Ready Leftover: only the customer pack and how many (no origin / spec / boxes). A kg pack can be
+    counted by Customer Packs (packs x kg) or Vendor Lots (lots x lot kg).
+
+Processing (Production Detail Process, new), one card per line:
+  * Returns: back to MT same pack (auto = what is left), converted to other packs, GT, Dump. Counted in the pack's
+    unit (pcs / kg / punnets).
+  * MT Ready Leftover: same pack, GT, Dump.
+  * Vendor lot: MT by customer pack (kg), back to vendor lot (boxes + kg), GT (kg + pcs), Dump (kg + pcs).
+  Sum check: never over 102 %; Submit needs 95 %, and a comment below 100 %.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import uuid
+
+import pandas as pd
+
+from core import config
+from core.schema import PREPROD_V3, PROCESS_V3
+
+VENDOR, RETURNS, LEFTOVER = "Unused Vendor Lot", "Returns", "MT Ready Leftover"
+TYPES = [RETURNS, LEFTOVER, VENDOR]          # the order of the day: returns, then leftover, then fresh boxes
+SHORT = {RETURNS: "Returns", LEFTOVER: "MT Leftover", VENDOR: "Vendor lot"}
+HIGH, LOW, MIN_SUBMIT = 1.02, 0.97, 0.95
+UNIT_WORD = {"pcs": "pcs", "kg": "kg", "punnet": "punnets", "pack": "packs", "box": "boxes"}
+
+
+def _t(v) -> str:
+    if v is None or (isinstance(v, float) and v != v):
+        return ""
+    return " ".join(str(v).split())
+
+
+def num(v) -> float:
+    try:
+        n = float(str(v).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return 0.0
+    return n if n == n and not math.isinf(n) else 0.0
+
+
+# ---- packs ---------------------------------------------------------------------------------------------------
+def pack_info(pack) -> tuple[str, float]:
+    """('pcs', 2) for 2PC, ('kg', 0.25) for 250gm, ('kg', 1) for 1Kg, ('box', 0) for any box ('1Box',
+    '14.5 Kg Box'), ('punnet', 1) for a punnet, ('pack', 1) for anything else (e.g. '200-250gm': counted in packs)."""
+    p = _t(pack)
+    if re.search(r"\bbox(es)?\b|box$", p, flags=re.I):
+        return "box", 0.0
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(pc|pcs|piece|pieces)", p, flags=re.I)
+    if m:
+        return "pcs", float(m.group(1))
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*kgs?", p, flags=re.I)
+    if m:
+        return "kg", float(m.group(1))
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(g|gm|gms|gram|grams)", p, flags=re.I)
+    if m:
+        return "kg", float(m.group(1)) / 1000
+    if re.search(r"punnet", p, flags=re.I):
+        return "punnet", 1.0
+    return "pack", 1.0
+
+
+def _order(p: str):
+    u, q = pack_info(p)
+    return ({"pcs": 0, "kg": 1, "punnet": 2, "pack": 2, "box": 3}[u], q, p.casefold())
+
+
+def sort_packs(packs) -> list[str]:
+    return sorted(dict.fromkeys(p for p in packs if _t(p)), key=_order)
+
+
+def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
+    """The customer packs of a fruit in a city: the lot of each of its SKU names (2PC, 1Kg, 250gm, 1 Punnet)."""
+    from core import lots
+    from core.processed import pack_label
+    if sku is None or sku.empty or "Parent SKU" not in sku.columns:
+        return []
+    d = sku[(sku["City"].astype(str) == city)
+            & (sku["Parent SKU"].astype(str).str.strip().str.casefold() == _t(parent).casefold())]
+    col = next((c for c in ("Customer SKU Name", "customer_sku_name") if c in d.columns), None)
+    if col is None:
+        return []
+    out = []
+    for name in d[col].astype(str):
+        lab = re.sub(r"\s+(?=(g|gm|gms|kg)\b)", "", pack_label(lots.lot_size(name)), flags=re.I)
+        if lab and pack_info(lab)[0] != "box":
+            out.append(lab)
+    return sort_packs(out)
+
+
+def line_base(r: dict) -> tuple[float, str]:
+    """(how much came back / was left over, unit) of a Returns / Leftover line."""
+    u, q = pack_info(r.get("cux_pack"))
+    if u == "kg" and _t(r.get("count_by")) == "vendor_lots":
+        return num(r.get("boxes_moved")) * num(r.get("box_kg")), "kg"
+    return num(r.get("cux_packs")) * (q or 1), u if u != "box" else "pack"
+
+
+def net_boxes(r: dict) -> float:
+    return max(0.0, num(r.get("boxes_moved")) - num(r.get("returned_boxes")))
+
+
+def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
+    """What is still to fill before Add."""
+    miss = []
+    if facilities and not _t(e.get("facility")):
+        miss.append("Facility (top)")
+    if not _t(e.get("parent_sku")):
+        miss.append("Fruit")
+    if _t(e.get("stock_type")) == VENDOR:
+        if not num(e.get("boxes_moved")):
+            miss.append("Number of boxes")
+        if not _t(e.get("origin")):
+            miss.append("Origin")
+        if not _t(e.get("size")):
+            miss.append("Spec size")
+        if not num(e.get("box_kg")):
+            miss.append("Box kg")
+        from core.processed import PIECE_ONLY
+        from core.prod_actual import pkey
+        if pkey(e.get("parent_sku")) in PIECE_ONLY and not num(e.get("pcs_per_box")):
+            miss.append("Pcs/box")
+    else:
+        if not _t(e.get("cux_pack")):
+            miss.append("Customer pack")
+        elif _t(e.get("count_by")) == "vendor_lots":
+            if not num(e.get("boxes_moved")):
+                miss.append("No. of vendor lots")
+            if not num(e.get("box_kg")):
+                miss.append("Vendor lot kg")
+        elif not num(e.get("cux_packs")):
+            miss.append("No. of customer packs")
+    if not _t(e.get("executive")):
+        miss.append("Executive name")
+    if not _t(e.get("table_no")):
+        miss.append("Table number")
+    return miss
+
+
+def describe(r: dict) -> str:
+    """'Apple · NZ · Fuji · 90C · 10 boxes' / 'Mandarin · 5PC · 40 packs = 200 pcs'."""
+    fruit = _t(r.get("parent_sku"))
+    if _t(r.get("stock_type")) == VENDOR:
+        bits = [fruit, _t(r.get("origin")), _t(r.get("variety")), _t(r.get("size")), _t(r.get("brand")),
+                f"{num(r.get('boxes_moved')):g} boxes"]
+        return " · ".join(b for b in bits if b)
+    base, u = line_base(r)
+    if _t(r.get("count_by")) == "vendor_lots":
+        q = f"{num(r.get('boxes_moved')):g} vendor lots × {num(r.get('box_kg')):g} kg"
+    else:
+        q = f"{num(r.get('cux_packs')):g} packs"
+    return f"{fruit} · {_t(r.get('cux_pack'))} · {q} = {base:,.4g} {UNIT_WORD[u]}"
+
+
+# ---- storage -------------------------------------------------------------------------------------------------
+def _backend(backend=None):
+    if backend is not None:
+        return backend
+    from core.sheets import get_backend
+    return get_backend()
+
+
+def read_lines(backend=None) -> pd.DataFrame:
+    from core import store_settings
+    df = store_settings._read(backend, PREPROD_V3)
+    if df is None or df.empty or "entry_id" not in df.columns:
+        return pd.DataFrame(columns=["entry_id"])
+    df = df.drop_duplicates("entry_id", keep="last")
+    if "deleted" in df.columns:
+        df = df[df["deleted"].astype(str).str.strip().str.lower() != "yes"]
+    return df
+
+
+def day_lines(df: pd.DataFrame, day: str, city: str, facility: str = "") -> list[dict]:
+    if df is None or df.empty or "production_date" not in df.columns:
+        return []
+    d = df[(df["production_date"].astype(str).str[:10] == day) & (df["city"].astype(str) == city)]
+    if facility:
+        d = d[d["facility"].astype(str) == facility]
+    return d.to_dict("records")
+
+
+def add_line(backend, entry: dict, user: str) -> dict:
+    row = {**{k: "" for k in ("origin", "variety", "brand", "size", "box_kg", "pcs_per_box", "boxes_moved",
+                              "returned_boxes", "cux_pack", "cux_packs", "count_by")},
+           **entry, "entry_id": uuid.uuid4().hex[:10], "saved_at": config.now_iso(), "saved_by": user,
+           "deleted": ""}
+    _backend(backend).append_dicts(PREPROD_V3, [row])
+    _clear()
+    return row
+
+
+def change_lines(backend, changes: dict[str, dict], user: str) -> int:
+    """Correct saved lines (returned boxes, executive, table, delete) found by entry_id."""
+    if not changes:
+        return 0
+    b = _backend(backend)
+    b._header(PREPROD_V3)
+    values = b.read_values(PREPROD_V3)
+    if not values:
+        return 0
+    head = [str(h).strip().casefold() for h in values[0]]
+    col = head.index("entry_id") if "entry_id" in head else 0
+    n = 0
+    for row_no, r in enumerate(values[1:], start=2):
+        eid = str(r[col]).strip() if len(r) > col else ""
+        if eid in changes:
+            b.update_cells(PREPROD_V3, row_no, changes[eid])
+            n += 1
+    _clear()
+    return n
+
+
+def read_process(backend=None) -> pd.DataFrame:
+    from core import store_settings
+    return store_settings._read(backend, PROCESS_V3)
+
+
+def latest(df: pd.DataFrame) -> dict[str, dict]:
+    """{entry_id: {'status', 'comment', 'detail', 'saved_at', 'saved_by'}} from the newest save of each line."""
+    if df is None or df.empty or "entry_id" not in df.columns:
+        return {}
+    out = {}
+    for r in df.drop_duplicates("entry_id", keep="last").to_dict("records"):
+        try:
+            det = json.loads(str(r.get("detail") or "{}"))
+        except ValueError:
+            det = {}
+        out[_t(r.get("entry_id"))] = {"status": _t(r.get("status")) or "draft", "comment": _t(r.get("comment")),
+                                      "detail": det if isinstance(det, dict) else {},
+                                      "saved_at": _t(r.get("saved_at")), "saved_by": _t(r.get("saved_by"))}
+    return out
+
+
+def save_process(backend, line: dict, detail: dict, comment: str, status: str, user: str) -> None:
+    _backend(backend).append_dicts(PROCESS_V3, [{
+        "save_id": uuid.uuid4().hex[:10], "saved_at": config.now_iso(), "saved_by": user,
+        "production_date": _t(line.get("production_date"))[:10], "city": _t(line.get("city")),
+        "entry_id": _t(line.get("entry_id")), "stock_type": _t(line.get("stock_type")), "status": status,
+        "comment": _t(comment), "detail": json.dumps(detail, separators=(",", ":"))}])
+    _clear()
+
+
+def _clear() -> None:
+    try:
+        from core import indents
+        indents.clear_cache()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ---- maths ---------------------------------------------------------------------------------------------------
+def conv_amount(c: dict) -> float:
+    """One converted row in the return's unit: packs x pack size, or boxes x per box."""
+    if not _t(c.get("pack")):
+        return 0.0
+    u, q = pack_info(c.get("pack"))
+    v = num(c.get("n"))
+    return v * num(c.get("per")) if u == "box" else v * (q or 1)
+
+
+def calc_pack(line: dict, d: dict) -> dict:
+    """Returns / MT Leftover. d = {'same': packs or None (None = auto: what is left), 'conv': [...], 'gt', 'dump'}.
+    Everything is in the pack's unit (pcs / kg / punnets)."""
+    base, u = line_base(line)
+    q = pack_info(line.get("cux_pack"))[1] or 1
+    conv = sum(conv_amount(c) for c in d.get("conv") or []) if _t(line.get("stock_type")) == RETURNS else 0.0
+    gt, dump = num(d.get("gt")), num(d.get("dump"))
+    typed = d.get("same") not in (None, "")
+    rest = max(0.0, base - conv - gt - dump)
+    same_packs = num(d.get("same")) if typed else math.floor(rest / q + 1e-9)
+    same = same_packs * q
+    out = same + conv + gt + dump
+    entered = typed or conv or gt or dump
+    return {"unit": u, "base": base, "same": same, "same_packs": same_packs, "auto": not typed, "conv": conv,
+            "gt": gt, "dump": dump, "out": out if entered else 0.0,
+            "sum": (out / base if base else None) if entered else None,
+            "eff": ((same + conv) / base if base else None) if entered else None}
+
+
+def mt_kg(line: dict, pack: str, v) -> float | None:
+    """Kg in v customer packs from a vendor lot; None when pieces can't be weighed (no Pcs/box)."""
+    u, q = pack_info(pack)
+    a, pcs, v = num(line.get("box_kg")), num(line.get("pcs_per_box")), num(v)
+    if u == "box":
+        return v * a
+    if u == "kg":
+        return v * q
+    per = a / pcs if a and pcs else 0.0
+    if not per:
+        return None
+    return v * q * per
+
+
+def calc_vendor(line: dict, d: dict) -> dict:
+    """Vendor lot. d = {'rows': [{'pack', 'n'}], 'left_box', 'left_kg', 'gt_kg', 'gt_pcs', 'dump_kg', 'dump_pcs'}."""
+    a, pcs = num(line.get("box_kg")), num(line.get("pcs_per_box"))
+    net = net_boxes(line)
+    used = net * a
+    per = a / pcs if a and pcs else 0.0
+    mt = sum(mt_kg(line, r.get("pack"), r.get("n")) or 0.0 for r in d.get("rows") or [] if _t(r.get("pack")))
+    left = num(d.get("left_box")) * a + num(d.get("left_kg"))
+    gt = num(d.get("gt_kg")) + num(d.get("gt_pcs")) * per
+    dump = num(d.get("dump_kg")) + num(d.get("dump_pcs")) * per
+    base = used - left
+    out = mt + gt + dump
+    return {"unit": "kg", "net": net, "used": used, "left": left, "base": base, "mt": mt, "gt": gt, "dump": dump,
+            "out": out, "sum": out / base if base > 0 and out else None, "eff": mt / base if base > 0 and out else None}
+
+
+def calc(line: dict, d: dict) -> dict:
+    return calc_vendor(line, d) if _t(line.get("stock_type")) == VENDOR else calc_pack(line, d)
+
+
+def state(c: dict) -> str:
+    """'empty' | 'low' | 'ok' | 'over'."""
+    if c.get("sum") is None or not c.get("out"):
+        return "empty"
+    if c["sum"] > HIGH + 1e-9:
+        return "over"
+    return "ok" if c["sum"] >= LOW else "low"
+
+
+def submit_block(c: dict, comment: str, line: dict | None = None) -> str:
+    """'' when the line can be submitted, else why not."""
+    if line is not None and _t(line.get("stock_type")) == VENDOR and c.get("used", 1) <= 0:
+        return ""                                    # every box went back full: nothing to process
+    s = state(c)
+    if s == "empty":
+        return "Enter the numbers first."
+    if s == "over":
+        return f"Can't submit: {round(c['sum'] * 100)}%. It can't be more than 102%."
+    if c["sum"] < MIN_SUBMIT - 1e-9:
+        return f"Submit needs at least 95% (now {round(c['sum'] * 100)}%). Save still works."
+    if round(c["sum"] * 100) < 100 and not _t(comment):
+        return f"Below 100% ({round(c['sum'] * 100)}%): add a comment to submit."
+    return ""
+
+
+def pct(v) -> str:
+    return "–" if v is None else f"{v * 100:.1f}%"

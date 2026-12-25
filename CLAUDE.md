@@ -1629,3 +1629,29 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **The trial never writes to the team's mapping sheet**: its added specs stay in the trial sheet's Spec_Added tab and are put
   on top of the Parent tab when read (`mapping_sheet.raw_parent`). On live the app's service account needs **Editor** on the
   mapping sheet (Viewer until then) before this is brought over.
+
+### 25 Dec (user, TRIAL only): Pre-Production Actual + Production Detail Process as a NEW trial (old pages untouched)
+
+- The v3 test page of 21 Dec built as two NEW pages in a menu section **"Pre-production · new trial"**:
+  **Pre-Production Actual (new)** (`/preprod-new`) and **Production Detail Process (new)** (`/production-detail-new`);
+  `core/prod_v3.py`, `pages_src/prod_v3.py`, tests `tests/test_prod_v3.py`. **User: "a new trial, don't change the old"**:
+  the pages in use (`prod_actual`, `processed2`), their tabs, the production / Auto tabs and Production Summary are
+  not changed and never see these entries. Own tabs **PreProd_V3** (lines; last row per entry_id, `deleted = yes`
+  takes a line out) and **Process_V3** (one snapshot per save, newest per entry_id wins; `detail` = JSON).
+  Trial-only tabs: the hourly live copy leaves them alone. Switch: secret `prod_v3_on` (default = `trial_copy`), so
+  cherry-picked to live the pages stay hidden.
+- **Entry**: Date · City · **Facility** (dark, top; required when the city has facilities). **Type** = Returns /
+  MT Ready Leftover / Unused Vendor Lot ("· ✓ n" = lines added), then Fruit. Returns / Leftover ask only the
+  **customer pack** (the city's SKU lots for that fruit, boxes left out) and how many: packs, or for a kg pack
+  **Customer Packs** / **Vendor Lots** (lots × lot kg); executive + table. Vendor lot: boxes, origin, variety, spec,
+  brand, box kg, pcs/box (as the old page). Saved table: **Returned full boxes ✎** on vendor lots (net = taken −
+  returned; kg and the sum check use the net) and **Delete** tick, then Save changes. Returned boxes only come off
+  the production count (not back into inventory: open question 1); returns are typed in packs, shown in pieces
+  (open question 2).
+- **Process** (one card per line, open first, ordered by what is saved): Returns = **Back to MT · same pack** (auto =
+  what is left, or "Type it myself"), **Converted to another pack** (any rows; a Box asks pcs / kg per box), GT, Dump;
+  MT Leftover = same pack, GT, Dump; Vendor lot = MT by customer pack (kg), **Back to vendor lot** (boxes + loose kg,
+  "sheet column W"), GT kg/pcs, Dump kg/pcs. Sum check in the line's unit (pcs / kg / punnets / packs; vendor = kg):
+  never over 102 %, Submit needs 95 % and a comment below 100 %; a vendor lot whose boxes all went back can be
+  submitted with nothing typed.
+- Not done yet: these lines are not written to the production "Auto" tabs or Production Summary; no "None today" mark.
