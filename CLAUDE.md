@@ -1702,3 +1702,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **26 Dec 8:50 AM (user): Production Detail showed style code as text on live** (the same join mistake there). Every
   `<style>` now starts its own line (`"\n".join(...)`); `ui_check.py` fails when style code shows on a page. The "new
   trial" titles and yellow notes are gone from Inventory Taken and Production Detail (they are the pages in use).
+
+### 26 Dec (user, trial first): Pune ops sheet
+
+- **Pune dispatch sync** like Chennai / Delhi / Hyderabad: ops sheet "06aPUN FF Ops - Tracker"
+  `1V1CzECUTN10QIvjZPd0nMf5skUD0SLIhS9kzv2CPk5A`, tab gid 339596934 (renamed "Auto03-PUN_MTDispatch-Live"; it came
+  over as a copy of Bangalore's with Bangalore rows, cleared 26 Dec), PTP Pune only, every entry from **26 Dec**
+  (`all_days`). Secrets `dispatch_sheet_*_pune`, `dispatch_sync_from_pune`. Register name `ops_pun`.
+- The tab's own columns (Total Returns P, FF Qty T, the three % columns X-Z) hold **one plain formula per row** on every
+  row (blank until the row has a date), NOT array formulas: the sync copies the formulas of the row above onto new
+  rows (`_carry_formulas`, 20 Dec), which would break an ARRAYFORMULA. Needs the service account as Editor.
+- The file's other tabs (Returns Utilization Tracker, summaries, rosters ...) still hold Bangalore's copy; not touched.

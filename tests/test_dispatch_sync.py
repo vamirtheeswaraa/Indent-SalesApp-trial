@@ -98,3 +98,13 @@ def test_new_rows_get_the_formulas_of_the_rows_above():
     ds.write(ws, {"update": [], "append_at": 9, "append": [(vals, "")]}, True)
     assert ws.asked[0][0] == "O2:AA8" and ws.asked[0][1]["value_render_option"] == "FORMULA"
     assert ws.sent[1] == [{"range": "P9", "values": [["=Q9+R9+S9"]]}, {"range": "T9", "values": [["=O9-P9"]]}]
+
+
+def test_pune_has_its_own_ops_sheet():
+    """26 Dec (user): Pune's FF tracker, only PTP Pune lines, every day from 26 Dec."""
+    from core import dispatch_sync as ds
+    t = {x["cities"][0]: x for x in ds.targets()}
+    p = t["PTP Pune"]
+    assert p["id"] == "1V1CzECUTN10QIvjZPd0nMf5skUD0SLIhS9kzv2CPk5A" and p["gid"] == 339596934
+    assert p["from"] == "2026-12-26" and p.get("all_days")
+    assert len({x["id"] for x in ds.targets()}) == len(ds.targets())
