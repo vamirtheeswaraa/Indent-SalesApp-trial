@@ -45,6 +45,8 @@ def test_pdf_keeps_every_number_and_the_table():
     import pdfplumber
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         text = "\n".join(p.extract_text() for p in pdf.pages)
+        first = pdf.pages[0].extract_text()
         assert min(c["size"] for p in pdf.pages for c in p.chars) >= 7.4
-    assert "part 1 of 2" in text and "9,891 pcs" in text and "foam" in text
+    assert "what to make" in first and "9,891 pcs" in first and "83 Box" in first and "foam" in first   # needed first
+    assert "packs per customer" in text
     assert all(str(700 + i) in text for i in range(14))

@@ -3,10 +3,10 @@
 The text is never shrunk to make the table fit (8 pt). Heads are one line: short names for the delivery points ("SW1",
 "Zep-Cho", `short_point`) and facilities ("Cheem", `short_facility`), written out under the title of each part; Lot;
 Country cut to what fits ("Brazil, Chile +7"; the page and the Excel have all of them). The page itself is not changed.
-Few points: one table. More: the table is split into parts. Every part repeats No., Parent SKU, Variety, Lot and Spec
-and carries its share of the delivery points; the first also has Facility and Country, the last Total packs, Need,
-Boxes / Trays and Remarks. The number of parts is worked out from the widths (`split`), a customer's points stay
-together when they can, and the pages of every part break at the same rows."""
+Few points: one table. More: part 1 = what to make (Facility ... Country, Total packs, Need, Boxes / Trays, Remarks; user:
+these are needed first), the next part(s) = packs per customer (No., Facility, Parent SKU, Variety, Lot, Spec, the
+delivery points, Total packs). How many customer parts is worked out from the widths (`split`), a customer's points
+stay together when they can, and the pages of every part break at the same rows."""
 from __future__ import annotations
 
 import re
@@ -17,7 +17,6 @@ PAD = 1.3                      # mm, left / right in a cell
 HEAD_PAD = 0.7                 # the same for the customer names
 POINT_MIN, POINT_MAX = 14.0, 21.0      # mm, a delivery-point column (all the same width in a part)
 KEYS = ["No.", "Facility", "Parent SKU", "Variety", "Lot", "Spec", "Country"]
-FIRST_ONLY = ("Facility", "Country")
 ENDS = ["Total packs", "Need", "≈ Boxes / Trays", "Remarks"]
 WRAP = {"Spec": 26.0, "Need": 33.0, "≈ Boxes / Trays": 26.0, "Remarks": 52.0}      # widest before a second line, mm
 COUNTRY = 27.0                 # mm, one line
@@ -186,32 +185,43 @@ def _parts(pdf, df, t, full: float, names: dict) -> list[list[tuple[str, float]]
     longest = max((pdf.get_string_width(x) for c in pts for x in _words(t(c))), default=0) + 2 * HEAD_PAD + 0.6
     values = max((pdf.get_string_width(t(v)) for c in pts for v in df[c]), default=0) + 2 * PAD + 0.6
     col = max(POINT_MIN, min(POINT_MAX, longest), values)
-    rep = [c for c in keys if c not in FIRST_ONLY]
-    k_all, k_rep, e_all = sum(w[c] for c in keys), sum(w[c] for c in rep), sum(w[c] for c in ends)
-    room = (full - k_all - e_all, full - k_all, full - k_rep, full - k_rep - e_all)
+    k_all, e_all = sum(w[c] for c in keys), sum(w[c] for c in ends)
+    give = max(0.0, w.get("Remarks", 0) - 38.0)               # the remarks may take a second line to stay in one table
+    if k_all + e_all + len(pts) * col <= full + give:
+        w["Remarks"] = w.get("Remarks", 0) - max(0.0, k_all + e_all + len(pts) * col - full)
+        return [_spread([(c, w[c]) for c in keys] + [(c, col) for c in pts] + [(c, w[c]) for c in ends], set(pts), full)]
     owner = [names.get(c, c) for c in pts]
-    sizes = split(owner, *room, col)
-    if len(sizes) > 1 and col > POINT_MIN:        # slightly narrower names when that saves a whole part
-        tight = max(POINT_MIN, values)
-        less = split(owner, *room, tight)
-        if len(less) < len(sizes):
-            sizes, col = less, tight
-    # the room left over in a part widens its delivery points (all alike in that part), then the remarks
-    wide_col = []
-    for k, n in enumerate(sizes):
-        left = full - (k_all if k == 0 else k_rep) - (e_all if k == len(sizes) - 1 else 0) - n * col
-        wide_col.append(max(col, min(col + max(left, 0) / n, POINT_MAX)))
-    out, i = [], 0
-    for k, n in enumerate(sizes):
-        part = [(c, w[c]) for c in (keys if k == 0 else rep)] + [(c, wide_col[k]) for c in pts[i:i + n]]
-        if k == len(sizes) - 1:
-            part += [(c, w[c]) for c in ends]
+    rep = [c for c in keys if c != "Country"]
+    tail = [c for c in ends if c == "Total packs"]
+
+    def sized(cols):
+        room = full - sum(w[c] for c in cols)
+        return split(owner, room, room, room, room, col)
+    sizes = sized(rep + tail)
+    # Facility, then Total packs, are left out here when that saves a whole part (both are in part 1)
+    lean = [c for c in rep if c != "Facility"]
+    for r_, t_ in ((lean, tail), (lean, [])):
+        if len(sized(r_ + t_)) < len(sizes):
+            rep, tail, sizes = r_, t_, sized(r_ + t_)
+    out, i = [_spread([(c, w[c]) for c in keys + ends], set(), full)], 0
+    for n in sizes:
+        out.append(_spread([(c, w[c]) for c in rep] + [(c, col) for c in pts[i:i + n]] + [(c, w[c]) for c in tail],
+                           set(pts), full))
         i += n
-        spare = full - sum(x for _, x in part)
-        if spare > 0 and "Remarks" in dict(part):
-            part = [(c, x + spare if c == "Remarks" else x) for c, x in part]
-        out.append(part)
     return out
+
+
+def _spread(part: list, pts: set, full: float) -> list:
+    """The room left over widens the delivery points (all alike, up to POINT_MAX), then the remarks."""
+    left = full - sum(x for _, x in part)
+    n = sum(c in pts for c, _ in part)
+    if left > 0 and n:
+        more = max(0.0, min(left / n, POINT_MAX - max(x for c, x in part if c in pts)))
+        part = [(c, x + more if c in pts else x) for c, x in part]
+        left -= n * more
+    if left > 0 and any(c == "Remarks" for c, _ in part):
+        part = [(c, x + left if c == "Remarks" else x) for c, x in part]
+    return part
 
 
 def _lines_of(pdf, items: list[str], width: float) -> list[str]:
@@ -289,7 +299,8 @@ def draw(pdf, t, head: str, sub: str, df, city: str = "") -> None:
                 pdf.add_page()
             pdf.set_font("Helvetica", "B", 10.5)
             pdf.set_text_color(*GREEN)
-            title = head + (f"  -  part {k + 1} of {len(parts)}" if len(parts) > 1 else "") + \
+            title = head + (f"  -  part {k + 1} of {len(parts)}: " + ("packs per customer" if k else "what to make")
+                            if len(parts) > 1 else "") + \
                 (" (continued)" if p else "")
             pdf.ln(1.5)
             pdf.cell(0, 5, t(title), new_x="LMARGIN", new_y="NEXT")
