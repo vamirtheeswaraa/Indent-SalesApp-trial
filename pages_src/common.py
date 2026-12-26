@@ -14,6 +14,11 @@ PAGES: dict[str, object] = {}
 
 _CSS = f"""
 <style>
+  /* 15 Dec (user): every page is sized for a laptop at 100 % zoom (1366-1440 px wide), not 67 %:
+     one smaller base text (Streamlit's sizes are in rem, so the whole page follows) and a fixed sidebar */
+  html {{ font-size: 14px; }}
+  section[data-testid="stSidebar"] {{ width: 220px !important; min-width: 220px !important; }}
+  section[data-testid="stSidebar"] > div:first-child {{ width: 220px !important; }}
   /* Tabular numbers everywhere numbers line up */
   [data-testid="stMetricValue"], [data-testid="stDataFrame"], [data-testid="stTable"],
   .num {{ font-variant-numeric: tabular-nums; }}
@@ -58,6 +63,7 @@ _CSS = f"""
   button[data-variant="segmented_control"][aria-checked="true"] {{ background: #5b636e !important; color: #fff !important; }}
   button[data-variant="segmented_control"] p, button[data-variant="segmented_control"] span {{ color: inherit !important; }}
 
+  .mt-lbl {{ font-size:.875rem; margin-bottom:.1rem; }}
   .mt-id {{ font-size:.82rem; white-space:nowrap; font-variant-numeric: tabular-nums; }}
   /* Upload PO button on Home: blue, next to the green Create indent */
   .st-key-home_po_btn button {{ background:#0d2c4f !important; border-color:#2f81f7 !important; color:#fff !important; }}
@@ -164,8 +170,16 @@ _CSS = f"""
 """
 
 
+# 27 Nov (user): the GitHub / Fork buttons Streamlit shows on top are for Creators only.
+_NO_GITHUB = ("<style>[data-testid='stToolbarActions'], [data-testid='stToolbarActionButton'], "
+              ".stToolbarActions, .stAppToolbar a[href*='github.com'] {display: none !important;}</style>")
+_GITHUB_OK = ("<style>[data-testid='stToolbarActions'], .stToolbarActions {display: flex !important;} "
+              "[data-testid='stToolbarActionButton'], .stAppToolbar a[href*='github.com'] "
+              "{display: inline-flex !important;}</style>")
+
+
 def inject_css() -> None:
-    st.markdown(_CSS, unsafe_allow_html=True)
+    st.markdown(_CSS + _NO_GITHUB, unsafe_allow_html=True)
 
 
 def numbered(df):
@@ -216,6 +230,69 @@ def flash(kind: str, text: str) -> None:
     st.session_state.setdefault("_flash", []).append((kind, text))
 
 
+def day_input(box, key: str, label: str = "Date"):
+    """Date picker of the Pre-production pages: the date chosen on one page is the date the next page opens
+    on (Pre-Production Actual -> Production Detail Process -> Production Summary), so back-dated entry does not
+    fall back to today. A new sign-in starts on today."""
+    from core import config
+    if key not in st.session_state:
+        st.session_state[key] = st.session_state.get("o2_day") or config.now_ist().date()
+    day = box.date_input(label, key=key, format="DD/MM/YYYY")
+    st.session_state["o2_day"] = day
+    return day
+
+
+ALL_DATES = "All dates"
+
+
+def day_pills(key: str, days: list, default=None, fmt=None, label: str = "Delivery date", *, bar: bool = False,
+              every: bool = True, keep: bool = False, marks: dict | None = None) -> str:
+    """22 Dec (user): the near dates as pills, and the **All dates** pill opens a calendar right under it: any other
+    day, or "Show all dates". The day chosen there is written on that pill (a near day lights its own pill).
+    bar = the dark date bar (Production / Batching sheet); every = False: no all-dates view, the pill reads "Pick a
+    date" (Hourly tracker); keep = clicking the lit day keeps it; marks = {day: indents} for the calendar's dots.
+    Returns the ISO date chosen, or ALL_DATES."""
+    from datetime import date as _date
+    from core import config
+    from pages_src import datepill
+    pk, dk, lk = f"{key}_p", f"{key}_far", f"{key}_last"     # near pill chosen / ALL_DATES or a calendar day / last near
+    near = [d.isoformat() if isinstance(d, _date) else str(d) for d in days]
+    s = st.session_state
+    if pk not in s or (s[pk] and s[pk] not in near):         # first time, back from another page, or past midnight
+        s[pk] = default if default in near else (near[0] if near else None)
+        s[dk] = None if near else ALL_DATES
+    s[lk] = s[pk]
+
+    def _on_pill():
+        if s.get(pk):
+            s[dk] = None
+        elif not s.get(dk):                 # the lit pill clicked again: stays, or (Upload PO, All indents) every date
+            if keep:
+                s[pk] = s.get(lk)
+            else:
+                s[dk] = ALL_DATES
+
+    def _on_far():
+        got = datepill.picked(s.get(f"{key}_cal"))
+        if not got or (got == ALL_DATES and not every):
+            return
+        s[pk] = got if got in near else None
+        s[dk] = None if got in near else got
+
+    if bar:
+        st.markdown(f"<div class='mt-lbl'>{label}</div>", unsafe_allow_html=True)
+    with st.container(horizontal=True, vertical_alignment="center" if bar else "bottom", gap="xsmall",
+                      width="content" if bar else "stretch", key=f"{key}_{'datebar' if bar else 'row'}"):
+        if near:
+            (st.segmented_control if bar else st.pills)(
+                label, near, key=pk, on_change=_on_pill, format_func=fmt or str, width="content",
+                label_visibility="collapsed" if bar else "visible")
+        far = s.get(dk)
+        datepill.render(f"{key}_cal", far, s.get(pk) or "", config.now_ist().date().isoformat(), _on_far, bar=bar,
+                        every=every, marks=marks)
+    return far or s.get(pk) or ALL_DATES
+
+
 def show_flash() -> None:
     for kind, text in st.session_state.pop("_flash", []):
         getattr(st, kind, st.info)(text)
@@ -246,21 +323,75 @@ def _set_cookie(value: str, max_age: int) -> None:
         unsafe_allow_javascript=True, width=1)
 
 
-def restore_login_script() -> None:
-    """On the sign-in page: if this browser holds a stored sign-in, reload once
-    with it in the URL so the server can sign the user back in."""
-    if st.session_state.get("_cookie_rejected"):
-        return
-    import json
-    st.html(
-        "<script>(function(){try{"
-        f"const raw=localStorage.getItem({json.dumps(LS_KEY)}); if(!raw) return;"
-        "const o=JSON.parse(raw); if(!o.t || !o.exp || o.exp < Date.now()){"
-        f"localStorage.removeItem({json.dumps(LS_KEY)}); return;}}"
-        f"const u=new URL(window.location.href); if(u.searchParams.has({json.dumps(QP)})) return;"
-        f"u.searchParams.set({json.dumps(QP)}, o.t); window.location.replace(u.toString());"
-        "}catch(e){}})();</script>",
-        unsafe_allow_javascript=True, width=1)
+# 15 Dec (2nd try): on a refresh Streamlit Cloud does not pass the sign-in cookie, so the app used to draw
+# the sign-in form and the browser then reloaded the whole page with the stored sign-in (form flash + a
+# white page). Now a tiny component (pages_src/signin) hands the stored sign-in to the app in the same
+# page: no reload. Until it answers, the page is plain white with "Signing in…" in the centre.
+WAITING = "waiting"
+def _logo_uri() -> str:
+    """The company logo (pages_src/signin/logo.png, 192 px; shown at 67 px) as a data address, read once."""
+    global _LOGO
+    if _LOGO is None:
+        import base64
+        from pathlib import Path
+        try:
+            raw = (Path(__file__).parent / "signin" / "logo.png").read_bytes()
+            _LOGO = "data:image/png;base64," + base64.b64encode(raw).decode()
+        except OSError:
+            _LOGO = ""
+    return _LOGO
+
+
+_LOGO = None
+
+
+def _signing_in_html() -> str:
+    logo = _logo_uri()
+    return (
+        "<style>"
+        ".mt-signing{position:fixed;inset:0;z-index:1000001;background:#fff;display:flex;flex-direction:column;"
+        "align-items:center;justify-content:center;gap:18px;font-family:'Source Sans Pro',sans-serif;"
+        "font-size:1.15rem;color:#31333f}"
+        ".mt-signing img{width:67px;height:67px}"
+        # the dots hang outside the text, so the logo sits over the middle of "Signing in" itself
+        ".mt-sign-txt{position:relative}.mt-sign-txt span{position:absolute;left:100%}"
+        ".mt-signing a{font-size:.9rem;color:#31333f;opacity:0;pointer-events:none;"
+        "animation:mtSignSlow 0s linear 8s forwards}"
+        "@keyframes mtSignSlow{to{opacity:.7;pointer-events:auto}}"   # safety net: never stuck on this screen
+        "</style><div class='mt-signing'>"
+        + (f"<img src='{logo}' alt=''>" if logo else "") +
+        "<div class='mt-sign-txt'>Signing in<span>…</span></div>"
+        "<a href='?pin=1' target='_self'>Taking long? Sign in with your PIN</a></div>")
+
+
+_SIGNIN = None
+
+
+def _signin_component():
+    global _SIGNIN
+    if _SIGNIN is None:
+        import streamlit.components.v1 as components
+        from pathlib import Path
+        _SIGNIN = components.declare_component("mt_signin", path=str(Path(__file__).parent / "signin"))
+    return _SIGNIN
+
+
+def browser_sign_in():
+    """Signed out on this run: ask the browser for its stored sign-in (once per session).
+    Returns WAITING while the browser has not answered, else None (show the sign-in form);
+    a valid stored sign-in signs the user in and reruns the app."""
+    s = st.session_state
+    if s.get("_cookie_rejected") or s.get("_flash") or s.get("_browser_asked") or st.query_params.get("pin"):
+        return None
+    token = _signin_component()(key="mt_signin_restore", default=None)
+    if token is None:
+        st.html(_signing_in_html())
+        return WAITING
+    s["_browser_asked"] = True
+    if token and _sign_in_with(str(token)) is not None:
+        st.html(_signing_in_html())   # keep the white screen up until the user's page is drawn (no form in between)
+        st.rerun()
+    return None
 
 
 def remember_login(user: auth.User) -> None:
@@ -275,8 +406,12 @@ def flush_cookie() -> None:
         _set_cookie("", 0)
     if s.pop("_set_cookie", False) and s.get("user"):
         try:
-            token = auth.make_session_token(masters.load_masters().access, s["user"]["email"])
-        except SheetError:
+            if str(s["user"].get("role", "")).lower() == "avo":     # Avo Monitoring-only sign-in
+                from core import avo
+                token = avo.make_token(s["user"]["email"])
+            else:
+                token = auth.make_session_token(masters.load_masters().access, s["user"]["email"])
+        except Exception:  # noqa: BLE001
             return
         _set_cookie(token, max(1, auth.session_token_expiry(token) - int(__import__("time").time())))
 
@@ -303,10 +438,21 @@ def _from_cookie() -> auth.User | None:
     token = qtok or _cookie_token()
     if not token or (st.session_state.get("_cookie_rejected") and not qtok):
         return None
+    return _sign_in_with(token)
+
+
+def _sign_in_with(token: str) -> auth.User | None:
+    """Sign in with a stored sign-in token (cookie, URL or the browser's storage); a bad one is forgotten."""
     try:
         user = auth.user_from_session_token(masters.load_masters().access, token)
     except SheetError:
         return None
+    if user is None:     # 11 Dec: an Avo Monitoring-only sign-in
+        try:
+            from core import avo
+            user = avo.user_from_token(token)
+        except Exception:  # noqa: BLE001
+            user = None
     if user is None:
         st.session_state["_cookie_rejected"] = True
         st.session_state["_clear_cookie"] = True
@@ -314,7 +460,7 @@ def _from_cookie() -> auth.User | None:
     from pages_src import state
     sign_in(user)
     # the stored sign-in keeps its original expiry: the PIN is asked again after session_hours
-    state.restore_from_sheet(user.email)   # the draft is back on Create indent; no banner
+    state.restore_later(user.email)   # the draft is back on Create indent (fetched there)
     return user
 
 
@@ -328,6 +474,15 @@ def current_user() -> auth.User | None:
         if restored is None:
             return None
         u = st.session_state["user"]
+    if str(u.get("role", "")).lower() == "avo":     # 11 Dec: Avo Monitoring-only sign-in (own list)
+        from core import avo
+        try:
+            user = avo.avo_user(u["email"])
+        except Exception:  # noqa: BLE001
+            return auth.User.from_dict(u)
+        if user is None:
+            sign_out(message=f"Avo Monitoring access for {u['email']} has been removed.")
+        return user
     try:
         m = masters.load_masters()
     except SheetError:
@@ -360,7 +515,7 @@ def sign_out(message: str | None = None) -> None:
 
 def refresh_data() -> None:
     masters.clear_cache()
-    indents.clear_cache()
+    indents.refresh_all()
 
 
 def sheet_error(e: Exception, what: str = "") -> None:
@@ -370,6 +525,8 @@ def sheet_error(e: Exception, what: str = "") -> None:
 # ---------------------------------------------------------------- sidebar
 
 def sidebar(user: auth.User) -> None:
+    if user.is_full_owner:
+        st.markdown(_GITHUB_OK, unsafe_allow_html=True)
     with st.sidebar:
         st.markdown(f"**{user.label}**  \n<span class='mt-muted'>{user.email} · {role_name(user.role)}</span>",
                     unsafe_allow_html=True)
@@ -388,6 +545,10 @@ def sidebar(user: auth.User) -> None:
         if c2.button("Sign out", width="stretch"):
             sign_out()
             st.rerun()
+        if user.is_owner or user.is_warehouse:
+            from pages_src import push_ui
+            push_ui.check(user)
+            push_ui.sidebar_box(user)
         with st.expander("Change my PIN", expanded=bool(st.session_state.get("must_change_pin"))):
             with st.form("change_pin", clear_on_submit=True):
                 cur = st.text_input("Current PIN", type="password", max_chars=6)
@@ -428,3 +589,12 @@ def _change_pin(user: auth.User, cur: str, new: str, new2: str) -> None:
     st.session_state.pop("must_change_pin", None)
     st.session_state["_set_cookie"] = True  # old sign-in tokens end with the old PIN
     st.success("PIN updated.")
+
+
+def esc(x) -> str:
+    from html import escape
+    return escape(str(x if x is not None else ""))
+
+
+def html(markup: str) -> None:
+    st.markdown(markup, unsafe_allow_html=True)

@@ -114,9 +114,10 @@ def origin_in(name: str, known: list[str] = ()) -> str:
     return ""
 
 
-def add_items(backend, city: str, customer: str, items: list[dict], user: str) -> list[str]:
-    """items: [{'Parent SKU', 'Customer SKU Name', 'Variety', 'Lot'}]. Appends them
-    to All Cux City and the New tab (cells to fill in yellow). Returns notes."""
+def add_items(backend, city: str, customer: str, items: list[dict], user: str, highlight: bool = True) -> list[str]:
+    """items: [{'Parent SKU', 'Customer SKU Name', 'Variety', 'Lot'}] (+ optional 'Spec': {New-tab header:
+    value}, copied from the SKU it was mapped to). Appends them to All Cux City and the New tab (cells to fill
+    in yellow unless highlight=False). Returns notes."""
     if not items:
         return []
     notes = []
@@ -149,6 +150,7 @@ def add_items(backend, city: str, customer: str, items: list[dict], user: str) -
                 vals = {"city": city, "customer": customer, "parentsku": r["Parent SKU"],
                         "customerskuname": r["Customer SKU Name"], "variety": r.get("Variety", ""),
                         "specorigin": o}
+                vals.update({norm_header(k): v for k, v in (r.get("Spec") or {}).items() if str(v or "").strip()})
                 rows.append(_aligned(head, vals))
         first, last = backend._append_raw(tab, rows)
         normed = [norm_header(h) for h in head]
@@ -156,7 +158,8 @@ def add_items(backend, city: str, customer: str, items: list[dict], user: str) -
         if any(not r.get("Variety") and r.get("needs_variety") for r in items) and "variety" in normed:
             cols.append(normed.index("variety"))
         try:
-            backend.highlight(tab, first, last, cols, YELLOW)
+            if highlight:
+                backend.highlight(tab, first, last, cols, YELLOW)
         except Exception:  # noqa: BLE001 - colour is a help, never block the indent
             pass
         notes.append(f"{len(rows)} added to the {tab} tab (spec to fill, in yellow)")

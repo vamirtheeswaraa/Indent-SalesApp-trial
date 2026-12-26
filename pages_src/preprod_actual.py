@@ -64,12 +64,28 @@ def _opts(m, data, r) -> dict:
     from core import config, mapping_sheet
     unit = "Tray" if str(r["parent_sku"]).casefold() in {p.casefold() for p in config.tray_parents()} else "Box"
     combos, parent = data.get("_mapping", (None, None)) if mapping_sheet.use_new() else (None, None)
+    variety = str(r.get("variety", "") or "").strip()
+    if not variety and parent is not None:
+        # 22 Dec (user: Shine Muscat missing from the estimate): a fruit that is not asked for a variety on the
+        # indent (Grapes) took the Parent tab's first grade (Red Globe) for every line. Now the New tab's
+        # variety, else a grade named in the SKU name or its remark ('Shine Muscat', 'Green grapes').
+        variety = mapping_sheet.grade_hint(parent, r["parent_sku"], r["customer_sku_name"], r.get("remarks", ""),
+                                           _new_tab_variety(m, r))
     o = mapping_sheet.options(combos, parent, r["city"], r["customer"], r["customer_sku_name"], r["parent_sku"],
-                              r.get("variety", ""), unit)
+                              variety, unit)
     if not o:
         o = preprod.country_options(m, data[preprod.BATCHING_MASTER], r["city"], r["customer"],
                                     r["customer_sku_name"], r["parent_sku"])
     return o or {preprod.ANY: {"spec": [], "unit": "Box", "box_kg": None, "source": "none"}}
+
+
+def _new_tab_variety(m, r) -> str:
+    """The Variety column of the New tab for this SKU ('' when none or no masters)."""
+    try:
+        info = m.prod_info(r["city"], r["customer"], r["customer_sku_name"]) or {}
+    except Exception:  # noqa: BLE001 - only a hint
+        return ""
+    return str(info.get("Variety", "") or info.get("variety", "") or "").strip()
 
 
 def _hold(boxes: dict, unit: str, opt: dict) -> float | None:

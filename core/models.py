@@ -34,6 +34,13 @@ def fmt_num(v) -> str:
     return f"{n:.3f}".rstrip("0").rstrip(".")
 
 
+def clean_remark(v) -> str:
+    """One line of text (no line breaks, at most 200 characters); blank for nothing / NaN."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return ""
+    return " ".join(str(v).split())[:200]
+
+
 def _lot(v) -> str:
     from core.lots import normalize_lot
     return normalize_lot(v)
@@ -46,14 +53,16 @@ class IndentHeader:
     customer: str = ""
     store: str = ""
     expected_time: str = ""   # HH:MM
+    facility: str = ""        # 27 Nov: PTP_Cheemchandra / PTP_Spar / PTP_Fusion_Huskur (blank = the city's first)
+    customer_city: str = ""   # 5 Dec: city of the delivery point when it is not the indent's city (blank = same)
 
-    FIELDS = ("delivery_date", "city", "customer", "store", "expected_time")
+    FIELDS = ("delivery_date", "city", "customer", "store", "expected_time", "facility", "customer_city")
 
 
     def missing(self) -> list[str]:
         labels = {"delivery_date": "Delivery date", "city": "City", "customer": "Customer",
                   "store": "Store", "expected_time": "Expected delivery time"}
-        return [labels[f] for f in self.FIELDS if not str(getattr(self, f) or "").strip()]
+        return [labels[f] for f in labels if not str(getattr(self, f) or "").strip()]
 
     def to_dict(self) -> dict:
         return {f: getattr(self, f) for f in self.FIELDS}
@@ -72,6 +81,7 @@ class IndentLine:
     lot: str = ""
     qty: float = 0.0
     price: float = 0.0
+    remarks: str = ""       # 30 Nov: what is required for this item (optional)
 
     @property
     def amount(self) -> float:
@@ -92,6 +102,7 @@ class IndentLine:
             lot=_lot(d.get("lot", "")),
             qty=to_number(d.get("qty")),
             price=to_number(d.get("price")),
+            remarks=clean_remark(d.get("remarks", "")),
         )
 
 

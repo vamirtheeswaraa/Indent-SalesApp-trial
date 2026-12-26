@@ -200,7 +200,8 @@ def make_ready(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
     df = df.rename(columns={"Lot Size": "Pack"})
     punnet = config.punnets_per_tray()
     is_p = df["Parent SKU"].astype(str).str.casefold().isin(punnet)
-    df.loc[is_p, "Pack"] = "Punnet"            # blueberry: always punnets, whatever the gram size
+    cont = df["Pack"].map(_is_container)
+    df.loc[is_p & ~cont, "Pack"] = "Punnet"    # blueberry: punnets whatever the gram size; a box / tray = 1 Tray
     keys = ["City", "Parent SKU", "Variety", "Repacking", "Pack"]
     g = (df.assign(**{k + "_k": df[k].astype(str).str.casefold() for k in keys})
            .groupby([k + "_k" for k in keys], sort=False)
@@ -212,8 +213,10 @@ def make_ready(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
         pcs, kg = _pcs_per_lot(pack), _kg_per_lot(pack, r["_lot"])
         bulk = rep.casefold() in _BULK
         if _is_container(pack):
-            make.append(f"{fmt_num(q)} {pack.split()[-1]}")
-            need.append("")
+            make.append(f"{fmt_num(q * _first_num(pack))} {pack.split()[-1]}")
+            berry = str(r["Parent SKU"]).casefold() in punnet
+            need.append(f"{fmt_num(q * _first_num(pack) * punnet[str(r['Parent SKU']).casefold()])} punnets"
+                        if berry else "")
         elif bulk and pcs:
             make.append(f"{fmt_num(q * pcs)} pcs loose")
             need.append(f"{fmt_num(q * pcs)} pcs")
@@ -226,6 +229,13 @@ def make_ready(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
     g["Make ready"], g["Fruit needed"] = make, need
     g["Spec Size"] = [" | ".join(c) for c in _by_size(df, keys, g)]
     return g.sort_values(keys, key=_SORT)[MAKE_READY_COLUMNS].reset_index(drop=True)
+
+
+def _first_num(pack: str) -> float:
+    """'2 Tray' -> 2, '1 Box' -> 1, 'Tray' -> 1."""
+    import re
+    m = re.search(r"\d+(?:\.\d+)?", str(pack or ""))
+    return float(m.group()) if m else 1.0
 
 
 def _count_label(spec: str) -> str:
@@ -271,7 +281,9 @@ def _spec_cells(parent: str, pack: str, lot: str, specs: dict[str, float]) -> li
     cells = []
     for spec, q in sorted(specs.items(), key=lambda kv: (_counts(kv[0]) or [999])[0]):
         counts = _counts(spec)
-        if parent in punnet:
+        if parent in punnet and _is_container(pack):          # Blueberry trays: q is trays already
+            cells.append(f"{_count_label(spec)}: {fmt_num(q * _first_num(pack))} Tray")
+        elif parent in punnet:
             cells.append(f"{_count_label(spec)}: {math.ceil(q / punnet[parent] - 1e-9)} Tray")
         elif pcs and counts:
             n = q * pcs
@@ -315,13 +327,41 @@ def batching(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
         if df.empty:
             return pd.DataFrame(columns=BATCH_COLUMNS)
     df["Customer"], df["Delivery point"] = df["customer"], df["store"]
+    if "customer_city" in df.columns:      # 5 Dec: an inter-city indent is its own delivery point ("… → PTP Ahmedabad")
+        from core.transfers import point
+        df["Delivery point"] = [point(c, s, x) for c, s, x in zip(df["city"], df["store"], df["customer_city"])]
+    if "remarks" not in df.columns:
+        df["remarks"] = ""
+    # 6 Dec (user): what is typed on the indent line (Cux expected quality / variety / spec) is that day's
+    # Spec, exactly as typed; the mapped spec is used only when nothing was typed
+    typed = df["remarks"].map(lambda v: "" if str(v or "").strip().lower() in ("", "nan", "none")
+                              else " ".join(str(v).split()))
+    df["Spec"] = [t if t else sp for t, sp in zip(typed, df["Spec"])]
+    # 10 Dec (user, Bangalore): 'spec / remark' -> the Spec is the spec typed first, our way ('30 count / shiny'
+    # -> 30C); the whole remark stays in Remarks. A remark that does not start with a spec is shown as typed.
+    from core import preprod
+    df["Spec"] = [(preprod.spec_text(t) or sp) if t and preprod.spec_first_city(c) else sp
+                  for t, sp, c in zip(typed, df["Spec"], df["City"])]
     keys = ["City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name", "Variety", "Lot",
             "Lot Size", "Spec"]
+    if "remarks" not in df.columns:
+        df["remarks"] = ""
     g = (df.groupby(keys, sort=False, dropna=False)
-           .agg(Qty=("qty", "sum"), Indent=("indent_id", lambda s: ", ".join(sorted(set(s)))))
+           .agg(Qty=("qty", "sum"), Indent=("indent_id", lambda s: ", ".join(sorted(set(s)))),
+                Remarks=("remarks", join_remarks))
            .reset_index())
     g["Qty"] = _whole(g["Qty"])
-    return g.sort_values(keys, key=_SORT)[BATCH_COLUMNS].reset_index(drop=True)
+    return g.sort_values(keys, key=_SORT)[BATCH_COLUMNS + ["Remarks"]].reset_index(drop=True)
+
+
+def join_remarks(values) -> str:
+    """30 Nov: the remarks of the indent lines clubbed into one row, each once, ' | ' between them."""
+    seen = []
+    for v in values:
+        t = "" if v is None or (not isinstance(v, str) and pd.isna(v)) else " ".join(str(v).split())
+        if t and t not in seen:
+            seen.append(t)
+    return " | ".join(seen)
 
 
 def unmapped(lines: pd.DataFrame, masters: Masters | None) -> pd.DataFrame:
@@ -420,7 +460,8 @@ def make_ready_by_customer(lines: pd.DataFrame, masters: Masters | None) -> list
     df["_group"] = [customer_group(c, s) for c, s in zip(df["customer"], df["store"])]
     df["_store"] = [_store_label(c, s) for c, s in zip(df["customer"], df["store"])]
     df["Customer SKU Name"] = df["customer_sku_name"].map(clean)
-    df["_pack"] = ["Punnet" if str(p).casefold() in punnet else ls for p, ls in zip(df["Parent SKU"], df["Lot Size"])]
+    df["_pack"] = ["Punnet" if str(p).casefold() in punnet and not _is_container(ls) else ls
+                   for p, ls in zip(df["Parent SKU"], df["Lot Size"])]
     for (grp, city), part in sorted(df.groupby(["_group", "City"]),
                                     key=lambda kv: (kv[0][0].casefold(), kv[0][1].casefold())):
         stores = sorted(part["_store"].unique(), key=str.casefold)
@@ -479,7 +520,9 @@ def next_day_mask(lines: pd.DataFrame) -> pd.Series:
 # ------------------------------------------------------------------ batching: indent vs PO (24 Nov)
 
 SHEET_COLUMNS = ["Delivery date", "City", "Customer", "Delivery point", "Parent SKU", "Customer SKU Name", "Variety",
-                 "Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status", "Updated at"]
+                 "Lot", "Lot Size", "Spec", "Indent qty", "PO qty", "Difference", "Status", "Updated at",
+                 "Facility", "Remarks", "Customer city", "Take from"]   # Facility (27 Nov), Remarks (30 Nov),
+# Customer city / Take from (5 Dec) last: older columns keep their place
 NO_PO, MATCH, PO_LOW, PO_HIGH, NOT_ON_PO, NOT_ON_INDENT = ("No PO yet", "Match", "PO lower", "PO higher",
                                                            "Not on PO", "Not on indent")
 STATUS_COLOURS = {PO_LOW: "F8C9C9", NOT_ON_PO: "F8C9C9", PO_HIGH: "FFE89A", NOT_ON_INDENT: "FFD3A1"}
@@ -518,13 +561,38 @@ def with_po(bat: pd.DataFrame, po_qty: dict, po_indents: set, extras: list[dict]
     out["Difference"] = pd.array(diffs, dtype=object)
     out["Status"] = stats
     out["Indent qty"] = out["Indent qty"].astype(object)
+    out["PO no"], out["PO time"] = "", ""      # 2 Dec: filled on PO-only rows (one row per PO); app only
+    desc = ("Parent SKU", "Variety", "Lot", "Lot Size", "Spec", "PO no", "PO time")
     rows = [{**{c: "" for c in out.columns}, "City": e["City"], "Customer": e["Customer"],
              "Delivery point": e["Delivery point"], "Customer SKU Name": e["Customer SKU Name"],
+             **{c: e.get(c, "") or "" for c in desc if c in out.columns},
              "Indent qty": 0, "PO qty": _n(e["PO qty"]), "Difference": _n(e["PO qty"]),
              "Status": NOT_ON_INDENT} for e in (extras or [])]
     if rows:
         out = pd.concat([out, pd.DataFrame(rows, columns=out.columns).astype(object)], ignore_index=True)
         out = out.sort_values(["City", "Customer", "Delivery point"], key=_SORT, kind="stable").reset_index(drop=True)
+    if "Remarks" not in out.columns:
+        out["Remarks"] = ""
+    out["Remarks"] = out["Remarks"].fillna("").astype(str)
+    return out[[c for c in out.columns if c != "Remarks"] + ["Remarks"]]      # Remarks (30 Nov) is the last column
+
+
+def add_facility(view: pd.DataFrame, lines: pd.DataFrame) -> pd.DataFrame:
+    """27 Nov: a 'Facility' column after 'City' on a batching view (from the indents' facility; blank =
+    the city's first facility). Unchanged when no city on it has facilities."""
+    from core import config
+    if view.empty or not any(config.facilities(c) for c in view["City"].unique()):
+        return view
+    k = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
+    fac = lines["facility"] if "facility" in lines.columns else [""] * len(lines)
+    known, by_sku = {}, {}
+    for ci, c, s, n, f in zip(lines["city"], lines["customer"], lines["store"], lines["customer_sku_name"], fac):
+        known[(k(ci), k(c), k(s))] = by_sku[(k(ci), k(c), k(s), k(n))] = config.facility_of(ci, f)
+    out = view.copy()
+    # 11 Dec: by SKU first: one store can be served from two facilities the same day (Zepto Bangalore)
+    vals = [by_sku.get((k(ci), k(c), k(s), k(n))) or known.get((k(ci), k(c), k(s))) or config.facility_of(ci)
+            for ci, c, s, n in zip(out["City"], out["Customer"], out["Delivery point"], out["Customer SKU Name"])]
+    out.insert(list(out.columns).index("City") + 1, "Facility", vals)
     return out
 
 
@@ -534,7 +602,8 @@ def sheet_rows(view: pd.DataFrame, delivery_date: str, stamp: str) -> list[list]
         return "" if v is None or (not isinstance(v, str) and pd.isna(v)) else v
     return [[delivery_date, r["City"], r["Customer"], r["Delivery point"], r["Parent SKU"], r["Customer SKU Name"],
              r.get("Variety", ""), r["Lot"], r["Lot Size"], r["Spec"], cell(r.get("Indent qty")),
-             cell(r.get("PO qty")), cell(r.get("Difference")), r["Status"], stamp]
+             cell(r.get("PO qty")), cell(r.get("Difference")), r["Status"], stamp, cell(r.get("Facility", "")),
+             cell(r.get("Remarks", "")), cell(r.get("Customer city", "")), cell(r.get("Take from", ""))]
             for r in view.to_dict("records")]
 
 
@@ -542,7 +611,8 @@ def merge_sheet(existing: list[list], new_rows: list[list], delivery_date: str, 
     """Batching_Sheet keeps every day: this date's rows for these cities are replaced, the rest kept.
     An old-format tab (title rows, no header) is started fresh."""
     keep = []
-    if existing and [str(x).strip() for x in existing[0][:len(SHEET_COLUMNS)]] == SHEET_COLUMNS:
+    old = 15                              # a tab written before Facility / Remarks / Customer city / Take from keeps its rows
+    if existing and [str(x).strip() for x in existing[0][:old]] == SHEET_COLUMNS[:old]:
         cset = {c.casefold() for c in cities}
         for r in existing[1:]:
             if not any(str(x).strip() for x in r):

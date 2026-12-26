@@ -62,7 +62,7 @@ def render(user: User) -> None:
     today = config.now_ist().date()
     days = [today.isoformat(), (today + timedelta(days=1)).isoformat()]
     c = st.columns([1, 1.4])
-    city = c[0].selectbox("City", cities, key=K + "city")
+    city = c[0].selectbox("Dispatch City", cities, key=K + "city")
     day = c[1].radio("Delivery day", days, index=1, horizontal=True, key=K + "day",
                      format_func=lambda d: ("Today" if d == days[0] else "Tomorrow") + f" · {d[8:]}/{d[5:7]}")
     up = st.file_uploader("Bulk indent Excel", type=["xlsx", "xls"], key=K + "file")

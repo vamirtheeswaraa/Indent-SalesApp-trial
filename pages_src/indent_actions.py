@@ -3,12 +3,15 @@ Upload PO, End of POs (multi-PO customers), Lock (processing started) and
 Delete (marks it Cancelled)."""
 from __future__ import annotations
 
+import copy
 import re
+
+from html import escape
 
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, mailer, po_reader
+from core import alerts, config, indents, mailer, po_reader, pricing, who
 from core.masters import load_masters
 from core.auth import User
 from core.models import fmt_num, fmt_q
@@ -17,17 +20,57 @@ from core.sheets import SheetError, get_backend
 from pages_src import common, state
 
 KEY = "indent_action"   # (action, indent_id) while a dialog is open
+OPENED = "po_opened"      # counts PO windows opened, so their boxes start empty
+SEEN = "po_seen_page"    # the page the PO window was last shown on
+PAGE = "cur_page"        # the page of this run (set by app.py)
 
 
 def ask(action: str, indent_id: str) -> None:
     for k in ("pending_edit", "pending_remove", "pending_action", "review_open", "home_open", "mi_line"):
         st.session_state.pop(k, None)   # only one dialog at a time
+    if action == "po":
+        _clear_po_state(indent_id)      # 10 Dec: the PO window always opens empty (nothing kept from a cancel)
+    st.session_state.pop(SEEN, None)
     st.session_state[KEY] = (action, indent_id)
     st.rerun()
 
 
 def _close() -> None:
     st.session_state.pop(KEY, None)
+    st.session_state.pop("po_replace", None)
+    st.session_state.pop(SEEN, None)
+
+
+def cancel_po() -> None:
+    """10 Dec (user): Cancel, Esc, the X and going back (phone) all drop what was typed in the PO window;
+    nothing is saved and the next Upload PO starts empty."""
+    action = st.session_state.get(KEY)
+    if action and action[0] == "po":
+        _clear_po_state(action[1])
+        _close()
+
+
+def left_page(page: str) -> None:
+    """Called once per run with the page being shown: the PO window was open on another page (the user went
+    back or picked another page) -> that is a cancel."""
+    seen = st.session_state.get(SEEN)
+    if seen is not None and seen != page:
+        cancel_po()
+    st.session_state[PAGE] = page
+
+
+def ask_replace(indent_id: str, confirmed_at: str) -> None:
+    """7 Dec: open the PO window to replace one PO of a frozen indent (owners, new PO window)."""
+    st.session_state["po_replace"] = {indent_id: confirmed_at}
+    ask("po", indent_id)
+
+
+PO_QTY_CSS = """<style>
+[class*="st-key-poqty"] [data-testid="stNumberInputContainer"]{background:#FFF8DB !important;border:1.5px solid #E8B10A !important;border-radius:6px !important}
+[class*="st-key-poqty"] [data-testid="stNumberInputContainer"] *{background-color:transparent !important}
+[class*="st-key-poqty"] [data-testid="stNumberInputStepUp"],[class*="st-key-poqty"] [data-testid="stNumberInputStepDown"]{display:none}
+.po-h{font-size:.8rem;color:#6B6F7B}.po-c{font-size:.9rem}.po-r{font-size:.9rem;text-align:right}
+</style>"""
 
 
 def _unsaved_here(indent_id: str) -> bool:
@@ -51,7 +94,9 @@ def _prefill(indent_id: str) -> dict:
 def _clear_po_state(indent_id: str) -> None:
     st.session_state.get("po_prefill", {}).pop(indent_id, None)
     st.session_state.get("po_files", {}).pop(indent_id, None)
-    st.session_state.pop(f"po_no_{indent_id}", None)
+    for k in [k for k in st.session_state if str(k).startswith(f"po_no_{indent_id}")]:
+        st.session_state.pop(k, None)
+    st.session_state[OPENED] = st.session_state.get(OPENED, 0) + 1
     st.session_state.pop("po_mismatch", None)
 
 
@@ -63,39 +108,69 @@ def _diff_table(rows: list[dict]) -> None:
         hide_index=True, width="stretch", column_config={"#": st.column_config.NumberColumn("#", width=40)})
 
 
-@st.dialog("Upload PO", dismissible=False, width="large")
+@st.dialog("Upload PO", dismissible=True, on_dismiss=cancel_po, width="large")
 def _po_dialog(indent_id: str, user: User) -> None:
+    st.session_state[SEEN] = st.session_state.get(PAGE)
     df = indents.read_lines()
     cur = indents.snapshot(df, indent_id)
     if cur is None:
         _close()
         st.rerun()
     _strip(cur)
-    multi = indents.is_multi_po(cur.header.customer)
+    line = who.html(who.current_all().get(indent_id))      # 24 Dec: who / when
+    if line:
+        st.markdown(who.CSS + line, unsafe_allow_html=True)
+    window = indents.po_window(indent_id)       # 7 Dec (Mumbai): upload or type, Add PO / Add and freeze
+    multi = indents.is_multi_po(cur.header.customer, indent_id)
     info = indents.po_info(indents.read_po_freeze(), indent_id) if multi else None
+    need_no = window and config.po_number_needed(cur.header.city, cur.header.customer)
+    swap = st.session_state.get("po_replace", {}).get(indent_id) if window and user.can_fix_po else None
+    old_po = {}
+    if swap:
+        old_po = next((x for x in indents.po_parts(indents.read_po_freeze(), indent_id) if x["at"] == str(swap).strip()),
+                      None)
+        if old_po is None:
+            swap, old_po = None, {}
     blocked = ""
     replacing = cur.status == STATUS_FROZEN and user.is_owner and not multi
-    if replacing:
+    adding = multi and indents.can_add_po(cur.header.customer, cur.status, info, indent_id)   # frozen by an earlier PO
+    if swap:
+        st.warning(f"Replacing PO **{old_po.get('number') or 'without a number'}**: the PO you add here takes its "
+                   "place. The indent stays frozen.")
+    elif replacing:
         st.warning("This indent already has a PO. Uploading again **replaces** it (only the new PO counts).")
+    elif adding:
+        pass
     elif cur.status not in WAITING_FOR_PO:
         blocked = f"This indent is {cur.status.lower()}; no more POs can be added."
     elif _unsaved_here(indent_id):
         blocked = ("You have unsaved changes to this indent on the Indent page. "
                    "Update or discard them first.")
-    if blocked:
+    if blocked and not swap:
         st.warning(blocked)
         if st.button("Close", width="stretch"):
             _close()
             st.rerun()
         return
-    if multi:
+    if window and not swap:
+        st.info(f"{cur.header.customer}: upload the PO or type its quantities ({info['pos']} received so far). "
+                + ("This indent is already frozen; the new PO is **added** to the earlier one(s)." if adding else
+                   "**Add PO** keeps the indent open for more POs; **Add and freeze** closes it."),
+                icon=":material/library_add:")
+    elif multi:
         st.info(f"{cur.header.customer}: add every PO for this indent, one at a time "
-                f"({info['pos']} received so far). Press **End of POs** after the last one; the indent "
-                "is then frozen and the differences are shown.", icon=":material/library_add:")
+                f"({info['pos']} received so far). " + (
+                    "This indent is already frozen; the new PO is **added** to the earlier one(s)." if adding else
+                    "Press **End of POs** after the last one; the indent is then frozen and the differences "
+                    "are shown."), icon=":material/library_add:")
     pre = _prefill(indent_id)
     can_freeze = config.can_freeze(cur.header.customer) and not multi and not replacing
+    shots = can_freeze or (window and config.can_freeze(cur.header.customer))
+    if window and not need_no and not info["pos"] and not pre.get("po_qty") and "init" not in pre:
+        # no PO number expected (Bigbasket, Reliance, …): the quantities start from the indent, as Freeze did
+        pre["po_qty"] = {x.customer_sku_name: float(x.qty) for x in cur.lines}
     ways = ["Upload PO", "Freeze"] if config.po_first(cur.header.customer) else ["Freeze", "Upload PO"]
-    how = st.selectbox("PO", ways, key=f"po_how_{indent_id}") if can_freeze else "Upload PO"
+    how = st.selectbox("PO", ways, key=f"po_how_{indent_id}_{st.session_state.get(OPENED, 0)}") if can_freeze else "Upload PO"
     no_po = how == "Freeze"
     if no_po:
         st.info("No PO file needed. The quantities below start from the indent: change only what differs, "
@@ -107,12 +182,20 @@ def _po_dialog(indent_id: str, user: User) -> None:
     # 1. the PO file (read automatically when it is a text PDF)
     c = st.columns([1, 1.6])
     files = st.session_state.setdefault("po_files", {})
-    if no_po:
+    by_hand = False
+    newer = window and new_window()          # 14 Dec: the "Upload PO new" page (PO names matched to the indent)
+    if newer and not no_po:
+        # 14 Dec (user): "Upload File" or "Type by hand"; typing by hand drops a file chosen before
+        by_hand = c[1].segmented_control("PO quantities", [WAY_FILE, WAY_HAND], default=WAY_FILE,
+                                         key=f"po_way_{indent_id}_{st.session_state.get(OPENED, 0)}",
+                                         label_visibility="collapsed") == WAY_HAND
+    if no_po or by_hand:
         files.pop(indent_id, None)
     else:
-        up = c[1].file_uploader("PO file (PDF, Excel or screenshot)" if can_freeze else "PO file (PDF or Excel)",
-                                type=["pdf", "xlsx", "xls", "csv"] + (["png", "jpg", "jpeg", "webp"] if can_freeze else []),
-                                key=f"po_file_{indent_id}")
+        up = c[1].file_uploader(("PO file (PDF, Excel or screenshot)" if shots else "PO file (PDF or Excel)")
+                                + (" · optional" if window else ""),
+                                type=["pdf", "xlsx", "xls", "csv"] + (["png", "jpg", "jpeg", "webp"] if shots else []),
+                                key=f"po_file_{indent_id}_{st.session_state.get(OPENED, 0)}")
         if up is not None:
             files[indent_id] = (up.name, up.getvalue())
         elif indent_id in files:
@@ -125,22 +208,30 @@ def _po_dialog(indent_id: str, user: User) -> None:
     if file_bytes and not (is_pdf or is_sheet):
         with st.expander("The screenshot", expanded=False):
             st.image(file_bytes, width=360)
-    no_key = f"po_no_{indent_id}"
+    no_key = f"po_no_{indent_id}_{st.session_state.get(OPENED, 0)}"     # new box on every open: nothing kept
+    if pre.get("po_number") and no_key not in st.session_state:
+        st.session_state[no_key] = pre["po_number"]                     # back from "fix the indent to match"
     if read and read.po_number and not st.session_state.get(no_key):
         st.session_state[no_key] = read.po_number
-    po_number = c[0].text_input("PO number", key=no_key, placeholder="as printed on the PO")
+    po_number = c[0].text_input("PO number *" if need_no else "PO number", key=no_key,
+                                placeholder="as printed on the PO")
     pre["po_number"] = po_number
     so_far = (info or {}).get("qty") or {}
+    if swap:                                           # the PO being replaced no longer counts
+        so_far = {k: v - float(old_po.get("qty", {}).get(k, 0)) for k, v in so_far.items()}
     so_far = {k.strip().casefold(): v for k, v in so_far.items()}
 
     learned: list[dict] = []
-    if read and read.lines:
-        this_po, learned = _read_table(cur, read, po_number, indent_id, user)
+    plan: dict = {}
+    if read and read.lines and newer:
+        this_po, learned, plan = _match_table(cur, read, po_number, indent_id, pre, so_far)
+    elif read and read.lines:
+        this_po, learned, plan = _read_table(cur, read, po_number, indent_id, user)
     else:
         if read is not None:
             st.warning(" ".join(read.checks) or "No item lines found in this file: type the quantities.")
-        this_po = _manual_table(cur, pre, indent_id, multi, so_far)
-    _earlier_pos(cur, indent_id, this_po)
+        this_po = _manual_table(cur, pre, indent_id, multi, so_far, boxes=window)
+    _earlier_pos(cur, indent_id, this_po, first=window)
     tot_i = sum(float(x.qty) for x in cur.lines)
     st.caption(f"Indent total **{fmt_num(tot_i)}** · this PO **{fmt_num(sum(this_po.values()))}**"
                + (f" · earlier POs **{fmt_num(sum(so_far.values()))}**" if multi else ""))
@@ -151,25 +242,140 @@ def _po_dialog(indent_id: str, user: User) -> None:
         st.warning(f"**{len(diffs)} item(s) differ from the indent.** The PO is still uploaded; the "
                    "difference is flagged on the indent and in the hourly tracker.")
         _diff_table(diffs)
+    all_pos = dict((info or {}).get("qty") or {})
+    for k, v in (old_po.get("qty") or {}).items():
+        all_pos[k] = all_pos.get(k, 0.0) - v
+    for k, v in this_po.items():
+        all_pos[k] = all_pos.get(k, 0.0) + v
+    win_diffs = [r for r in indents.po_vs_indent(cur.lines, {"qty": all_pos}, customer=cur.header.customer)
+                 if not r["ok"]] if window and this_po else []
+    if win_diffs and info["pos"]:          # 10 Dec: on the first PO the colour table above already shows it
+        with st.expander(f"{len(win_diffs)} item(s) differ from the indent (all POs together)"):
+            _diff_table(win_diffs)
 
-    to = ", ".join(mailer.po_recipients(cur.header))
-    st.caption(("Each PO is e-mailed (SO / PO) at once to " if multi else
-                "Uploading freezes the indent. The SO / PO e-mail goes at once to ")
-               + (to or "nobody yet (add recipients on the Access page)") + ".")
-    mail_again = replacing and st.checkbox("E-mail the replaced PO again", value=False, key=f"po_mail_{indent_id}")
+    mail_on = mailer.po_mail_on()          # 23 Dec: PO e-mails stopped for now
+    if mail_on:
+        to = ", ".join(mailer.po_recipients(cur.header))
+        st.caption(("Each PO is e-mailed (SO / PO) at once to " if multi else
+                    "Uploading freezes the indent. The SO / PO e-mail goes at once to ")
+                   + (to or "nobody yet (add recipients on the Access page)") + ".")
+    elif not multi:
+        st.caption("Uploading freezes the indent.")
+    mail_again = mail_on and replacing and st.checkbox("E-mail the replaced PO again", value=False, key=f"po_mail_{indent_id}")
     b = st.columns(3 if multi else 2)
-    label = "Replace PO" if replacing else "Add this PO" if multi else ("Upload with differences" if diffs else "Upload PO")
+    label = "Add PO" if window else "Replace PO" if replacing else "Add this PO" if multi else ("Upload with differences" if diffs else "Upload PO")
     if no_po:
         label = "Freeze with differences" if diffs else "Freeze"
         file_name = "No PO file (frozen in the app)"
-    unconfirmed = st.session_state.get(f"po_unconfirmed_{indent_id}", 0) if read and read.lines else 0
-    need = [w for w, ok in (("choose the PO file", file_bytes or no_po), ("type the PO qty of at least one item",
-                                                                this_po),
-                            ("Confirm or Cancel the 🟡 same-fruit line(s)", not unconfirmed)) if not ok]
-    if need:
-        st.caption("To upload: " + " and ".join(need) + ".")
-    if b[0].button(label, icon=":material/upload_file:", type="primary", width="stretch",
-                   disabled=bool(need)):
+    if window and not file_bytes:
+        file_name = "No PO file (typed in the app)"
+    if swap:
+        why = st.text_input("Reason for replacing *", key=f"po_why_{indent_id}", placeholder="wrong PO uploaded")
+        need = [w for w, ok in (("type the PO number", po_number.strip() or not need_no),
+                                ("type the PO qty of at least one item", this_po),
+                                ("give the reason", why.strip())) if not ok]
+        if need:
+            st.caption("To replace: " + " and ".join(need) + ".")
+        b = st.columns(2)
+        if b[0].button("Replace PO", icon=":material/swap_horiz:", type="primary", width="stretch",
+                       disabled=bool(need)):
+            dup = indents.po_duplicate(indents.read_po_freeze(), indent_id, po_number,
+                                       file_name if file_bytes else "", skip_at=swap)
+            if dup:
+                st.error(dup)
+                return
+            link, note = "", ""
+            folder = config.po_drive_folder_id()
+            backend = get_backend()
+            if file_bytes and (folder or backend.mode == "local"):
+                try:
+                    link = backend.upload_pdf(f"{indent_id} - {file_name}", file_bytes, folder)
+                except SheetError as e:
+                    note = f" The file itself was not stored: {e}"
+            try:
+                with st.spinner("Replacing the PO…"):
+                    _learn(learned)
+                    this_po, note_new = _name_new_items(backend, cur, this_po, user)
+                    indents.replace_po(indent_id, swap, file_name, user.email, po_file_link=link, po_qty=this_po,
+                                       po_number=po_number.strip(), reason=why)
+            except SheetError as e:
+                st.error(f"PO not replaced. {e}")
+                return
+            pricing.after_po(cur, read, po_number, this_po, user.email, file_name, _item_map(cur.header.customer))
+            snap = indents.snapshot(indents.read_lines(fresh=True), indent_id) or cur
+            with st.spinner("E-mailing the SO / PO…" if mail_on else "Saving…"):
+                sent, mail_msg = mailer.send_so_mail(snap, file_name, file_bytes, user.email,
+                                                     po_number=po_number.strip(), po_qty=this_po)
+            alerts.after_end_of_pos(snap, indents.po_info(indents.read_po_freeze(), indent_id))
+            _clear_po_state(indent_id)
+            _close()
+            common.flash("success", f"{indent_id}: PO {old_po.get('number') or ''} replaced by "
+                         f"PO {po_number or file_name}. The indent stays frozen." + note + note_new)
+            if mail_msg:
+                common.flash("success" if sent else "warning", mail_msg)
+            st.rerun()
+        if b[1].button("Cancel", width="stretch"):
+            _clear_po_state(indent_id)
+            _close()
+            st.rerun()
+        return
+    only_freeze = bool(window and not this_po and not file_bytes and info["pos"] > 0
+                       and cur.status in WAITING_FOR_PO)       # the last PO was added with Add PO: just freeze
+    need = [w for w, ok in (("type the PO number", po_number.strip() or not need_no),
+                            ("choose the PO file", file_bytes or no_po or window),
+                            ("type the PO qty of at least one item", this_po)) if not ok]
+    from_file = bool(read and read.lines)
+    # 10 Dec (user): to freeze, every indent item needs a PO qty (0 = not coming); a file fills the 0s itself
+    missing = [r["customer_sku_name"] for r in indents.po_vs_indent(cur.lines, {"qty": all_pos},
+                                                                    customer=cur.header.customer)
+               if r["po_qty"] is None] if window else []
+    if window:
+        if missing and (this_po or info["pos"]):
+            st.caption(f"{len(missing)} item(s) have no PO qty yet. **Add PO** keeps them waiting for the next PO. "
+                       + ("**Add and freeze** sets them to 0 (not in the file)." if from_file else
+                          "To freeze, type **0** for an item that is not coming."))
+        add = b[0].button(label, icon=":material/upload_file:", width="stretch", key=f"po_add_{indent_id}")
+        and_freeze = b[1].button("Add and freeze", icon=":material/lock:", type="primary", width="stretch",
+                                 key=f"po_addfz_{indent_id}")
+        if add or and_freeze:
+            zero_fill = bool(this_po) and info["pos"] > 0 and all(v == 0 for v in this_po.values())
+            errs = po_errors(freeze=bool(and_freeze), only_freeze=only_freeze, has_number=bool(po_number.strip()),
+                             need_number=need_no and not zero_fill, typed=len(this_po), missing=len(missing),
+                             from_file=from_file)
+            if errs:
+                st.error(" ".join(errs))
+                add = and_freeze = False
+            elif and_freeze and missing and from_file:
+                this_po = {**this_po, **{k: 0.0 for k in missing}}
+    else:
+        if need:
+            st.caption("To upload: " + " and ".join(need) + ".")
+        add = b[0].button(label, icon=":material/upload_file:", type="primary", width="stretch",
+                          disabled=bool(need))
+        and_freeze = False
+    if and_freeze and only_freeze:
+        try:
+            with st.spinner("Freezing…"):
+                indents.end_pos(indent_id, cur.version, user.email)
+        except SheetError as e:
+            st.error(f"Not done. {e}")
+            return
+        alerts.after_end_of_pos(cur, info)
+        _clear_po_state(indent_id)
+        _close()
+        common.flash("success", f"{indent_id} is frozen with {info['pos']} PO(s).")
+        st.rerun()
+    if add or and_freeze:
+        # 15 Dec (user): the same PO number / file cannot be added twice (this indent or another one)
+        zeros_only = bool(this_po) and not file_bytes and all(float(v or 0) == 0 for v in this_po.values())
+        dup = indents.po_duplicate(indents.read_po_freeze(), indent_id, po_number,
+                                   file_name if file_bytes else "", same_indent=not replacing)
+        if dup and zeros_only:      # only 0s typed to close the indent: kept, without repeating the number
+            dup, po_number = "", ""
+        if dup:
+            st.error(dup)
+            add = and_freeze = False
+    if add or and_freeze:
         link, note = "", ""
         folder = config.po_drive_folder_id()
         backend = get_backend()
@@ -182,6 +388,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
         try:
             with st.spinner("Saving the PO…"):
                 _learn(learned)
+                cur, note_plan = _apply_plan(backend, cur, plan, user)
+                note += note_plan
                 this_po, note_new = _name_new_items(backend, cur, this_po, user)
                 note += note_new
                 v, frozen_now = indents.freeze(indent_id, cur.version, file_name, user.email, po_file_link=link,
@@ -193,29 +401,67 @@ def _po_dialog(indent_id: str, user: User) -> None:
             return
         if state.get()["mode"] == "edit" and state.get()["indent_id"] == indent_id:
             state.start_new()
+        ended = ""
+        if and_freeze:
+            try:
+                with st.spinner("Freezing…"):
+                    now = indents.snapshot(indents.read_lines(fresh=True), indent_id) or cur
+                    indents.end_pos(indent_id, now.version, user.email)
+                ended = " The indent is frozen."
+            except SheetError as e:
+                ended = f" The PO is saved but the indent was NOT frozen: {e}"
         snap = indents.snapshot(indents.read_lines(fresh=True), indent_id) or cur
+        # 23 Dec: the PO's prices are kept for the Pricing pages (background, never blocks; core/pricing.py)
+        pricing.after_po(cur, read, po_number, this_po, user.email, file_name, _item_map(cur.header.customer))
+        alerts.after_po(cur, this_po, multi)       # 26 Nov: device alerts (background, never blocks)
+        if and_freeze and ended.endswith("frozen."):
+            alerts.after_end_of_pos(snap, indents.po_info(indents.read_po_freeze(), indent_id))
         if replacing and not mail_again:
-            sent, mail_msg = True, "No e-mail sent (PO replaced)."
+            sent, mail_msg = True, "No e-mail sent (PO replaced)." if mail_on else ""
         else:
-            with st.spinner("E-mailing the SO / PO…"):
+            with st.spinner("E-mailing the SO / PO…" if mail_on else "Saving…"):
                 sent, mail_msg = mailer.send_so_mail(snap, file_name, file_bytes, user.email,
                                                      po_number=po_number.strip(), po_qty=this_po)
         _clear_po_state(indent_id)
         _close()
         what = f"PO {po_number or file_name}"
-        common.flash("success", f"{indent_id}: {what} added. Add the next PO or press End of POs." if multi
+        common.flash("success" if not ended or ended.endswith("frozen.") else "warning",
+                     f"{indent_id}: {what} added.{ended}"
+                     + (f" {len(win_diffs)} item(s) differ from the indent." if win_diffs and ended else "") + note
+                     if and_freeze else
+                     f"{indent_id}: {what} added. Add the next PO, or use Add and freeze on the last one." if window
+                     else f"{indent_id}: {what} added. Add the next PO or press End of POs." if multi
                      else f"{indent_id} is frozen with {what} (version {v})."
                      + (f" {len(diffs)} item(s) differ from the indent." if diffs else "") + note)
-        common.flash("success" if sent else "warning", mail_msg)
+        if mail_msg:
+            common.flash("success" if sent else "warning", mail_msg)
         st.rerun()
-    if multi and b[1].button("End of POs", icon=":material/done_all:", width="stretch",
+    if multi and not window and b[1].button("End of POs", icon=":material/done_all:", width="stretch",
                              disabled=info["pos"] == 0,
                              help="No more POs for this indent: freeze it and show the differences"):
         st.session_state[KEY] = ("end", indent_id)
         st.rerun()
-    if b[-1].button("Cancel", width="stretch"):
+    if b[-1].button("Cancel", width="stretch", key=f"po_cancel_{indent_id}"):
+        cancel_po()
         _close()
         st.rerun()
+
+
+def po_errors(*, freeze: bool, only_freeze: bool, has_number: bool, need_number: bool, typed: int,
+              missing: int, from_file: bool) -> list[str]:
+    """10 Dec (user): what stops **Add PO** / **Add and freeze** in the PO window.
+    - Add PO: the PO number (where it is a must) and at least one qty; the other items may stay blank.
+    - Add and freeze: every indent item needs a qty on some PO, typed 0 when it is not coming. A file fills
+      those 0s itself. With earlier POs and nothing new typed it only freezes (no number needed)."""
+    errs = []
+    if not (freeze and only_freeze):
+        if need_number and not has_number:
+            errs.append("Type the PO number.")
+        if not typed:
+            errs.append("Type the PO qty of at least one item, or upload the PO file.")
+    if freeze and missing and not from_file:
+        errs.append(f"{missing} item(s) have no PO qty. Type 0 for an item that is not coming, then freeze.")
+    return errs
 
 
 def _name_new_items(backend, cur, this_po: dict, user: User) -> tuple[dict, str]:
@@ -253,6 +499,19 @@ def _name_new_items(backend, cur, this_po: dict, user: User) -> tuple[dict, str]
 NOT_OURS = "— not in our list"
 
 
+def _date_note(read, h) -> None:
+    """15 Dec: the PO prints a delivery date (Zomato Hyperpure) that is not the indent's -> yellow note."""
+    d = getattr(read, "delivery_date", "") or ""
+    if not d or str(h.delivery_date)[:10] == d:
+        return
+    try:
+        from datetime import date as _d
+        show = lambda x: _d.fromisoformat(str(x)[:10]).strftime("%d %b %Y")  # noqa: E731
+        st.warning(f"The PO's delivery date is **{show(d)}**, but this indent is for **{show(h.delivery_date)}**.")
+    except ValueError:
+        st.warning(f"The PO's delivery date is **{d}**, but this indent is for **{h.delivery_date}**.")
+
+
 @st.cache_data(show_spinner="Reading the PO…", max_entries=20)
 def _read(data: bytes):
     return po_reader.read_pdf(data)
@@ -282,7 +541,9 @@ def read_sheet(data: bytes, ext: str, store: str = ""):
     if got is None or not got.lines:
         return po_reader.POReadResult(lines=[], checks=["No item and qty columns found in this file: "
                                                         "type the quantities."])
-    return po_reader.POReadResult(lines=list(got.lines), po_number=po_reader._po_number(text), text=text)
+    return po_reader.POReadResult(lines=list(got.lines), text=text,
+                                  po_number=got.po_number or po_reader._po_number(text),
+                                  delivery_date=got.delivery_date)
 
 
 def _candidates(cur) -> list[str]:
@@ -328,7 +589,7 @@ def _learn(rows: list[dict]) -> None:
 
 
 HOW = {"map": "✓ saved match", "name": "✓ same name", "close": "✓ close name", "guess": "? best guess",
-       "fruit": "🟡 same fruit · confirm", "": "✗ pick SKU"}
+       "fruit": "🟡 same fruit · confirm", "new": "🆕 new name", "": "✗ pick SKU"}
 
 
 def fruit_match_on(customer: str, city: str) -> bool:
@@ -371,77 +632,479 @@ def same_fruit(po_name: str, indent_lines: list, taken: set[str], po_qty: float 
     return max(free, key=score).customer_sku_name
 
 
-def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[dict, list[dict]]:
-    """The lines read from the PDF, matched to our SKUs; the user can change
-    'Our SKU'. A new name link (PO name = our SKU) is remembered in PO_Item_Map
-    only when an owner ticks Approve (19 Nov). Returns (PO qty per SKU, links to save)."""
+NEW_ITEM = "— new item (not on indent)"
+
+
+def _fruit_words(text: str) -> set[str]:
+    words = set(re.findall(r"[a-z]+", str(text or "").casefold()))
+    return words | {w[:-3] + "y" for w in words if w.endswith("ies")} | {w[:-1] for w in words if w.endswith("s")}
+
+
+def po_parent(name: str, parents: list[str]) -> str:
+    """4 Dec: the Parent SKU named in a PO line ('Bulk PP Avocado 1.00 Piece' -> 'Avocado'; 'Blueberries' matches
+    'Blueberry'); the longest when several; '' when the name names none."""
+    from core import master_add
+    words = _fruit_words(name)
+    for w, parent in master_add.PARENT_HINTS.items():
+        if set(w.split()) <= words and parent in parents:
+            return parent
+    hits = [p for p in parents if p and _fruit_words(p) and _fruit_words(p) <= words]
+    return max(hits, key=len) if hits else ""
+
+
+def _read_table(cur, read, po_number: str, indent_id: str, user: User) -> tuple[dict, list[dict], dict]:
+    """4 Dec (user): the lines read from the PO, every customer. 'Our SKU' offers only this customer's SKU names of
+    the line's own fruit (Parent SKU) plus the PO's own name in our style ('Bulk PP Avocado 1.00 Piece' ->
+    '1PC - Bulk PP Avocado'). A name we know (saved link / same name) starts on it, any other line starts on the
+    PO's own name. A PO name that is not in the sheet yet is ALWAYS added to All Cux City + New for this city +
+    customer under its fruit (spec copied from the SKU it is mapped to, else empty), and the choice is saved to
+    PO_Item_Map so the next PO matches by itself. Keeping the new name, 'Indent item' can rename an indent item
+    to it. Returns (PO qty per SKU, links to save, plan {'new': [...], 'rename': {...}})."""
+    from core import master_add
     h = cur.header
     cands = _candidates(cur)
+    known = {_norm(c): c for c in cands}
     lines = po_reader.match(read.lines, cands, _item_map(h.customer),
                             prefer=[x.customer_sku_name for x in cur.lines])
-    by_fruit = fruit_match_on(h.customer, h.city)
     own = {_norm(x.customer_sku_name): x for x in cur.lines}
-    if by_fruit:
-        taken = {_norm(x.sku) for x in lines if x.how in ("map", "name") and _norm(x.sku) in own}
-        for x in lines:
-            if x.how in ("map", "name") and _norm(x.sku) in own:
-                continue
-            pick = same_fruit(x.name, cur.lines, taken, x.qty)
-            if pick:
-                x.sku, x.how = pick, "fruit"
-                taken.add(_norm(pick))
+    try:
+        m = load_masters()
+        cust_parents = list(m.parents(h.city, h.customer))
+        all_parents = sorted({str(p) for p in m.sku["Parent SKU"] if str(p).strip()})
+    except Exception:  # noqa: BLE001
+        m, cust_parents, all_parents = None, [], []
+
+    def parent_of_sku(name: str) -> str:
+        line = own.get(_norm(name))
+        if line is not None and line.parent_sku:
+            return line.parent_sku
+        return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
+
+    rows = []
+    for x in lines:
+        nn = master_add.new_sku_name(x.name) or " ".join(str(x.name).split())
+        is_new = _norm(nn) not in known
+        if not (x.how in ("map", "name") and x.sku):
+            if is_new:
+                x.sku, x.how = nn, "new"
+            else:
+                x.sku, x.how = known[_norm(nn)], "name"
+        parent = ((parent_of_sku(x.sku) if x.how in ("map", "name") else "")
+                  or po_parent(x.name, cust_parents) or po_parent(x.name, all_parents))
+        same = [c for c in cands if parent and _norm(parent_of_sku(c)) == _norm(parent)]
+        opts = list(dict.fromkeys(([nn] if is_new else []) + (same if parent else cands)
+                                  + ([x.sku] if x.sku else [])))
+        rows.append({"x": x, "nn": nn, "is_new": is_new, "parent": parent, "opts": opts + [NOT_OURS]})
     ok = not read.checks
     msg = (f"**Read from the PDF:** {len(lines)} line(s) · qty **{fmt_num(read.total_qty)}**"
            + (f" · PO value ₹{read.total:,.2f}" if read.total else "")
            + (" · totals check ✓" if ok and read.total else ""))
     (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
+    _date_note(read, h)
     store = po_reader.store_hint(po_number, config.po_store_prefixes())
     if store and store.strip().casefold() != h.store.strip().casefold():
         st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
-    owner = bool(getattr(user, "is_owner", False))
-    base = pd.DataFrame([{"#": i + 1, "On the PO": x.name, "Code": x.code, "Qty": fmt_num(x.qty),
-                          "Our SKU": x.sku or None, "Match": HOW.get(x.how, "") + (" · ⚠ hard to read" if x.unsure else ""),
-                          "Vs indent": _vs_indent(x, own),
-                          **({"Check": None} if any(y.how == "fruit" for y in lines) else {}),
-                          **({"Approve": False} if owner else {})} for i, x in enumerate(lines)])
-    ed = st.data_editor(base, key=f"po_read_{indent_id}_{hash(read.po_number)}_{len(lines)}",
-                        hide_index=True, width="stretch",
-                        disabled=["#", "On the PO", "Code", "Qty", "Match", "Vs indent"],
-                        column_config={"#": st.column_config.NumberColumn("#", width=40, format="%d"),"Our SKU": st.column_config.SelectboxColumn(
-                            options=cands + [NOT_OURS], width="large"),
-                            "Check": st.column_config.SelectboxColumn(
-                                "Check", options=["Confirm", "Cancel"],
-                                help="🟡 lines: Confirm = it is this item (remembered for next time); "
-                                     "Cancel = not this item (kept as 'not on indent')"),
-                            "Approve": st.column_config.CheckboxColumn(
-                                "Approve", help="Same item: remember this PO name for next time")})
-    picks = [p if isinstance(p, str) and p.strip() else None for p in ed["Our SKU"]]
-    approved = list(ed["Approve"]) if owner else [False] * len(lines)
-    checks = list(ed["Check"]) if "Check" in ed.columns else [None] * len(lines)
-    for i, (x, p, c) in enumerate(zip(lines, picks, checks)):
-        if x.how == "fruit" and p == x.sku and c == "Cancel":
-            picks[i] = NOT_OURS            # not this item: the PO line stays 'not on indent'
-    waiting = [x.name for x, p, c in zip(lines, picks, checks) if x.how == "fruit" and p == x.sku and c != "Confirm"]
-    st.session_state[f"po_unconfirmed_{indent_id}"] = len(waiting)
-    if waiting:
-        st.warning("🟡 **Check:** " + "; ".join(f"“{n}” is matched to the indent's same fruit" for n in waiting)
-                   + ". Is it exactly that item for this order? Choose **Confirm** or **Cancel** in Check (or pick another SKU).")
-    if any(p is None for p in picks):
-        st.caption("✗ lines: pick **Our SKU** (or “not in our list”).")
-    if any(x.how in ("close", "guess", "") for x in lines):
-        st.caption("? lines: check **Our SKU**. " + ("Tick **Approve** to link the PO name to our SKU for next time."
-                                                    if owner else "An Owner approves new name links."))
+    key0 = f"po_read_{indent_id}_{hash(read.po_number)}_{len(lines)}"
+    widths = [0.35, 2.6, 0.7, 3.2, 2.2, 1.3, 1.2]
+    with st.container(border=True):
+        for col, head in zip(st.columns(widths), ["#", "On the PO", "Qty", "Our SKU", "Indent item", "Match",
+                                                   "Vs indent"]):
+            col.caption(f"**{head}**")
+        picks, inds = [], []
+        taken = {_norm(r["x"].sku) for r in rows if r["x"].how in ("map", "name")}
+        for i, r in enumerate(rows):
+            x = r["x"]
+            c = st.columns(widths, vertical_alignment="center")
+            c[0].write(str(i + 1))
+            c[1].write(x.name + (f"  \n:gray[{x.code}]" if x.code else ""))
+            c[2].write(fmt_num(x.qty))
+            pick = c[3].selectbox("Our SKU", r["opts"], index=r["opts"].index(x.sku) if x.sku in r["opts"] else 0,
+                                  key=f"{key0}_sku_{i}", label_visibility="collapsed",
+                                  format_func=lambda o, nn=r["nn"], new=r["is_new"]: f"🆕 {o}" if new and o == nn else o)
+            ind = None
+            if pick == r["nn"] and r["is_new"]:
+                free = [y.customer_sku_name for y in cur.lines if _norm(y.customer_sku_name) not in taken
+                        and (not r["parent"] or _norm(y.parent_sku) == _norm(r["parent"]))]
+                ind = c[4].selectbox("Indent item", [NEW_ITEM] + free, key=f"{key0}_ind_{i}",
+                                     label_visibility="collapsed",
+                                     help="Keep it as a new item, or choose the indent item this PO name replaces "
+                                          "(that item is renamed to the PO's name, its spec is copied)")
+            else:
+                c[4].caption("—")
+            how = x.how if pick == x.sku else ("new" if pick == r["nn"] and r["is_new"] else "map")
+            c[5].caption(("✓ your pick" if how == "map" and pick != x.sku else HOW.get(how, ""))
+                         + (" · ⚠ hard to read" if x.unsure else ""))
+            y = copy.copy(x)
+            y.sku = pick if pick != NOT_OURS else ""
+            c[6].caption(_vs_indent(y, own))
+            picks.append(pick)
+            inds.append(ind)
+    if any(r["is_new"] for r in rows):
+        st.caption(f"🆕 = the PO's own name: it is added to the SKU list of {h.customer} · {h.city} under its fruit "
+                   "(spec copied from the SKU you map it to, else empty). Keep it, or pick one of our names of the "
+                   "same fruit. Every choice is remembered for the next PO.")
+    if any(not r["parent"] for r in rows if r["is_new"]):
+        st.caption("🔴 The fruit of a 🆕 line was not found in its name: it can't be added to the SKU list; "
+                   "pick one of our SKUs for it.")
     this_po: dict[str, float] = {}
-    learned = []
+    learned, plan = [], {"new": [], "rename": {}}
     stamp = config.now_iso()
-    for x, pick, ok, chk in zip(lines, picks, approved, checks):
+    for r, pick, ind in zip(rows, picks, inds):
+        x = r["x"]
         key = pick if pick and pick != NOT_OURS else x.name
         this_po[key] = this_po.get(key, 0.0) + x.qty
-        ok = ok or (x.how == "fruit" and chk == "Confirm" and pick == x.sku)   # confirmed: same name next time
-        if ok and pick and pick != NOT_OURS and x.how != "map" and _norm(pick) != _norm(x.name):
+        target = ind if isinstance(ind, str) and ind != NEW_ITEM else ""
+        if r["is_new"] and r["parent"] and r["nn"] not in [n["name"] for n in plan["new"]]:
+            spec_from = target or (pick if pick and pick != NOT_OURS and pick != r["nn"] else "")
+            plan["new"].append({"name": r["nn"], "parent": r["parent"], "from": spec_from})
+        if target and target not in plan["rename"]:
+            plan["rename"][target] = r["nn"]
+        if not pick or pick == NOT_OURS:
+            continue
+        if _norm(pick) != _norm(x.name) and not (x.how == "map" and pick == x.sku):
             learned.append({"Customer": h.customer, "PO Item Code": x.code, "PO Item Name": x.name,
                             "Customer SKU Name": pick, "Updated_At": stamp})
-    return this_po, learned
+    return this_po, learned, plan
+
+
+NEW_PO_PAGE = "upload-po-new"
+
+
+def new_window() -> bool:
+    """14 Dec (user): the PO window with the PO names matched to the indent's items. Tried for a few hours on its own
+    page "Upload PO new"; 14 Dec 10:20 PM (user) it is THE Upload PO window on every page (the old one is gone).
+    Secret `po_new_everywhere = false` brings the old window back."""
+    if st.session_state.get(PAGE) == NEW_PO_PAGE:
+        return True
+    return bool(config.get("po_new_everywhere", True))
+
+
+WAY_FILE, WAY_HAND = "Upload File", "Type by hand"
+NO_PO_LINE = -1            # "Not on this PO"
+NEW_LINE = -1              # "New line item" (a PO line kept off every indent item)
+
+PO_NAME_CSS = """<style>
+[class*="st-key-ponmg"] div[data-baseweb="select"] > div,[class*="st-key-ponmg"] .react-aria-ComboBox > div[role="group"],
+[class*="st-key-poxnm"] [data-testid="stTextInputRootElement"]{background:#FFF8DB !important;border:1.5px solid #E8B10A !important;border-radius:6px !important}
+[class*="st-key-ponmg"] input,[class*="st-key-poxnm"] input{background:transparent !important}
+.po-x{background:#FFF1E0;border-radius:6px;padding:.35rem .5rem;font-size:.9rem}
+</style>"""
+
+
+def _our(name: str) -> str:
+    from core import master_add
+    try:
+        return master_add.new_sku_name(name) or name
+    except Exception:  # noqa: BLE001
+        return name
+
+
+def _unit(name: str) -> str:
+    from core import master_add
+    try:
+        return _norm(master_add.lot_of(master_add.new_sku_name(name) or name))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: dict | None = None,
+                parent_of=None, done: set | None = None) -> list[dict]:
+    """14 Dec (user): the PO lines laid against the indent's items; the indent's names are never changed.
+    Each entry: name, names (every PO name clubbed in it), code, qty, how ('sure' = saved link / same name,
+    'auto' = close name, 'guess' = same fruit, '' = no indent item), at (index of the indent line or None),
+    cand (indent lines of the same fruit: where it is offered), known (one of our SKU names that is not on
+    this indent, else '').
+    - A PO line that is sure of its indent item sits on it; two such lines for one item are added up.
+    - Any other line is offered only on the indent items of its fruit (Parent SKU, or the variety when the PO
+      names only that). It starts on the closest free one when the lot agrees (pcs with pcs, kg with kg); a
+      PO line can sit on one indent item only, so a line already used is not put on a second item.
+    - `done` = indent lines already complete from the earlier POs: they get no guess (the line starts as a new
+      line item and is still offered on them)."""
+    lines = po_reader.match([copy.copy(x) for x in po_lines], cands, item_map or {},
+                            prefer=[x.customer_sku_name for x in indent_lines])
+    own: dict[str, int] = {}
+    for i, x in enumerate(indent_lines):
+        own.setdefault(_norm(x.customer_sku_name), i)
+    parents = sorted({(x.parent_sku or "").strip() for x in indent_lines if (x.parent_sku or "").strip()})
+    out: list[dict] = []
+    sure_at: dict[int, dict] = {}
+    for x in lines:
+        i = own.get(_norm(x.sku)) if x.sku else None
+        if x.how in ("map", "name") and i is not None:
+            if i in sure_at:                                   # the same item twice on the PO: added up
+                sure_at[i]["qty"] += float(x.qty or 0)
+                sure_at[i]["names"].append(x.name)
+                sure_at[i]["parts"].append(float(x.qty or 0))
+                continue
+            e = {"name": x.name, "names": [x.name], "parts": [float(x.qty or 0)], "code": x.code,
+                 "qty": float(x.qty or 0), "how": "sure", "saved": x.how == "map", "at": i, "cand": [i], "known": ""}
+            sure_at[i] = e
+            out.append(e)
+            continue
+        # one of our names that is not on this indent: only a saved link or the very same name counts
+        known = x.sku if x.sku and (x.how == "map" or (x.how == "name" and _norm(_our(x.name)) == _norm(x.sku))) else ""
+        parent = (parent_of(known) if known and parent_of else "") or po_parent(x.name, parents)
+        if parent:
+            cand = [k for k, y in enumerate(indent_lines) if _norm(y.parent_sku) == _norm(parent)]
+        else:                                                  # 'Fuji 1 Pc': only the variety is named
+            words = set(re.findall(r"[a-z]+", _norm(x.name)))
+            cand = [k for k, y in enumerate(indent_lines)
+                    if {w for w in re.findall(r"[a-z]+", _norm(y.variety or "")) if len(w) > 2} & words]
+        out.append({"name": x.name, "names": [x.name], "parts": [float(x.qty or 0)], "code": x.code,
+                    "qty": float(x.qty or 0), "how": "", "saved": False, "at": None, "cand": cand,
+                    "known": known, "_sku": i, "_how": x.how})
+    taken = set(sure_at)
+    skip = {"pc", "pcs", "piece", "pieces", "kg", "g", "gm", "box", "bulk", "pack", "pp", "imported"}
+    for e in out:
+        if e["how"] == "sure" or e["known"]:
+            continue
+        free = [k for k in e["cand"] if k not in taken]
+        hinted = e.pop("_sku", None)
+        how = e.pop("_how", "")
+        unit = _unit(e["name"])
+        fits = [k for k in free if k not in (done or ())
+                and (not unit or not _norm(indent_lines[k].lot) or _norm(indent_lines[k].lot) == unit)]
+        if hinted is not None and hinted in fits:              # the reader's own close / best-guess name
+            e["at"], e["how"] = hinted, ("auto" if how == "close" else "guess")
+        elif fits:
+            words = set(re.findall(r"[a-z]+", _norm(e["name"]))) - skip
+
+            def score(k, words=words, q=e["qty"]):
+                y = indent_lines[k]
+                return (len(words & set(re.findall(r"[a-z]+", _norm(y.customer_sku_name)))),
+                        -abs(float(y.qty or 0) - q))
+            e["at"], e["how"] = max(fits, key=score), "guess"
+        if e["at"] is not None:
+            taken.add(e["at"])
+    for e in out:
+        e.pop("_sku", None)
+        e.pop("_how", None)
+    return out
+
+
+def _match_state(pre: dict, read, lines: list[dict]) -> dict:
+    sig = f"{read.po_number}|{len(lines)}|{round(sum(e['qty'] for e in lines), 2)}"
+    ms = pre.get("match")
+    if not ms or ms.get("sig") != sig:
+        ms = pre["match"] = {"sig": sig, "at": {k: e["at"] for k, e in enumerate(lines)}, "rev": 0}
+    return ms
+
+
+def _pick_row(ms: dict, row: int, key: str) -> None:
+    """A row's 'Name in the PO' was changed: the PO line moves to this indent item (and off any other)."""
+    pick = st.session_state.get(key, NO_PO_LINE)
+    for k, at in ms["at"].items():
+        if at == row:
+            ms["at"][k] = None
+    if pick is not None and pick >= 0:
+        ms["at"][pick] = row
+    ms["rev"] += 1
+
+
+def _pick_extra(ms: dict, k: int, key: str) -> None:
+    """A PO line that is not in the indent was given an indent item (or made a new line item again)."""
+    row = st.session_state.get(key, NEW_LINE)
+    ms["at"][k] = None if row is None or row < 0 else row
+    ms["rev"] += 1
+
+
+def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: dict) -> tuple[dict, list[dict], dict]:
+    """14 Dec (user-approved previews): after Upload File the indent's items keep their names and each shows the
+    PO name matched to it ('Name in the PO': a list of the PO's lines of that fruit, the closest first, and
+    'Not on this PO') with the PO qty in its yellow box, editable. Yellow name = a guess to check. A PO line with
+    no indent item (or set to 'Not on this PO' everywhere) is a new line item below: the PO's name in our style,
+    indent 0. Names confirmed here are remembered (PO_Item_Map). Returns (PO qty per SKU, links, plan)."""
+    from core import master_add
+    h = cur.header
+    try:
+        m = load_masters()
+    except Exception:  # noqa: BLE001
+        m = None
+
+    def parent_of(name: str) -> str:
+        return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
+    done = {i for i, x in enumerate(cur.lines)
+            if float(x.qty or 0) > 0 and so_far.get(x.customer_sku_name.strip().casefold(), 0) >= float(x.qty or 0)}
+    lines = match_lines(cur.lines, read.lines, _candidates(cur), _item_map(h.customer), parent_of, done)
+    ms = _match_state(pre, read, lines)
+    at = ms["at"]
+    on_row = {row: k for k, row in at.items() if row is not None}
+    to_check = sum(1 for k, row in at.items() if row is not None and lines[k]["how"] != "sure")
+    extras = [k for k, row in at.items() if row is None]
+    ok = not read.checks
+    msg = (f"**Read from the file:** {len(read.lines)} line(s) · qty **{fmt_num(read.total_qty)}**"
+           + (" · totals check ✓" if ok and read.total else "")
+           + f" · {len(on_row) - to_check} matched by name"
+           + (f", **{to_check} to check (yellow)**" if to_check else "")
+           + (f", **{len(extras)} not in this indent**" if extras else ""))
+    (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
+    _date_note(read, h)
+    store = po_reader.store_hint(po_number, config.po_store_prefixes())
+    if store and store.strip().casefold() != h.store.strip().casefold():
+        st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
+    st.markdown("**Quantities on this PO** · from the file: check the yellow names, change any qty that is wrong")
+    st.markdown(PO_QTY_CSS + PO_NAME_CSS, unsafe_allow_html=True)
+    opened = st.session_state.get(OPENED, 0)
+    tag = f"{indent_id}_{opened}_{abs(hash(ms['sig'])) % 100000}"
+
+    def label(k: int) -> str:
+        if k < 0:
+            return "Not on this PO"
+        e = lines[k]
+        more = f" ({len(e['parts'])} lines)" if len(e["parts"]) > 1 else ""
+        return f"{e['name']}{more} · {fmt_num(e['qty'])}"
+    w = [0.45, 3.4, 3.9, 0.8, 1.1, 1.1, 1.5]
+    for c_, t in zip(st.columns(w), ("#", "Customer SKU Name", "Name in the PO", "Lot", "Indent qty", "Earlier POs",
+                                     "PO qty")):
+        c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+    po_qty: dict[str, float | None] = {}
+    for i, x in enumerate(cur.lines):
+        c = st.columns(w, vertical_alignment="center")
+        c[0].markdown(f"<div class='po-c'>{i + 1}</div>", unsafe_allow_html=True)
+        c[1].markdown(f"<div class='po-c'>{escape(x.customer_sku_name)}"
+                      + (f" <span class='po-h'>· {escape(x.variety)}</span>" if x.variety else "") + "</div>",
+                      unsafe_allow_html=True)
+        mine = on_row.get(i)
+        opts = [k for k, e in enumerate(lines) if (i in e["cand"] and at[k] is None) or k == mine] + [NO_PO_LINE]
+        sure = mine is not None and lines[mine]["how"] == "sure"
+        key = f"ponm_{tag}_{ms['rev']}_{i}"
+        with c[2].container(key=f"ponm{'s' if sure or len(opts) == 1 else 'g'}_{tag}_{i}"):
+            st.selectbox("Name in the PO", opts, index=opts.index(mine) if mine is not None else len(opts) - 1,
+                         format_func=label, key=key, label_visibility="collapsed", disabled=len(opts) == 1,
+                         on_change=_pick_row, args=(ms, i, key))
+        c[3].markdown(f"<div class='po-c'>{escape(str(x.lot))}</div>", unsafe_allow_html=True)
+        c[4].markdown(f"<div class='po-r'>{fmt_num(x.qty)}</div>", unsafe_allow_html=True)
+        c[5].markdown(f"<div class='po-r'>{fmt_num(so_far.get(x.customer_sku_name.strip().casefold(), 0))}</div>",
+                      unsafe_allow_html=True)
+        was = lines[mine]["qty"] if mine is not None else None
+        with c[6].container(key=f"poqty_m_{tag}_{i}"):
+            v = st.number_input("PO qty", min_value=0, step=1, value=None if was is None else int(round(was)),
+                                key=f"poqm_{tag}_{i}_{'n' if mine is None else mine}",
+                                label_visibility="collapsed", placeholder="type qty")
+        if v is not None:
+            name = x.customer_sku_name
+            po_qty[name] = po_qty.get(name, 0.0) + float(v)
+    this_po: dict[str, float] = dict(po_qty)
+    free_rows = [i for i in range(len(cur.lines)) if i not in on_row]
+    with st.expander(f"Items on the PO that are not in this indent · {len(extras)}", expanded=bool(extras)):
+        if not extras:
+            st.caption("None. A PO line set to **Not on this PO** on its indent item comes here as a new line item.")
+        else:
+            xw = [3, 3.2, 1.3, 2.6]
+            for c_, t in zip(st.columns(xw), ("Name in the PO", "Saved as (new line item, indent 0)", "PO qty",
+                                              "Or put it on an indent item")):
+                c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+        for k in extras:
+            e = lines[k]
+            c = st.columns(xw, vertical_alignment="center")
+            c[0].markdown(f"<div class='po-x'>{escape(e['name'])}</div>", unsafe_allow_html=True)
+            with c[1].container(key=f"poxnm_{tag}_{k}"):
+                nm = st.text_input("Saved as", value=e["known"] or master_add.new_sku_name(e["name"]) or e["name"],
+                                   key=f"poxn_{tag}_{k}", label_visibility="collapsed")
+            with c[2].container(key=f"poqty_x_{tag}_{k}"):
+                q = st.number_input("PO qty", min_value=0, step=1, value=int(round(e["qty"])),
+                                    key=f"poxq_{tag}_{k}", label_visibility="collapsed")
+            rows = [NEW_LINE] + free_rows
+            xkey = f"poxr_{tag}_{ms['rev']}_{k}"
+            c[3].selectbox("Indent item", rows, index=0, key=xkey, label_visibility="collapsed",
+                           format_func=lambda r: "— new line item" if r < 0 else cur.lines[r].customer_sku_name,
+                           on_change=_pick_extra, args=(ms, k, xkey))
+            nm = " ".join(str(nm or "").split()) or e["name"]
+            if q is not None:
+                this_po[nm] = this_po.get(nm, 0.0) + float(q)
+    learned, stamp = [], config.now_iso()
+    for row, k in on_row.items():
+        e, ours = lines[k], cur.lines[row].customer_sku_name
+        if e["saved"]:
+            continue
+        for n in dict.fromkeys(e["names"]):
+            if _norm(n) != _norm(ours):
+                learned.append({"Customer": h.customer, "PO Item Code": e["code"] if n == e["name"] else "",
+                                "PO Item Name": n, "Customer SKU Name": ours, "Updated_At": stamp})
+    return this_po, learned, {"new": [], "rename": {}}
+
+
+def _spec_of(backend, city: str, customer: str, name: str) -> dict:
+    """The New-tab spec (variety, repacking, size, origin) of one of our SKUs, to copy to its new name."""
+    from core import importer
+    from core.sheets import norm_header
+    try:
+        values = backend.read_values(importer.PROD_BASE) or []
+    except Exception:  # noqa: BLE001
+        return {}
+    if not values:
+        return {}
+    head = [norm_header(h) for h in values[0]]
+    want = {"variety": "variety", "specrepacking": "Spec-Repacking", "specsize": "Spec-Size",
+            "specorigin": "Spec-Origin"}
+
+    def col(row, k):
+        return str(row[head.index(k)]).strip() if k in head and head.index(k) < len(row) else ""
+    for row in values[1:]:
+        if (_norm(col(row, "customerskuname")) == _norm(name) and _norm(col(row, "customer")) == _norm(customer)
+                and _norm(col(row, "city")) in ("", _norm(city))):
+            return {v: col(row, k) for k, v in want.items() if col(row, k)}
+    return {}
+
+
+def _apply_plan(backend, cur, plan: dict, user: User):
+    """4 Dec: new PO names -> SKU list of this city + customer (spec copied from the item it replaces, else
+    empty) and indent items renamed to the PO's name (qty kept; a new version). Returns (fresh cur, note)."""
+    from core import master_add, masters
+    from core.models import IndentLine
+    if not plan or not (plan.get("new") or plan.get("rename")):
+        return cur, ""
+    h, note = cur.header, ""
+    lines_by = {x.customer_sku_name: x for x in cur.lines}
+    try:
+        m = masters.load_masters()
+        parents = sorted({str(p) for p in m.sku["Parent SKU"] if str(p).strip()})
+    except Exception:  # noqa: BLE001
+        m, parents = None, []
+    plain, specd = [], []
+    for n in plan.get("new", []):
+        src = lines_by.get(n["from"])
+        parent = (n.get("parent") or (src.parent_sku if src else "")
+                  or (master_add.guess_parent(n["name"], parents) if parents else ""))
+        if not parent or (m is not None and m.parent_of(h.city, h.customer, n["name"])):
+            continue
+        variety = src.variety if src else (m.default_variety(h.city, h.customer, n["from"])
+                                           if m is not None and n["from"] and hasattr(m, "default_variety") else "")
+        item = {"Parent SKU": parent, "Customer SKU Name": n["name"], "Variety": variety or "",
+                "Lot": master_add.lot_of(n["name"])}
+        spec = _spec_of(backend, h.city, h.customer, n["from"]) if n["from"] else {}
+        (specd if spec else plain).append({**item, "Spec": spec} if spec else item)
+    try:
+        if plain:
+            master_add.add_items(backend, h.city, h.customer, plain, user.email)
+        if specd:
+            master_add.add_items(backend, h.city, h.customer, specd, user.email, highlight=False)
+        if plain or specd:
+            masters.clear_cache()
+            note += f" {len(plain) + len(specd)} new name(s) added to the SKU list."
+    except Exception:  # noqa: BLE001 - never block the PO
+        pass
+    ren = {k: v for k, v in (plan.get("rename") or {}).items() if k in lines_by}
+    if ren:
+        new_lines = []
+        for x in cur.lines:
+            if x.customer_sku_name in ren:
+                nn = ren[x.customer_sku_name]
+                new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=x.customer_sku_name,
+                                            variety=x.variety, lot=x.lot, qty=0, price=x.price, remarks=x.remarks))
+                new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=nn, variety=x.variety,
+                                            lot=master_add.lot_of(nn) or x.lot, qty=x.qty, price=x.price,
+                                            remarks=x.remarks))
+            else:
+                new_lines.append(x)
+        try:
+            indents.submit_update(cur.indent_id, cur.version, h, new_lines, user.email, po_fix=True)
+            cur = indents.snapshot(indents.read_lines(fresh=True), cur.indent_id) or cur
+            _strip(cur)
+            note += " Renamed on the indent: " + "; ".join(f"{a} → {b}" for a, b in ren.items()) + "."
+        except Exception as e:  # noqa: BLE001 - the PO is still saved; the item shows as 'not on indent'
+            note += f" The indent item(s) could not be renamed ({e})."
+    return cur, note
 
 
 def _vs_indent(x, own: dict) -> str:
@@ -452,11 +1115,12 @@ def _vs_indent(x, own: dict) -> str:
     return f"{fmt_num(x.qty)} ≤ {fmt_num(ind)} ✓" if x.qty <= ind + 1e-9 else f"⚠ {fmt_num(x.qty)} > {fmt_num(ind)}"
 
 
-def _earlier_pos(cur, indent_id: str, this_po: dict) -> None:
+def _earlier_pos(cur, indent_id: str, this_po: dict, first: bool = False) -> None:
     """24 Nov: POs already uploaded for this indent (Swiggy: several) and, per item, what is still pending
-    after them and this PO. Shown only when there is an earlier PO."""
+    after them and this PO. 10 Dec (user): with `first` the same colour view shows on the first PO too,
+    as soon as a qty is typed or read (indent vs this PO, new lines in orange)."""
     earlier = indents.po_list(indents.read_po_freeze(), indent_id)
-    if not earlier:
+    if not earlier and not (first and this_po):
         return
     rows = indents.po_progress(cur.lines, earlier, this_po)
     heads = [f"PO {p['number'] or i + 1}" for i, p in enumerate(earlier)]
@@ -477,17 +1141,50 @@ def _earlier_pos(cur, indent_id: str, this_po: dict) -> None:
     def paint(r):
         c = colour.get(r["Status"]) or ("#F8C9C9" if r["Status"].startswith("Pending") else "#FFE89A")
         return [f"background-color: {c}; color: #1a1a1a"] * len(r)
-    with st.expander(f"Earlier POs · {len(earlier)} uploaded · {pending} item(s) still pending", expanded=True):
-        st.caption(" · ".join(f"**{h}** {p['at'][:16]} by {p['by'].split('@')[0]}" for h, p in zip(heads, earlier)))
+    title = (f"Earlier POs · {len(earlier)} uploaded · {pending} item(s) still pending" if earlier else
+             f"Indent vs this PO · {pending} item(s) still pending")
+    with st.expander(title, expanded=True):
+        if earlier:
+            st.caption(" · ".join(f"**{h}** {p['at'][:16]} by {who.name_of(p['by'])}"
+                                  for h, p in zip(heads, earlier)))
         st.dataframe(common.numbered(df).style.apply(paint, axis=1), hide_index=True, width="stretch")
 
 
-def _manual_table(cur, pre: dict, indent_id: str, multi: bool, so_far: dict) -> dict:
+def _qty_boxes(cur, pre: dict, indent_id: str, so_far: dict, saved: dict) -> dict:
+    """7 Dec (user, Mumbai): the PO qty of every item is its own yellow box, so people see where to type."""
+    st.markdown(PO_QTY_CSS, unsafe_allow_html=True)
+    w = [0.5, 5, 1, 1.3, 1.3, 1.7]
+    h = st.columns(w)
+    for c_, t in zip(h, ("#", "Customer SKU Name", "Lot", "Indent qty", "Earlier POs", "PO qty")):
+        c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+    out = {}
+    for i, x in enumerate(cur.lines):
+        c = st.columns(w, vertical_alignment="center")
+        c[0].markdown(f"<div class='po-c'>{i + 1}</div>", unsafe_allow_html=True)
+        c[1].markdown(f"<div class='po-c'>{escape(x.customer_sku_name)}</div>", unsafe_allow_html=True)
+        c[2].markdown(f"<div class='po-c'>{escape(str(x.lot))}</div>", unsafe_allow_html=True)
+        c[3].markdown(f"<div class='po-r'>{fmt_num(x.qty)}</div>", unsafe_allow_html=True)
+        c[4].markdown(f"<div class='po-r'>{fmt_num(so_far.get(x.customer_sku_name.strip().casefold(), 0))}</div>",
+                      unsafe_allow_html=True)
+        was = saved.get(x.customer_sku_name)
+        with c[5].container(key=f"poqty_{indent_id}_{i}"):
+            v = st.number_input("PO qty", min_value=0, step=1, value=None if was is None else int(round(was)),
+                                key=f"poq_{indent_id}_{pre.get('rev', 0)}_{i}", label_visibility="collapsed",
+                                placeholder="type qty")
+        out[x.customer_sku_name] = None if v is None else float(v)
+    return out
+
+
+def _manual_table(cur, pre: dict, indent_id: str, multi: bool, so_far: dict, boxes: bool = False) -> dict:
     st.markdown("**Quantities on this PO** · as on the customer's PO; leave blank if an item is not on it")
     if "init" not in pre:
         pre["init"] = dict(pre.get("po_qty", {}))
         st.session_state["po_ed_rev"] = pre["rev"] = st.session_state.get("po_ed_rev", 0) + 1
     saved = pre["init"]
+    if boxes:
+        po_qty = _qty_boxes(cur, pre, indent_id, so_far, saved)
+        pre["po_qty"] = po_qty
+        return _with_extras(po_qty, indent_id, pre)
     base = pd.DataFrame([{"#": i + 1, "Customer SKU Name": x.customer_sku_name, "Lot": x.lot,
                           "Indent qty": int(x.qty) if float(x.qty).is_integer() else x.qty,
                           **({"Earlier POs": fmt_num(so_far.get(x.customer_sku_name.strip().casefold(), 0))}
@@ -502,6 +1199,10 @@ def _manual_table(cur, pre: dict, indent_id: str, multi: bool, so_far: dict) -> 
     po_qty = {r["Customer SKU Name"]: (None if pd.isna(r["PO qty"]) else float(r["PO qty"]))
               for r in ed.to_dict("records")}
     pre["po_qty"] = po_qty
+    return _with_extras(po_qty, indent_id, pre)
+
+
+def _with_extras(po_qty: dict, indent_id: str, pre: dict) -> dict:
     with st.expander("Items on the PO that are not in this indent"):
         ex = st.data_editor(pd.DataFrame({"Item on PO": pd.Series(dtype=str), "PO qty": pd.Series(dtype=float)}),
                             key=f"po_extra_{indent_id}_{pre.get('rev', 0)}", num_rows="dynamic",
@@ -539,6 +1240,7 @@ def _end_dialog(indent_id: str, user: User) -> None:
         except SheetError as e:
             st.error(f"Not done. {e}")
             return
+        alerts.after_end_of_pos(cur, info)
         _close()
         common.flash("success", f"{indent_id}: end of POs, indent frozen."
                      + (f" {len(bad)} item(s) differ; see the hourly tracker." if bad else ""))
@@ -556,7 +1258,7 @@ def _lock_dialog(indent_id: str, user: User) -> None:
         st.rerun()
     _strip(cur)
     st.write("Processing has started: the indent can no longer be edited. The PO can still be uploaded "
-             "later, and the SO / PO e-mail still goes out then.")
+             "later" + (", and the SO / PO e-mail still goes out then." if mailer.po_mail_on() else "."))
     b = st.columns(2)
     if b[0].button("Yes, lock", icon=":material/lock:", type="primary", width="stretch"):
         try:
@@ -592,7 +1294,7 @@ def _delete_dialog(indent_id: str, user: User) -> None:
     if b[0].button("Yes, delete", icon=":material/delete:", type="primary", width="stretch"):
         try:
             with st.spinner("Deleting…"):
-                indents.cancel(indent_id, cur.version, user.email, owner=user.is_owner)
+                indents.cancel(indent_id, cur.version, user.email, owner=user.can_delete_indent)
         except SheetError as e:
             st.error(f"Not deleted. {e}")
             return

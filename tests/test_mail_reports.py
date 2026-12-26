@@ -26,6 +26,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(indents, "can_edit", lambda *a, **k: True)
     from tests.test_indents_flow import _masters
     monkeypatch.setattr(hourly.masters, "load_masters", _masters)
+    monkeypatch.setattr(hourly, "_SENT", set())
     return b, sent
 
 
@@ -49,7 +50,18 @@ def test_two_lists_city_only_and_po_list_gets_everything(env):
     assert recipients.ground()
 
 
-def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env):
+def test_hourly_mail_is_off_until_asked_for(env):
+    """23 Dec (user): stopped for now; the list stays and nothing goes out."""
+    b, sent = env
+    indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
+    recipients.upsert(Recipient("z@x.com", "Team", hourly=True), by="o")
+    res = hourly.run(now=config.now_ist().replace(hour=8, minute=2))
+    assert res[0]["status"] == "skipped" and "switched off" in res[0]["detail"] and not sent
+    assert len(recipients.ground()) == 1
+
+
+def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env, monkeypatch):
+    monkeypatch.setattr(hourly, "mail_on", lambda: True)
     b, sent = env
     indents.submit_new(_hdr("Store A"), [HASS, KIWI], "s@x.com")
     indents.submit_new(_hdr("Store S", "Swiggy"), [HASS], "s@x.com")
@@ -62,12 +74,12 @@ def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env):
     by_to = {m["To"]: m for m in sent}
     z = by_to["z@x.com"]
     names = sorted(p.get_filename() for p in z.iter_attachments())
-    # 21 Nov: only Production by customer (one PDF), item numbers, no other tables / Excel
-    assert len(names) == 1 and names[0].startswith("Production_by_customer_") and names[0].endswith(".pdf")
+    # 26 Nov: only the Batching sheet (body + one Excel), item numbers, scoped by city
+    assert len(names) == 1 and names[0].startswith("Batching_") and names[0].endswith(".xlsx")
     body = z.get_body(("html",)).get_content()
-    assert "Production by customer" in body and "Make-ready list" not in body and "spec size" not in body \
-        and ">#</th>" in body and "#1c6b49" not in body and "Chennai" not in body
-    assert z["Subject"].startswith("Production ") and "2 indent" in z["Subject"]      # Bangalore only
+    assert "Batching sheet" in body and "Production by customer" not in body \
+        and ">#</th>" in body and "No PO yet" in body and "Chennai" not in body
+    assert z["Subject"].startswith("Batching sheet ") and "2 indent" in z["Subject"]      # Bangalore only
     assert "3 indent" in by_to["all@x.com"]["Subject"] and "Chennai" in by_to["all@x.com"].get_body(("html",)).get_content()
     # same slot again (also at 8:50): nothing new; not a send hour: skipped
     assert {r["status"] for r in hourly.run(now=at9.replace(minute=40))} == {"skipped"}
@@ -79,7 +91,33 @@ def test_hourly_production_mail_per_scope_pdf_excel_and_no_repeat(env):
     log = recipients.read_log()
     assert set(log["kind"]) == {"hourly"} and set(log["status"]) == {"sent"}
     ok, msg = hourly.send_sample("me@x.com")
-    assert ok and sent[-1]["To"] == "me@x.com" and sent[-1]["Subject"].startswith("[SAMPLE] Production")
+    assert ok and sent[-1]["To"] == "me@x.com" and sent[-1]["Subject"].startswith("[SAMPLE] Batching sheet")
+
+
+def test_hourly_two_triggers_at_once_send_once(env, monkeypatch):
+    """8 Dec: cron-job.org and a late GitHub run reached the app in the same second
+    and both sent the slot. Now the second waits for the first and skips."""
+    import threading
+    import time
+    monkeypatch.setattr(hourly, "mail_on", lambda: True)
+    b, sent = env
+    indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
+    recipients.upsert(Recipient("z@x.com", "Team", hourly=True), by="o")
+    real = mailer.deliver
+    monkeypatch.setattr(mailer, "deliver", lambda msg: (time.sleep(0.3), real(msg))[1])   # a slow send
+    at8 = config.now_ist().replace(hour=8, minute=0, second=0)
+    out = []
+    go = threading.Barrier(2)
+    runs = [threading.Thread(target=lambda: (go.wait(), out.append(hourly.run(now=at8)))) for _ in range(2)]
+    for t in runs:
+        t.start()
+    for t in runs:
+        t.join()
+    assert len(sent) == 1
+    assert sorted(r[0]["status"] for r in out) == ["sent", "skipped"]
+    # Mail_Log could not be written: this process still remembers the send
+    monkeypatch.setattr(recipients, "already_sent", lambda *a: False)
+    assert hourly.run(now=at8.replace(minute=30))[0]["status"] == "skipped" and len(sent) == 1
 
 
 def test_hourly_slot_window():
@@ -120,7 +158,19 @@ def test_state_at_shows_each_hour(env):
     assert reports.state_at(df, config.now_ist() + timedelta(seconds=1))["qty"].sum() == 45
 
 
-def test_so_mail_goes_to_central_team_in_scope(env):
+def test_po_mail_is_off_until_asked_for(env):
+    """23 Dec (user): no e-mail on a PO; the sample still works."""
+    b, sent = env
+    iid = indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
+    recipients.upsert(Recipient("c@x.com", team="Central", so=True), by="o")
+    cur = indents.snapshot(indents.read_lines(fresh=True), iid)
+    assert mailer.send_so_mail(cur, "po.pdf", b"%PDF-1.4 test", "s@x.com", po_number="77") == (True, "")
+    assert not sent
+    assert mailer.send_so_mail(cur, "", b"", "s@x.com", to_override=["me@x.com"], sample=True)[0] and len(sent) == 1
+
+
+def test_so_mail_goes_to_central_team_in_scope(env, monkeypatch):
+    monkeypatch.setattr(mailer, "po_mail_on", lambda: True)
     b, sent = env
     iid = indents.submit_new(_hdr("Store A"), [HASS], "s@x.com")
     recipients.upsert(Recipient("c@x.com", team="Central", so=True), by="o")

@@ -44,7 +44,16 @@ def _do_login(email: str, pin: str) -> None:
         return
     res = auth.authenticate(m.access, email, pin)
     if res.user is None:
-        st.error(res.message)
+        # 11 Dec (one sign-in): not an MT Indent PIN, maybe an Avo Monitoring PIN (its own list on Avo Access)
+        from core import avo
+        try:
+            avo_ok = avo.access_row(email) is not None
+        except Exception:  # noqa: BLE001  (Avo sheet not reachable)
+            avo_ok = False
+        if avo_ok:
+            _do_avo_login(email, pin, m, res.message)
+        else:
+            st.error(res.message)
         return
     user = res.user
     if res.used_initial_pin:
@@ -58,5 +67,23 @@ def _do_login(email: str, pin: str) -> None:
         st.session_state["must_change_pin"] = True
     common.sign_in(user)
     common.remember_login(user)
-    state.restore_from_sheet(user.email)   # any unsaved draft is back on Create indent
+    state.restore_later(user.email)   # the draft is back on Create indent (fetched there)
+    st.rerun()
+
+
+def _do_avo_login(email: str, pin: str, m, mt_message: str) -> None:
+    """The Avo Monitoring PIN (Avo_Access). Someone who also has MT Indent access signs in as that user, so the menu
+    shows both; someone only on Avo Access sees only Avo Monitoring."""
+    from core import avo
+    user, why = avo.authenticate(email, pin)
+    if user is None:
+        in_mt = auth.resolve_user(m.access, email) is not None
+        st.error(mt_message if in_mt else why)
+        return
+    mt_user = auth.resolve_user(m.access, email)
+    if mt_user is not None:
+        user = mt_user
+    common.sign_in(user)
+    common.remember_login(user)
+    st.session_state["_go_avo"] = True
     st.rerun()

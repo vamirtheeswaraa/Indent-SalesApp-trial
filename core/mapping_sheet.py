@@ -18,7 +18,7 @@ import re
 
 import pandas as pd
 
-from core import config
+from core import config, rowindex
 
 DEFAULT_ID = "1A2zerkNL46XIlJwaBH2kL5TcaT04b_nfk4TVKG54-nM"
 COMBO_TAB, PARENT_TAB = "Combination 1", "Parent"
@@ -126,7 +126,7 @@ def _app_pfx(name: str) -> str:
 
 def _read(tab: str) -> pd.DataFrame:
     """A tab of the New Mapping sheet as text (header = first row); empty when not reachable."""
-    from core.sheets import get_backend
+    from core.sheets import counted, get_backend, tab_scope
     b = get_backend()
     client = getattr(b, "client", None)
     try:
@@ -134,9 +134,17 @@ def _read(tab: str) -> pd.DataFrame:
             from pathlib import Path
             p = Path(__file__).resolve().parent.parent / "data" / "mapping" / f"{tab}.csv"
             return pd.read_csv(p, dtype=str, keep_default_na=False) if p.exists() else pd.DataFrame()
-        ws = client.open_by_key(sheet_id()).worksheet(tab)
-        vals = ws.get_all_values()
-    except Exception:  # noqa: BLE001  (not shared / renamed / quota): pages fall back to the old masters
+        from core import handles
+        with tab_scope(f"Map:{tab}", "r"):
+            # 17 Dec: the tab's handle is kept (core/handles.py; was 2 tab-list reads per tab per read); the rows
+            # are read every time. An error with a kept handle opens the tab afresh and reads once more, so a
+            # renamed tab or lost access still ends in the fallback below, with its log line, as before.
+            vals = handles.run(("mapping", id(client), sheet_id(), tab),
+                               lambda: counted("mapping", counted("mapping", client.open_by_key, sheet_id()).worksheet, tab),
+                               lambda ws: counted("mapping", ws.get_all_values))
+    except Exception as e:  # noqa: BLE001  (not shared / renamed / quota): pages fall back to the old masters
+        from core.sheets import _log
+        _log("mapping_fallback", tab=tab, err=type(e).__name__)
         return pd.DataFrame()
     if not vals:
         return pd.DataFrame()
@@ -158,6 +166,19 @@ def _box_kg(lot: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+GRADED_VARIETIES = {"gala"}     # 3 Dec (user): in NZ only Gala comes as HG / SG / XF; Sonya is just Sonya ...
+_NZ = {"nz", "newzealand", "new zealand"}
+
+
+def plain_variety(country: str, variety: str) -> str:
+    """'Sonya HG' (NZ) -> 'Sonya'; 'Gala HG' stays. Other countries are left as they are."""
+    v = " ".join(str(variety or "").split())
+    if str(country or "").strip().casefold() not in _NZ:
+        return v
+    m = re.fullmatch(r"(.+?)\s+(HG|SG|XF)", v, flags=re.I)
+    return m.group(1) if m and m.group(1).casefold() not in GRADED_VARIETIES else v
+
+
 def combos_from(df: pd.DataFrame) -> pd.DataFrame:
     """Combination 1 rows -> city, customer (app), sku, our, parent, cust_variety, country, grade, spec, box_kg, lot."""
     cols = ["city", "customer", "sku", "our", "parent", "cust_variety", "cust_spec", "country", "grade", "spec",
@@ -171,6 +192,7 @@ def combos_from(df: pd.DataFrame) -> pd.DataFrame:
         "grade": _col(df, "Variety (Parent tab)"), "spec": _col(df, "Country Spec"), "lot": _col(df, "Origin Lot"),
     })
     out = out[(out["sku"] != "") & (out["country"] != "")]
+    out["grade"] = [plain_variety(c, g) for c, g in zip(out["country"], out["grade"])]
     given = _col(df, "Customer SKU Name")        # our-style name filled in the sheet (22 Nov) wins
     out["our"] = [g or our_name(s, p) for g, s, p in zip(given.loc[out.index], out["sku"], out["packaging"])]
     out["box_kg"] = out["lot"].map(_box_kg)
@@ -184,6 +206,7 @@ def parent_from(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame({"parent": _col(df, "Parent SKU", "Parent Category"), "grade": _col(df, "Variety"),
                         "country": _col(df, "Origin"), "spec": _col(df, "Spec"), "lot": _col(df, "Origin Lot")})
     out = out[out["parent"] != ""]
+    out["grade"] = [plain_variety(c, g) for c, g in zip(out["country"], out["grade"])]
     out["box_kg"] = out["lot"].map(_box_kg)
     return out[cols].reset_index(drop=True)
 
@@ -195,7 +218,7 @@ def _loader():
 
         @st.cache_data(ttl=config.master_cache_seconds(), show_spinner=False)
         def _load(sid: str):
-            return combos_from(_read(COMBO_TAB)), parent_from(_read(PARENT_TAB))
+            return combos_from(_read(COMBO_TAB)), parent_from(raw_parent())
         _CACHED = _load
     return _CACHED
 
@@ -206,6 +229,83 @@ _CACHED = None
 def load() -> tuple[pd.DataFrame, pd.DataFrame]:
     """(combos, parent), cached like the other masters."""
     return _loader()(sheet_id())
+
+
+def raw_parent() -> pd.DataFrame:
+    """The Parent tab as it stands (no cache). The trial app never writes to the team's mapping sheet: there the specs added
+    in the trial are kept in its own tab Spec_Added and put on top here."""
+    df = _read(PARENT_TAB)
+    if not config.trial_copy() or df.empty:
+        return df
+    from core import store_settings
+    from core.schema import SPEC_ADDED
+    from core.sheets import get_backend
+    for r in store_settings._read(get_backend(), SPEC_ADDED).to_dict("records"):
+        kg = _box_kg(r.get("Origin Lot"))
+        if kg:
+            _put(df, _c(r.get("Parent SKU")), _c(r.get("Spec")),
+                 {"variety": _c(r.get("Variety")), "origin": _c(r.get("Origin")), "kg": kg})
+    return df
+
+
+def spec_row(df: pd.DataFrame, parent: str, variety: str, origin: str, kg: float) -> int | None:
+    """Index of the Parent-tab row with the same fruit, variety, origin and box weight."""
+    if df is None or df.empty:
+        return None
+    for i in df.index:
+        r = [_c(_col(df, n)[i]) for n in ("Parent SKU", "Variety", "Origin", "Origin Lot")]
+        if [x.casefold() for x in r[:3]] == [_c(x).casefold() for x in (parent, variety, origin)] and _box_kg(r[3]) == kg:
+            return i
+    return None
+
+
+def with_spec(spec: str, label: str) -> str:
+    """'72c, 80c, 88c' + '105C' -> '72c, 80c, 88c, 105c' (in order of size, once); label may hold several ('21C, 23C')."""
+    have = [x.strip() for x in str(spec or "").split(",") if x.strip()]
+    new = [re.sub(r"C$", "c", x.strip()) for x in label.split(",") if x.strip()]
+    new = [x for x in dict.fromkeys(new) if x.casefold() not in {h.casefold() for h in have}]
+    if not new:
+        return ", ".join(have)
+    return ", ".join(sorted(have + new, key=lambda x: float((re.findall(r"\d+(?:\.\d+)?", x) or ["0"])[0])))
+
+
+def _put(df: pd.DataFrame, parent: str, label: str, r: dict) -> tuple[int, bool]:
+    """Put a count into `df` (the Parent tab) in place -> (row index, True = a new row at the end)."""
+    i, names = spec_row(df, parent, r["variety"], r["origin"], r["kg"]), {_k(c): n for n, c in enumerate(df.columns)}
+    if i is not None:
+        df.iat[i, names[_k("Spec")]] = with_spec(df.iat[i, names[_k("Spec")]], label)
+        return i, False
+    new = {_k("Parent SKU"): parent, _k("Variety"): r["variety"], _k("Origin"): r["origin"],
+           _k("Spec"): with_spec("", label), _k("Origin Lot"): f"{r['kg']:g} kg"}
+    df.loc[len(df)] = [new.get(_k(c), "") for c in df.columns]
+    return len(df) - 1, True
+
+
+def add_spec(parent: str, label: str, rows: list[dict]) -> None:
+    """Put a count into the Parent tab: into the row of that variety + origin + box weight, else as a new row at the end.
+    Needs the app's service account as Editor on the mapping sheet. Nothing else in the tab is touched."""
+    from core.sheets import counted, get_backend
+    if config.trial_copy():
+        return      # kept in Spec_Added only (raw_parent)
+    df = raw_parent()
+    if df.empty:
+        raise RuntimeError("the mapping's Parent tab could not be read")
+    client, ws = getattr(get_backend(), "client", None), None
+    if client is not None:
+        ws = counted("mapping", counted("mapping", client.open_by_key, sheet_id()).worksheet, PARENT_TAB)
+    col = [_k(c) for c in df.columns].index(_k("Spec"))
+    for r in rows:
+        i, new = _put(df, parent, label, r)
+        if ws is None:
+            continue
+        if new:
+            counted("mapping", ws.append_row, list(df.iloc[i]))
+        else:
+            counted("mapping", ws.update_cell, i + 2, col + 1, df.iat[i, col])
+    if ws is None:
+        from pathlib import Path
+        p = Path(__file__).resolve().parent.parent / "data" / "mapping" / f"{PARENT_TAB}.csv"
+        df.to_csv(p, index=False)
 
 
 def clear_cache() -> None:
@@ -260,10 +360,10 @@ def match_rows(combos: pd.DataFrame, city: str, customer: str, sku_name: str) ->
     """Combination rows of this app SKU (same city + customer only) and how it was matched."""
     if combos is None or combos.empty:
         return pd.DataFrame(), ""
-    same = combos[(combos["city"].map(_k) == _k(city)) & (combos["customer"].map(_k) == _k(customer))]
+    same = rowindex.rows(combos, ("city", "customer"), _k, (_k(city), _k(customer)), keep=True)
     if same.empty:
         return same, ""
-    hit = same[same["our"].map(_k) == _k(sku_name)]
+    hit = rowindex.rows(same, ("our",), _k, (_k(sku_name),))
     if not hit.empty:
         return hit, "same name"
     pf = _app_pfx(sku_name)
@@ -289,6 +389,37 @@ def _variety_ok(grade: str, variety: str, parent: str) -> bool:
         return True
     v = {"braeburn": "breaburn", "pinklady": "crippspink"}.get(v, v)
     return _k(grade).startswith(v)
+
+
+GRADE_WORDS = {"grapes": [("muscat", "Shine Muscat"), ("green", "Shine Muscat"), ("crimson", "Crimson Red"),
+                          ("black", "Black"), ("globe", "Red Globe"), ("red", "Red Globe")]}
+
+
+def grade_hint(parent_df: pd.DataFrame | None, parent: str, sku_name: str, remarks: str = "",
+               new_tab: str = "") -> str:
+    """22 Dec (user): the grade a line stands for when the indent has no variety (Grapes are not asked):
+    1) the New tab's variety when it is a grade of this fruit, 2) a grade written in the SKU name, then in the
+    remark ('Shine Muscat Green Grapes', 'Red-Globe'), 3) words for the fruit ('green' -> Shine Muscat,
+    'crimson' -> Crimson Red, 'red' -> Red Globe). '' = nothing said (the first grade is used, as before)."""
+    if parent_df is None or parent_df.empty:
+        return ""
+    grades = [g for g in dict.fromkeys(_c(x) for x in parent_df[parent_df["parent"].map(_k) == _k(parent)]["grade"])
+              if g and _k(g) != _k(parent)]
+    if len(grades) < 2:
+        return ""
+    if new_tab and any(_k(g).startswith(_k(new_tab)) for g in grades):
+        return new_tab
+    for text in (sku_name, remarks):
+        t = _k(text)
+        hits = sorted((g for g in grades if _k(g) and _k(g) in t), key=lambda g: -len(_k(g)))
+        if hits:
+            return hits[0]
+    for text in (sku_name, remarks):
+        words = set(re.split(r"[^a-z]+", _c(text).casefold()))
+        for w, g in GRADE_WORDS.get(_k(parent), []):
+            if w in words and g in grades:
+                return g
+    return ""
 
 
 def options(combos: pd.DataFrame, parent_df: pd.DataFrame, city: str, customer: str, sku_name: str,

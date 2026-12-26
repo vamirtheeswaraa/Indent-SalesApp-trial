@@ -7,12 +7,14 @@ pure functions over the DataFrames so they are easy to test.
 from __future__ import annotations
 
 import re
+import threading
+import time
 from dataclasses import dataclass
 
 import pandas as pd
 import streamlit as st
 
-from core import config, importer
+from core import config, importer, rowindex
 from core.lots import detect_lot
 from core.schema import (ACCESS, DEFAULT_CUSTOMERS, MASTER_TABS, SKU_MAP,
                          STORE_MAP, TABS, VARIETIES)
@@ -29,6 +31,14 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
 def _key(s: str) -> str:
     """Matching key: case-insensitive, extra spaces ignored."""
     return " ".join(str(s or "").split()).casefold()
+
+
+def _has_text(v) -> bool:
+    return v != ""
+
+
+HIDDEN_CITIES = ["PTP Nashik", "PTP Trichy"]   # 12 Dec (user): removed from the app
+EXTRA_CITIES = {"PTP Pune": "Mumbai"}   # 25 Dec (user): dispatch city before the sheet has rows for it
 
 
 @dataclass
@@ -49,11 +59,11 @@ class Masters:
         df = self.prod_base
         if df is None or df.empty:
             df = pd.DataFrame(columns=["City", "Customer", "Customer SKU Name"])
-        hit = df[(df["Customer"].map(_key) == _key(customer))
-                 & (df["Customer SKU Name"].map(_key) == _key(sku_name))]
-        exact = hit[hit["City"].map(_key) == _key(city)] if not hit.empty else hit
-        hit = exact if not exact.empty else hit[hit["City"].map(_key) == ""] if not hit.empty else hit
-        row = None if hit.empty else hit.iloc[0].to_dict()
+        hit = rowindex.records(df, ("Customer", "Customer SKU Name"), _key, (_key(customer), _key(sku_name)),
+                               tuple(df.columns))
+        want = _key(city)
+        row = next((r for r in hit if _key(r["City"]) == want), None) or \
+            next((r for r in hit if _key(r["City"]) == ""), None)
         if row and (str(row.get("Spec-Size") or "").strip() or str(row.get("Repacking") or "").strip()):
             return row
         # 24 Nov (user): no spec in the New tab -> the customer's spec typed in New Mapping Combination
@@ -72,13 +82,36 @@ class Masters:
 
     # ---------------- lookups used by the screens ----------------
     def _sku_for(self, city: str, customer: str) -> pd.DataFrame:
-        df = self.sku
-        return df[(df["City"].map(_key) == _key(city)) & (df["Customer"].map(_key) == _key(customer))
-                  & (df["Customer SKU Name"] != "")]
+        """This customer's SKU rows in this city (kept with the SKU table: read it, never change it)."""
+        return rowindex.rows(self._named_sku(), ("City", "Customer"), _key, (_key(city), _key(customer)), keep=True)
+
+    def _named_sku(self) -> pd.DataFrame:
+        return rowindex.rows(self.sku, ("Customer SKU Name",), _has_text, (True,), keep=True)
+
+    def _sku_named(self, city: str, customer: str, sku_name: str) -> pd.DataFrame:
+        return rowindex.rows(self._sku_for(city, customer), ("Customer SKU Name",), _key, (_key(sku_name),))
 
     def cities(self) -> list[str]:
-        """Cities in the order they appear in the sheet (stores first)."""
-        return _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+        """Cities in the order they appear in the sheet (stores first). 12 Dec (user): cities in secret
+        `hidden_cities` (default PTP Nashik, PTP Trichy) are left out everywhere; their sheet rows stay."""
+        hidden = {_key(c) for c in (config.get("hidden_cities", HIDDEN_CITIES) or [])}
+        out = [c for c in _unique_in_order(list(self.stores["City"]) + list(self.sku["City"]))
+               if _key(c) not in hidden]
+        # 25 Dec (user): dispatch cities offered before the sheet has a row for them (secret `extra_cities`
+        # {city: city it is listed after}); once the sheet has the city, the sheet's place wins.
+        try:
+            extra = dict(config.get("extra_cities", EXTRA_CITIES) or {})
+        except (TypeError, ValueError):
+            extra = {}
+        have = {_key(c) for c in out}
+        if out:                                   # only next to real cities (an empty master stays empty)
+            for city, after in extra.items():
+                if _key(city) in have or _key(city) in hidden:
+                    continue
+                at = next((i + 1 for i, c in enumerate(out) if _key(after) and _key(after) in _key(c)), len(out))
+                out.insert(at, str(city))
+                have.add(_key(city))
+        return out
 
     def customers(self, city: str) -> list[str]:
         """Customers mapped for the city in the sheet (Customer List first,
@@ -86,6 +119,11 @@ class Masters:
         city are the five MT customers offered."""
         found = (list(self.stores.loc[self._city_match(self.stores, city), "Customer"])
                  + list(self.sku.loc[self.sku["City"].map(_key) == _key(city), "Customer"]))
+        # 25 Dec (user): a city can have its own customer list (Pune), else the sheet's, else the MT five
+        # (the city's list stays on once the sheet gets its first stores there)
+        own = config.city_customers(city)
+        if own:
+            return _unique_in_order(own + found)
         return _unique_in_order(found) or list(DEFAULT_CUSTOMERS)
 
 
@@ -111,13 +149,11 @@ class Masters:
         return _unique_in_order(df["Customer SKU Name"])
 
     def parent_of(self, city: str, customer: str, sku_name: str) -> str:
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         return df["Parent SKU"].iloc[0] if not df.empty else ""
 
     def active_rows(self, city: str, customer: str, sku_name: str) -> pd.DataFrame:
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         return df[df["Active"].map(_is_yes)]
 
     def spec(self, city: str, customer: str, sku_name: str) -> tuple[str, str]:
@@ -125,8 +161,7 @@ class Masters:
         the SKU has a single row and nothing is marked Active."""
         rows = self.active_rows(city, customer, sku_name)
         if rows.empty:
-            df = self._sku_for(city, customer)
-            df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+            df = self._sku_named(city, customer, sku_name)
             if len(df) == 1:
                 rows = df
         if rows.empty:
@@ -140,16 +175,14 @@ class Masters:
         size = self.spec(city, customer, sku_name)[1]
         if size:
             return size
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         sizes = {str(v).strip() for v in df["Spec-Size"] if str(v).strip()}
         return sizes.pop() if len(sizes) == 1 else ""
 
     def spec_grade(self, city: str, customer: str, sku_name: str) -> str:
         rows = self.active_rows(city, customer, sku_name)
         if rows.empty:
-            df = self._sku_for(city, customer)
-            rows = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+            rows = self._sku_named(city, customer, sku_name)
         vals = {str(v).strip() for v in rows.get("Spec-Grade", pd.Series(dtype=str)) if str(v).strip()}
         return sorted(vals)[0] if vals else ""
 
@@ -168,8 +201,7 @@ class Masters:
             if parent else ""
         if fixed:
             return fixed
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         vals = [v for v in df.get("Variety", pd.Series(dtype=str)) if v]
         if vals:
             return vals[0]
@@ -206,8 +238,7 @@ class Masters:
         nt = self.new_tab_variety(city, customer, sku_name)
         if nt:
             return nt
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         vals = [v for v in df.get("Variety", pd.Series(dtype=str)) if v]
         known = {_key(x): x for x in self.varieties_for(parent)}
         return next((known[_key(v)] for v in vals if _key(v) in known), "")
@@ -215,10 +246,8 @@ class Masters:
     def lot_for(self, city: str, customer: str, sku_name: str) -> str:
         """The fixed lot for a SKU name: the Lot/UOM column of the mapping if
         filled, otherwise the unit word in the name. '' if neither."""
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
-        for v in df.get("Lot", pd.Series(dtype=str)):
-            lot = detect_lot(v) if v else None
+        for r in rowindex.records(self._sku_for(city, customer), ("Customer SKU Name",), _key, (_key(sku_name),), ("Lot",)):
+            lot = detect_lot(r["Lot"]) if r.get("Lot") else None
             if lot:
                 return lot
         return detect_lot(sku_name) or ""
@@ -362,8 +391,7 @@ def frames_from_values(raw: dict[str, list[list]]) -> tuple[dict[str, pd.DataFra
     return frames, source
 
 
-@st.cache_data(ttl=config.master_cache_seconds(), show_spinner="Loading master data…")
-def _load_frames() -> tuple[dict[str, pd.DataFrame], str]:
+def _read_frames() -> tuple[dict[str, pd.DataFrame], str]:
     from core.sheets import get_backend
 
     backend = get_backend()
@@ -373,15 +401,13 @@ def _load_frames() -> tuple[dict[str, pd.DataFrame], str]:
     return frames_from_values(backend.read_values_many(tabs))
 
 
-@st.cache_data(ttl=config.master_cache_seconds(), show_spinner=False)
-def _new_mapping_sku() -> pd.DataFrame | None:
+def _new_mapping_sku(frames: dict[str, pd.DataFrame]) -> pd.DataFrame | None:
     """Old SKU map + Combination 1 names (New Mapping sheet), or None when it cannot be read."""
     from core import mapping_sheet
     try:
         combos, _ = mapping_sheet.load()
     except Exception:  # noqa: BLE001 - the old sheet keeps working when the new one cannot be read
         return None
-    frames, _ = _load_frames()
     old = _clean(frames[SKU_MAP])
     cities = {mapping_sheet._k(c) for c in list(old["City"]) + list(_clean(frames[STORE_MAP])["City"]) if str(c).strip()}
     return mapping_sheet.sku_rows(combos, old, cities)
@@ -392,7 +418,6 @@ def _variety_key(m: Masters) -> tuple:
     return tuple((p, tuple(m.varieties_for(p))) for p in config.variety_parents())
 
 
-@st.cache_data(ttl=config.master_cache_seconds(), show_spinner=False)
 def _variety_maps(key: tuple) -> tuple[dict, dict, dict]:
     """24 Nov: built once per master refresh, not on every click (it scans all of Combination 1)."""
     base = {_key(p): list(v) for p, v in key}
@@ -489,22 +514,110 @@ def combo_varieties(combos: pd.DataFrame, varieties_for) -> dict:
     return {k: next(iter(v)) for k, v in found.items() if len(v) == 1}
 
 
-def load_masters() -> Masters:
+# 18 Dec (sign-in was slow): the masters are kept in memory and served at once. When they are older than
+# master_refresh_minutes the old copy is still served and ONE background thread reads them again
+# (stale-while-revalidate), so nobody signing in waits on Google. Read while the user waits, as before, only:
+# the first load of a process, after clear_cache() (someone added SKUs / users), or a copy older than
+# STALE_LIMIT x the refresh time. A process start also warms them in the background (warm_soon).
+STALE_LIMIT = 6
+_STORE: dict = {"data": None, "at": 0.0, "gen": 0, "busy": False, "failed": 0.0}
+_LOCK = threading.Lock()        # guards _STORE
+_LOAD = threading.Lock()        # one Google read of the masters at a time
+
+
+def _build() -> tuple:
+    """(frames, source, sku or None, variety maps or None): everything load_masters needs, read from Google."""
     from core import mapping_sheet
-    frames, source = _load_frames()
-    m = masters_from_frames(frames, source)
+    frames, source = _read_frames()
+    sku = maps = None
     if mapping_sheet.use_new():
-        sku = _new_mapping_sku()
-        m.parent_varieties, m.combo_variety, m.combo_spec = _variety_maps(_variety_key(m))
-        if sku is not None:
-            m.sku = sku
-            m.sku_source = f"{source} + New Mapping (Combination 1)"
+        sku = _new_mapping_sku(frames)
+        maps = _variety_maps(_variety_key(masters_from_frames(frames, source)))
+    return frames, source, sku, maps
+
+
+def _refresh(gen: int) -> tuple:
+    """Read the masters (one reader at a time); kept unless clear_cache() ran meanwhile."""
+    with _LOAD:
+        with _LOCK:
+            if _STORE["gen"] == gen and _STORE["data"] is not None and \
+                    time.time() - _STORE["at"] < config.master_cache_seconds():
+                return _STORE["data"]            # another thread has just read them
+        data = _build()
+        with _LOCK:
+            if _STORE["gen"] == gen:
+                _STORE["data"], _STORE["at"] = data, time.time()
+        return data
+
+
+def _refresh_bg(gen: int) -> None:
+    try:
+        _refresh(gen)
+    except Exception:  # noqa: BLE001 - keep serving the old copy; try again a little later
+        with _LOCK:
+            _STORE["failed"] = time.time()
+    finally:
+        with _LOCK:
+            _STORE["busy"] = False
+
+
+def _start_bg(gen: int) -> bool:
+    with _LOCK:
+        if _STORE["busy"] or time.time() - _STORE["failed"] < 30:
+            return False
+        _STORE["busy"] = True
+    threading.Thread(target=_refresh_bg, args=(gen,), name="masters-refresh", daemon=True).start()
+    return True
+
+
+def _bundle() -> tuple:
+    ttl = config.master_cache_seconds()
+    with _LOCK:
+        data, age, gen = _STORE["data"], time.time() - _STORE["at"], _STORE["gen"]
+    if data is not None and age < ttl:
+        return data
+    if data is not None and age < STALE_LIMIT * ttl:
+        _start_bg(gen)
+        return data                              # the old copy now, the new one from the next click
+    try:
+        with st.spinner("Loading master data…"):
+            return _refresh(gen)
+    except Exception:
+        if data is not None:
+            return data                          # Google down: a very old copy beats an error
+        raise
+
+
+def warm_soon() -> None:
+    """Process start: read the masters in the background so the first sign-in finds them ready."""
+    with _LOCK:
+        if _STORE["data"] is not None:
+            return
+        gen = _STORE["gen"]
+    _start_bg(gen)
+
+
+def load_masters() -> Masters:
+    frames, source, sku, maps = _bundle()
+    m = masters_from_frames(frames, source)
+    if maps is not None:
+        m.parent_varieties, m.combo_variety, m.combo_spec = maps
+    if sku is not None:
+        m.sku = sku
+        m.sku_source = f"{source} + New Mapping (Combination 1)"
     return m
 
 
+def stamp() -> tuple:
+    """Changes whenever the masters were read again (or cleared)."""
+    with _LOCK:
+        return _STORE["gen"], _STORE["at"]
+
+
 def clear_cache() -> None:
+    """Someone changed a master from the app: the next read waits for the new data (as before)."""
     from core import mapping_sheet
-    _load_frames.clear()
-    _new_mapping_sku.clear()
-    _variety_maps.clear()
+    with _LOCK:
+        _STORE["data"], _STORE["at"], _STORE["failed"] = None, 0.0, 0.0
+        _STORE["gen"] += 1
     mapping_sheet.clear_cache()

@@ -14,10 +14,10 @@ import hashlib
 
 import streamlit as st
 
-from core import config, master_add, order_reader, po_reader
+from core import config, master_add, new_skus, order_reader, po_reader, preprod
 from core.bulk_import import ImportFileError
 from core.masters import Masters
-from core.models import IndentLine, fmt_num
+from core.models import clean_remark, IndentLine, fmt_num
 from pages_src import state
 
 FLAGS = "rd_flags"        # {sku name: {"flag": "check"|"new", "text": read text}}
@@ -96,7 +96,7 @@ def _apply(m: Masters, read: order_reader.OrderRead, price: float) -> None:
     for x in lines:
         if x.qty <= 0:
             continue
-        ours = master_add.new_sku_name(x.name)
+        ours = master_add.new_sku_name(new_skus.unit_word(x.name))
         mapped = saved.get(_exact(x.name))         # this exact file name was mapped before (Add SKUs / PO)
         hit = (names.get(_exact(mapped)) if mapped else None) or names.get(_exact(ours)) or names.get(_exact(x.name))
         if hit:
@@ -143,10 +143,12 @@ def _apply(m: Masters, read: order_reader.OrderRead, price: float) -> None:
         taken[sku.casefold()] = x.name
         old = current.get(sku.casefold())
         if old is not None:                      # already on the indent: take the qty from the file
-            current[sku.casefold()] = IndentLine(**{**old.to_dict(), "qty": float(x.qty)})
+            current[sku.casefold()] = IndentLine(**{**old.to_dict(), "qty": float(x.qty),
+                                                    "remarks": old.remarks or clean_remark(x.remark)})
         else:
             current[sku.casefold()] = IndentLine(parent_sku=parent, customer_sku_name=sku, variety=variety,
-                                                 lot=lot, qty=float(x.qty), price=float(price))
+                                                 lot=lot, qty=float(x.qty), price=float(price),
+                                                 remarks=clean_remark(x.remark))   # 23 Dec: the file's spec
             order.append(sku)
         if flag:
             fl[sku] = {"flag": flag, "text": x.name, "code": x.code}
@@ -209,15 +211,14 @@ def _change(flag: str, was: float | None, now: float, editing: bool) -> str:
 def render(m: Masters, user=None) -> None:
     s = st.session_state
     with st.container(border=True, key="mt_attach"):
-        c = st.columns([3, 1])
-        up = c[0].file_uploader("Attach the order: Excel, PDF or photo" if config.read_pictures()
+        up = st.file_uploader("Attach the order: Excel, PDF or photo" if config.read_pictures()
                                 else "Attach the order: Excel or PDF",
                                 type=["xlsx", "xls", "pdf"] + (list(order_reader.PICTURE_TYPES)
                                                                if config.read_pictures() else []),
                                 key=f"rd_file_{s.get('rd_rev', 0)}",
                                 help="The items are read and added to the list below for you to check. "
                                      "Nothing is saved until you submit.")
-        price = c[1].number_input("Price for read items", min_value=0.01, value=1.0, step=1.0, key="rd_price")
+        price = 1.0     # 6 Dec (user): no "Price for read items" box; read items start at 1 and are typed in the list
         if up is not None:
             data = up.getvalue()
             h = hashlib.md5(data).hexdigest()
@@ -406,7 +407,8 @@ def new_items_to_add() -> list[dict]:
     for sku, r in st.session_state.get(NEW, {}).items():
         x = on.get(sku.casefold())
         if x is not None:
-            out.append({**r, "Variety": x.variety or r.get("Variety", ""),
+            spec = preprod.spec_text(x.remarks)    # 23 Dec: the spec goes to the New tab, the variety only when
+            out.append({**r, **({"Spec": {"Spec-Size": spec}} if spec else {}),    # the name says it (asked each time)
                         "From file": (fl.get(sku) or {}).get("text", ""),
                         "Code": (fl.get(sku) or {}).get("code", "")})
     return out

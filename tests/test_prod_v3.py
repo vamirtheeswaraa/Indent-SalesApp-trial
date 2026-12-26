@@ -1,0 +1,211 @@
+"""25 Dec: new trial of Pre-Production Actual + Production Detail Process (core/prod_v3.py)."""
+from core import prod_v3 as v3
+
+
+def test_pack_info():
+    assert v3.pack_info("2PC") == ("pcs", 2.0)
+    assert v3.pack_info("5Pc") == ("pcs", 5.0)
+    assert v3.pack_info("1Kg") == ("kg", 1.0)
+    assert v3.pack_info("250gm") == ("kg", 0.25)
+    assert v3.pack_info("1Box")[0] == "box"
+    assert v3.pack_info("1 Punnet") == ("punnet", 1.0)
+    assert v3.sort_packs(["1Kg", "2PC", "1Box", "1PC", "250gm"]) == ["1PC", "2PC", "250gm", "1Kg", "1Box"]
+
+
+def test_line_base_packs_and_vendor_lots():
+    assert v3.line_base({"cux_pack": "2PC", "cux_packs": 50}) == (100.0, "pcs")
+    assert v3.line_base({"cux_pack": "1Kg", "cux_packs": 20}) == (20.0, "kg")
+    assert v3.line_base({"cux_pack": "1Kg", "count_by": "vendor_lots", "boxes_moved": 3, "box_kg": 10}) == (30.0, "kg")
+
+
+def test_return_same_pack_is_typed_25_dec():
+    line = {"stock_type": v3.RETURNS, "cux_pack": "5PC", "cux_packs": 40}            # 200 pcs came back
+    d = {"conv": [{"pack": "2PC", "n": 20}, {"pack": "1Box", "n": 1, "per": 30}], "gt": 10, "dump": 5}
+    c = v3.calc_pack(line, d)
+    assert c["base"] == 200 and c["conv"] == 70 and c["same_packs"] == 0      # nothing fills itself
+    d["same"] = 23
+    c = v3.calc_pack(line, d)
+    assert c["same"] == 115 and c["out"] == 200 and v3.state(c) == "ok"
+    assert abs(c["eff"] - 185 / 200) < 1e-9
+
+
+def test_leftover_has_no_conversion_and_typed_same():
+    line = {"stock_type": v3.LEFTOVER, "cux_pack": "2PC", "cux_packs": 30}           # 60 pcs
+    c = v3.calc_pack(line, {"same": 25, "conv": [{"pack": "1PC", "n": 10}], "gt": 4})
+    assert c["conv"] == 0 and c["same"] == 50 and c["out"] == 54
+    assert v3.state(c) == "low"
+    assert "95%" in v3.submit_block(c, "")
+    assert v3.state(v3.calc_pack(line, {"same": 35})) == "over"
+
+
+def test_empty_pack_line():
+    c = v3.calc_pack({"stock_type": v3.RETURNS, "cux_pack": "2PC", "cux_packs": 10}, {})
+    assert v3.state(c) == "empty" and c["sum"] is None
+
+
+def test_vendor_lot_net_boxes_and_back_to_lot():
+    line = {"stock_type": v3.VENDOR, "box_kg": 10, "pcs_per_box": 50, "boxes_moved": 10, "returned_boxes": 3}
+    assert v3.net_boxes(line) == 7
+    d = {"rows": [{"pack": "2PC", "n": 200}, {"pack": "1Box", "n": 1}], "left_box": 1, "left_kg": 2,
+         "gt_kg": 3, "dump_pcs": 25}
+    c = v3.calc_vendor(line, d)
+    assert c["used"] == 70 and c["left"] == 12 and c["base"] == 58
+    assert c["mt"] == 200 * 2 * 0.2 + 10                       # 90 kg
+    assert c["dump"] == 5 and c["gt"] == 3
+    assert c["out"] == 98 and v3.state(c) == "over"
+
+
+def test_vendor_all_boxes_returned_can_submit():
+    line = {"stock_type": v3.VENDOR, "box_kg": 10, "boxes_moved": 4, "returned_boxes": 4}
+    c = v3.calc_vendor(line, {})
+    assert c["used"] == 0 and v3.submit_block(c, "", line) == ""
+
+
+def test_submit_rules():
+    line = {"stock_type": v3.RETURNS, "cux_pack": "1PC", "cux_packs": 100}
+    assert v3.submit_block(v3.calc_pack(line, {"same": 98}), "") .startswith("Below 100%")
+    assert v3.submit_block(v3.calc_pack(line, {"same": 98}), "two soft") == ""
+    assert v3.submit_block(v3.calc_pack(line, {"same": 100}), "") == ""
+
+
+def test_errors():
+    e = {"stock_type": v3.RETURNS, "parent_sku": "Mandarin", "cux_pack": "1Kg", "count_by": "vendor_lots"}
+    assert v3.errors(e, ["PTP_Spar"]) == ["Dispatch Facility", "No. of vendor lots", "Vendor lot kg",
+                                         "Executive name", "Table number"]
+    v = {"stock_type": v3.VENDOR, "parent_sku": "Apple", "facility": "X", "boxes_moved": 2, "origin": "NZ",
+         "size": "90C", "box_kg": 18, "executive": "A", "table_no": "1"}
+    assert v3.errors(v, ["X"]) == []
+
+
+def test_mt_kg_needs_pieces():
+    assert v3.mt_kg({"box_kg": 10}, "2PC", 5) is None
+    assert v3.mt_kg({"box_kg": 10}, "500gm", 4) == 2.0
+
+
+def test_weight_range_is_not_a_customer_lot_25_dec():
+    import pandas as pd
+    sku = pd.DataFrame({"City": ["PTP Bangalore"] * 3, "Parent SKU": ["Mandarin"] * 3,
+                        "Customer SKU Name": ["200-250gm - BH-Mini Orange", "3PC - Baby Orange", "1Kg - Mandarin"]})
+    packs = v3.customer_packs(sku, "PTP Bangalore", "Mandarin")
+    assert not any("-" in p for p in packs) and "3PC" in [p.upper() for p in packs]
+
+
+def test_blueberry_only_punnet_and_tray_25_dec():
+    import pandas as pd
+    sku = pd.DataFrame({"City": ["PTP Bangalore"] * 2, "Parent SKU": ["Blueberry"] * 2,
+                        "Customer SKU Name": ["125gm - Blueberry", "1PC - Blueberry"]})
+    assert v3.customer_packs(sku, "PTP Bangalore", "Blueberry") == ["1 Punnet", "1 Tray"]
+    assert v3.pack_info("1 Tray") == ("punnet", 12.0) and v3.pack_info("1Tray")[0] == "box"
+    assert v3.box_pack("Avocado") == "1Tray" and v3.box_pack("Apple") == "1Box"
+    line = {"stock_type": v3.RETURNS, "cux_pack": "1 Tray", "cux_packs": 3}
+    assert v3.line_base(line) == (36.0, "punnet")
+
+
+def test_customer_lots_from_production_sheets_25_dec():
+    import pandas as pd
+    sku = pd.DataFrame({"City": ["PTP Bangalore"], "Parent SKU": ["Apple"], "Customer SKU Name": ["7PC - Odd Apple"]})
+    packs = v3.customer_packs(sku, "PTP Bangalore", "Apple")
+    assert "7PC" not in packs and "2PC" in packs and "1Kg" in packs
+    assert v3.customer_packs(sku, "PTP Bangalore", "Kiwi") == ["1PC", "2PC", "3PC", "6PC"]
+
+
+def test_avocado_2pc_and_mandarin_1pc_26_dec():
+    assert v3.customer_packs(None, "PTP Bangalore", "Avocado") == ["1PC", "2PC", "5PC", "4Kg"]
+    assert v3.customer_packs(None, "PTP Bangalore", "Mandarin") == ["1PC", "2PC", "3PC", "250gm", "500gm"]
+    for fruit, pack, pcs in (("Avocado", "2PC", 20), ("Mandarin", "1PC", 10)):
+        line = {"stock_type": v3.RETURNS, "parent_sku": fruit, "cux_pack": pack, "cux_packs": 10}
+        assert v3.line_base(line) == (float(pcs), "pcs")
+
+
+def test_any_pack_in_vendor_lots_25_dec():
+    line = {"stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "2PC", "count_by": "vendor_lots",
+            "boxes_moved": 3, "pcs_per_box": 90, "executive": "A", "table_no": "1", "facility": "F"}
+    assert v3.line_base(line) == (270.0, "pcs")
+    assert v3.errors(line, ["F"]) == []
+    assert v3.TYPES == [v3.VENDOR, v3.LEFTOVER, v3.RETURNS]
+
+
+def test_box_or_tray_as_customer_pack_25_dec():
+    box = {"stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "1Box", "cux_packs": 2, "box_kg": 18}
+    assert v3.line_base(box) == (36.0, "kg")
+    tray = {"stock_type": v3.RETURNS, "parent_sku": "Avocado", "cux_pack": "1Tray", "cux_packs": 3, "pcs_per_box": 20}
+    assert v3.line_base(tray) == (60.0, "pcs")
+    c = v3.calc_pack(tray, {"same": 2, "gt": 20})
+    assert c["same"] == 40 and c["out"] == 60
+
+
+def test_new_pages_feed_summary_and_returns_tab_25_dec(tmp_path, monkeypatch):
+    from core import indents, sheets
+    from core import processed2 as p2
+    backend = sheets.LocalBackend(tmp_path)
+    backend.ensure_tabs()
+    monkeypatch.setattr(indents, "get_backend", lambda: backend)
+    monkeypatch.setattr(sheets, "get_backend", lambda: backend)
+    monkeypatch.setattr(p2, "publish_soon", lambda b=None, cities=None: None)
+    day = "2026-12-25"
+    v = v3.add_line(backend, {"production_date": day, "city": "PTP Bangalore", "facility": "PTP_Cheemchandra",
+                              "stock_type": v3.VENDOR, "parent_sku": "Apple", "origin": "China", "variety": "Fuji",
+                              "brand": "Fruitceo", "size": "80C", "box_kg": 6.5, "pcs_per_box": 80,
+                              "boxes_moved": 10, "returned_boxes": 0, "executive": "Gokul", "table_no": "2"}, "x")
+    v3.save_process(backend, v, {"rows": [{"pack": "2PC", "n": 300}], "gt_kg": 5, "dump_kg": 2},
+                    "", "submitted", "x")
+    r = v3.add_line(backend, {"production_date": day, "city": "PTP Bangalore", "facility": "PTP_Cheemchandra",
+                              "stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "2PC", "cux_packs": 20,
+                              "executive": "Gokul", "table_no": "2"}, "x")
+    v3.save_process(backend, r, {"same": 15, "gt": 10}, "", "draft", "x")
+    lots, saved = v3.as_old(backend)
+    assert (lots["stock_type"] == v3.VENDOR).any() and not (lots["stock_type"] == v3.RETURNS).any()
+    rows = p2.track_rows(lots, saved)
+    assert any("Fuji" in [str(c) for c in row] for row in rows)
+    ret = v3.returns_rows(backend, "Bangalore")
+    assert len(ret) == 1 and ret[0][3] == v3.RETURNS and ret[0][8] == 40 and ret[0][9] == 30
+
+
+def test_earlier_pages_entries_show_on_the_new_pages():
+    """26 Dec (user): lots saved on the old pages (Production_Actual / Processed_Table) are listed, read only, on
+    Inventory Taken and Production Detail for their day + city."""
+    import pandas as pd
+    from pages_src import prod_v3 as page
+    lots = pd.DataFrame([
+        {"entry_id": "a1", "saved_at": "2026-12-25T11:09:41+05:30", "saved_by": "x@y", "production_date": "2026-12-25",
+         "city": "PTP Bangalore", "parent_sku": "Apple", "origin": "Poland", "variety": "Gala", "brand": "",
+         "size": "110C", "box_kg": "18", "pcs_per_box": "110", "table_no": "1", "boxes_moved": "5",
+         "stock_type": "Unused Vendor Lot", "executive": "Sainath"},
+        {"entry_id": "a2", "saved_at": "2026-12-24T11:00:00+05:30", "saved_by": "x@y", "production_date": "2026-12-24",
+         "city": "PTP Bangalore", "parent_sku": "Kiwi", "origin": "Iran", "variety": "", "brand": "",
+         "size": "36mm", "box_kg": "10", "pcs_per_box": "100", "table_no": "2", "boxes_moved": "3",
+         "stock_type": "Unused Vendor Lot", "executive": "Nandhu"},
+        {"entry_id": "a3", "saved_at": "2026-12-25T12:00:00+05:30", "saved_by": "x@y", "production_date": "2026-12-25",
+         "city": "PTP Mumbai", "parent_sku": "Apple", "origin": "Poland", "variety": "Gala", "brand": "",
+         "size": "110C", "box_kg": "18", "pcs_per_box": "110", "table_no": "1", "boxes_moved": "9",
+         "stock_type": "Unused Vendor Lot", "executive": "A"}])
+    taken = page.earlier_taken(lots, "2026-12-25", "PTP Bangalore")
+    assert len(taken) == 1 and taken.iloc[0]["Fruit" if "Fruit" in taken.columns else taken.columns[0]] is not None
+    done = page.earlier_process(lots, pd.DataFrame(), "2026-12-25", "PTP Bangalore")
+    assert list(done["Fruit"]) == ["Apple"] and done.iloc[0]["Status"] == "Not started"
+    assert done.iloc[0]["Table"] == "Table 1" and float(done.iloc[0]["Boxes"]) == 5
+    assert page.earlier_process(lots, pd.DataFrame(), "2026-12-26", "PTP Bangalore").empty
+    assert page.earlier_process(None, None, "2026-12-25", "PTP Bangalore").empty
+
+
+def test_mandarin_in_mm_needs_the_pieces_per_box_26_dec():
+    """A 9 kg box of 65mm Mandarin saved without Pcs/box could not be packed as 2PC ('Needs Pcs/box')."""
+    line = {"stock_type": v3.VENDOR, "parent_sku": "Mandarin", "box_kg": 9, "boxes_moved": 4}
+    assert v3.mt_kg(line, "2PC", 140) is None
+    assert abs(v3.mt_kg({**line, "pcs_per_box": 90}, "2PC", 140) - 28) < 1e-9
+    assert v3.sold_in_pieces("Mandarin") and v3.sold_in_pieces("Apple")
+    assert not v3.sold_in_pieces("Grapes") and not v3.sold_in_pieces("Longan")
+
+
+def test_china_mandarin_box_is_100_pieces_26_dec(monkeypatch):
+    """User: China Mandarin = 100 pcs a box at any mm size; other origins stay typed until he gives them."""
+    import pandas as pd
+    from core import store_settings
+    assert v3.origin_pcs("Mandarin", "China") == 100 and v3.origin_pcs("mandarin", " china ") == 100
+    assert v3.origin_pcs("Mandarin", "South Africa") is None and v3.origin_pcs("Orange", "China") is None
+    base = {"stock_type": v3.VENDOR, "parent_sku": "Mandarin", "origin": "China", "pcs_per_box": "", "deleted": ""}
+    rows = [{**base, "entry_id": "a"}, {**base, "entry_id": "b", "pcs_per_box": "90"},
+            {**base, "entry_id": "c", "origin": "Turkey"}, {**base, "entry_id": "d", "stock_type": v3.RETURNS}]
+    monkeypatch.setattr(store_settings, "_read", lambda b, t: pd.DataFrame(rows))
+    got = v3.read_lines(None).set_index("entry_id")["pcs_per_box"].to_dict()
+    assert got == {"a": "100", "b": "90", "c": "", "d": ""}

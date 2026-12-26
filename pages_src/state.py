@@ -30,7 +30,23 @@ def blank() -> dict:
             "created_at": "", "header": IndentHeader().to_dict(), "lines": [], "po_fix": None}
 
 
+PENDING = "_draft_restore"   # 18 Dec: the saved draft is fetched on first use, not while signing in
+
+
+def restore_later(email: str) -> None:
+    """On sign-in: fetch this user's saved draft the first time the indent form is used (one Google read
+    that no longer sits in the sign-in)."""
+    st.session_state[PENDING] = email
+
+
+def _restore_pending() -> None:
+    email = st.session_state.pop(PENDING, None)
+    if email:
+        restore_from_sheet(email)
+
+
 def get() -> dict:
+    _restore_pending()
     if KEY not in st.session_state:
         st.session_state[KEY] = blank()
     return st.session_state[KEY]
@@ -136,6 +152,7 @@ def drop_closed_edit() -> str | None:
 
 
 def start_new() -> None:
+    st.session_state.pop(PENDING, None)
     st.session_state[KEY] = blank()
     reset_widgets()
     mark_dirty(force=True)
@@ -146,6 +163,7 @@ def open_for_edit(current: IndentSnapshot, load: IndentSnapshot | None = None,
     """Load an indent into the form. `load` is an older version to copy in;
     the comparison base is always the current version."""
     src = load or current
+    st.session_state.pop(PENDING, None)
     st.session_state[KEY] = {
         "mode": "edit", "indent_id": current.indent_id, "base_version": current.version,
         "base": {"header": current.header.to_dict(), "lines": [x.to_dict() for x in current.lines]},
@@ -211,6 +229,7 @@ def restore_from_sheet(email: str) -> bool:
 
 
 def clear_after_submit() -> None:
+    st.session_state.pop(PENDING, None)
     st.session_state[KEY] = blank()
     reset_widgets()
     s = st.session_state
