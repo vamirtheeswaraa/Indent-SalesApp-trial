@@ -76,7 +76,7 @@ def test_returns_boxes_and_pieces_together_12_dec():
 
 def test_chennai_written_like_mumbai():
     t = a.new_targets()
-    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"}
+    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto New"}     # 26 Dec: the copied lock on "Auto" shut the app out
     assert t["Mumbai"]["tab"] == "Auto" and "Bangalore" in t
     assert a.facility_name("PTP_Kern") == "Kern"
     assert a.facility_name("PTP_Packhouse") == "Packhouse"
