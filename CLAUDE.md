@@ -1865,3 +1865,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Mandarin from China = 100 pieces a box, every mm size and city** (`prod_v3.origin_pcs`, secret `origin_pcs_per_box`
   {fruit: {origin: n}}): filled in on Inventory Taken (can be changed) and used for lots saved without Pcs/box
   (`_fill_pcs`, on read; the sheet rows are not changed). Other origins are typed by hand until the user gives numbers.
+
+### 26 Dec 8:40 PM (user: "let's work on the trial for now"): less processor use (TRIAL only until the user says so)
+
+- Streamlit throttled the live app on 26 Dec for **processor** use (not memory). Measured with the live data: after every
+  indent / PO save (at most once a minute) the background rebuild of Indent_vs_PO + the ops trackers took ~13 s of
+  processor time, because every indent and every SKU scanned whole tables again.
+- `core/rowindex.py`: rows found by key (index kept with that very DataFrame, weak reference). Used by `Masters` look-ups,
+  `mapping_sheet.match_rows`, `indents.snapshot / po_info / po_parts`, `tracking._po_events`, `sheet_views.vs_rows`. **Read the
+  kept tables, never change them in place.** `indents.po_window` / `po_item_links` are kept per tab version (60 s).
+- `dispatch_sync.build_kept`: a city's ops rows are worked out again only when its indents, POs, name links or the masters
+  changed; the ops tab is still read and compared on every sync.
+- After a server start the sheet copies wait 90 s (`sheet_views.after_start`), so they don't slow the first sign-ins. Access no
+  longer reads every indent from Google on each click (`_start_fresh` shows the cached count; clearing still reads afresh).
+- Checked on the live data (11,711 rows): 15 outputs identical before / after. Rebuild 5.4 -> 0.4 s; Access 3.2 -> 0.6 s;
+  Production, Batching, Tracker about half. Tests `tests/test_speed_26_dec.py`. No screen or number changes.

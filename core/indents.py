@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from core import changelog, config, who
+from core import changelog, config, rowindex, who
 from core.lots import lot_size, normalize_lot, tray_lot
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, IndentSnapshot, fmt_num, to_number
@@ -201,6 +201,20 @@ def _cached_lines_v(version: int) -> pd.DataFrame:
     return prepare(get_backend().read(INDENT_LINES))
 
 
+@st.cache_resource(ttl=CACHE_SECONDS, show_spinner=False, max_entries=4)
+def _city_day_v(version: int) -> dict[str, tuple[str, str]]:
+    """{indent: (city, delivery date) of its last row} (26 Dec: asked once per indent, was a scan of every row)."""
+    df = _cached_lines_v(version)
+    return {str(i): (str(c), str(d)[:10]) for i, c, d in zip(df["indent_id"], df["city"], df["delivery_date"])}
+
+
+@st.cache_resource(ttl=CACHE_SECONDS, show_spinner=False, max_entries=4)
+def _item_links_v(version: int) -> dict[str, dict[str, str]]:
+    from core import sheet_views
+    from core.schema import PO_ITEM_MAP
+    return sheet_views.item_map(_cached_tab_v(PO_ITEM_MAP, version))
+
+
 def _cached_lines() -> pd.DataFrame:
     from core.sheets import tab_version
     return _cached_lines_v(tab_version(INDENT_LINES))
@@ -236,6 +250,8 @@ def refresh_all() -> None:
     """Forget every cached tab (Refresh button; tests that change the files behind the app's back)."""
     _cached_tab_v.clear()
     _cached_lines_v.clear()
+    _city_day_v.clear()
+    _item_links_v.clear()
 
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
@@ -380,15 +396,20 @@ def versions(df: pd.DataFrame, indent_id: str) -> pd.DataFrame:
     return g.sort_values("version", ascending=False).reset_index(drop=True)
 
 
+_SNAP_COLS = ("version", "_row", "delivery_date", "city", "customer", "store", "expected_time", "facility",
+              "customer_city", "parent_sku", "customer_sku_name", "variety", "lot", "qty", "price", "remarks",
+              "status", "submitted_at", "submitted_by")
+
+
 def snapshot(df: pd.DataFrame, indent_id: str, version: int | None = None) -> IndentSnapshot | None:
-    sub = df[df["indent_id"] == indent_id]
-    if sub.empty:
+    sub = rowindex.records(df, ("indent_id",), str, (str(indent_id),), _SNAP_COLS)
+    if not sub:
         return None
-    v = int(sub["version"].max()) if version is None else int(version)
-    sub = sub[sub["version"] == v].sort_values("_row")
-    if sub.empty:
+    v = int(max(x["version"] for x in sub)) if version is None else int(version)
+    sub = sorted((x for x in sub if x["version"] == v), key=lambda x: x["_row"])
+    if not sub:
         return None
-    r = sub.iloc[0]
+    r = sub[0]
     header = IndentHeader(delivery_date=r["delivery_date"], city=r["city"], customer=r["customer"],
                           store=r["store"], expected_time=r["expected_time"],
                           facility=str(r.get("facility", "") or ""),
@@ -396,7 +417,7 @@ def snapshot(df: pd.DataFrame, indent_id: str, version: int | None = None) -> In
     lines = [IndentLine(parent_sku=x["parent_sku"], customer_sku_name=x["customer_sku_name"],
                         variety=x["variety"], lot=x["lot"], qty=to_number(x["qty"]),
                         price=to_number(x["price"]), remarks=clean_remark(x.get("remarks", "")))
-             for _, x in sub.iterrows() if str(x["customer_sku_name"]).strip()]
+             for x in sub if str(x["customer_sku_name"]).strip()]
     return IndentSnapshot(indent_id=indent_id, version=v, status=r["status"] or STATUS_SUBMITTED,
                           submitted_at=r["submitted_at"], submitted_by=r["submitted_by"],
                           header=header, lines=lines)
@@ -676,13 +697,12 @@ def po_window(indent_id: str) -> bool:
     if not str(indent_id or "").strip():
         return False
     try:
-        df = _cached_lines()
-        rows = df[df["indent_id"].astype(str) == str(indent_id)]
-        if rows.empty:
+        from core.sheets import tab_version
+        last = _city_day_v(tab_version(INDENT_LINES)).get(str(indent_id))
+        if last is None:
             return False
-        last = rows.iloc[-1]
-        city = str(last.get("city", ""))
-        return config.po_window(city) and str(last.get("delivery_date", ""))[:10] >= config.po_window_from(city)
+        city, day = last
+        return config.po_window(city) and day >= config.po_window_from(city)
     except Exception:  # noqa: BLE001 - unknown indent / no sheet: the old rules
         return False
 
@@ -1020,20 +1040,18 @@ def po_info(po: pd.DataFrame | None, indent_id: str) -> dict:
     out = {"pos": 0, "ended": False, "qty": None, "numbers": []}
     if po is None or po.empty or "indent_id" not in po.columns:
         return out
-    rows = po[po["indent_id"].astype(str) == str(indent_id)]
-    kind = rows["kind"].astype(str).str.strip().str.lower() if "kind" in rows.columns else pd.Series(
-        [""] * len(rows), index=rows.index)
-    pos = rows[kind != PO_END]
-    if len(pos) > 1 and not is_multi_po(str(pos["po_customer"].iloc[-1]) if "po_customer" in pos.columns else "",
-                                        indent_id):
-        pos = pos.iloc[[-1]]                     # one-PO customers: a re-upload replaces the PO
+    rows = rowindex.records(po, ("indent_id",), str, (str(indent_id),),
+                            ("kind", "po_customer", "po_number", "po_qty_json"))
+    pos = [r for r in rows if str(r.get("kind", "")).strip().lower() != PO_END]
+    out["ended"] = len(pos) < len(rows)
+    if len(pos) > 1 and not is_multi_po(str(pos[-1].get("po_customer", "")), indent_id):
+        pos = pos[-1:]                           # one-PO customers: a re-upload replaces the PO
     out["pos"] = len(pos)
-    out["ended"] = bool((kind == PO_END).any())
-    out["numbers"] = [str(x) for x in pos.get("po_number", pd.Series(dtype=str)) if str(x or "").strip()]
-    if "po_qty_json" in pos.columns and pos["po_qty_json"].astype(str).str.strip().ne("").any():
+    out["numbers"] = [str(r["po_number"]) for r in pos if str(r.get("po_number") or "").strip()]
+    if any(str(r.get("po_qty_json", "")).strip() for r in pos):
         tot: dict[str, float] = {}
-        for raw in pos["po_qty_json"]:
-            for k, v in _qty_json(raw).items():
+        for r in pos:
+            for k, v in _qty_json(r["po_qty_json"]).items():
                 tot[k] = tot.get(k, 0.0) + v
         out["qty"] = tot
     return out
@@ -1044,7 +1062,7 @@ def po_parts(po: pd.DataFrame | None, indent_id: str) -> list[dict]:
     customer, else the latest): [{"number", "at" (confirmed_at), "qty" {sku: qty}}], oldest first."""
     if po is None or po.empty or "indent_id" not in po.columns:
         return []
-    rows = po[po["indent_id"].astype(str) == str(indent_id)]
+    rows = rowindex.rows(po, ("indent_id",), str, (str(indent_id),))
     kind = rows["kind"].astype(str).str.strip().str.lower() if "kind" in rows.columns else pd.Series(
         [""] * len(rows), index=rows.index)
     pos = rows[kind != PO_END]
@@ -1114,10 +1132,10 @@ def _rematch(by: dict, lines: list[IndentLine], item_map: dict | None = None) ->
 
 def po_item_links() -> dict[str, dict[str, str]]:
     """PO_Item_Map per customer: {customer: {PO name/code (normalised): our SKU}}."""
-    from core import sheet_views
     from core.schema import PO_ITEM_MAP
+    from core.sheets import tab_version
     try:
-        return sheet_views.item_map(_cached_tab(PO_ITEM_MAP))
+        return _item_links_v(tab_version(PO_ITEM_MAP))      # shared: read it, never change it
     except Exception:  # noqa: BLE001 - no map tab yet: plain matching
         return {}
 

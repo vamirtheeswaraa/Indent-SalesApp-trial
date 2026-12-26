@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pandas as pd
 import streamlit as st
 
-from core import config, importer
+from core import config, importer, rowindex
 from core.lots import detect_lot
 from core.schema import (ACCESS, DEFAULT_CUSTOMERS, MASTER_TABS, SKU_MAP,
                          STORE_MAP, TABS, VARIETIES)
@@ -31,6 +31,10 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
 def _key(s: str) -> str:
     """Matching key: case-insensitive, extra spaces ignored."""
     return " ".join(str(s or "").split()).casefold()
+
+
+def _has_text(v) -> bool:
+    return v != ""
 
 
 HIDDEN_CITIES = ["PTP Nashik", "PTP Trichy"]   # 12 Dec (user): removed from the app
@@ -55,11 +59,11 @@ class Masters:
         df = self.prod_base
         if df is None or df.empty:
             df = pd.DataFrame(columns=["City", "Customer", "Customer SKU Name"])
-        hit = df[(df["Customer"].map(_key) == _key(customer))
-                 & (df["Customer SKU Name"].map(_key) == _key(sku_name))]
-        exact = hit[hit["City"].map(_key) == _key(city)] if not hit.empty else hit
-        hit = exact if not exact.empty else hit[hit["City"].map(_key) == ""] if not hit.empty else hit
-        row = None if hit.empty else hit.iloc[0].to_dict()
+        hit = rowindex.records(df, ("Customer", "Customer SKU Name"), _key, (_key(customer), _key(sku_name)),
+                               tuple(df.columns))
+        want = _key(city)
+        row = next((r for r in hit if _key(r["City"]) == want), None) or \
+            next((r for r in hit if _key(r["City"]) == ""), None)
         if row and (str(row.get("Spec-Size") or "").strip() or str(row.get("Repacking") or "").strip()):
             return row
         # 24 Nov (user): no spec in the New tab -> the customer's spec typed in New Mapping Combination
@@ -78,9 +82,14 @@ class Masters:
 
     # ---------------- lookups used by the screens ----------------
     def _sku_for(self, city: str, customer: str) -> pd.DataFrame:
-        df = self.sku
-        return df[(df["City"].map(_key) == _key(city)) & (df["Customer"].map(_key) == _key(customer))
-                  & (df["Customer SKU Name"] != "")]
+        """This customer's SKU rows in this city (kept with the SKU table: read it, never change it)."""
+        return rowindex.rows(self._named_sku(), ("City", "Customer"), _key, (_key(city), _key(customer)), keep=True)
+
+    def _named_sku(self) -> pd.DataFrame:
+        return rowindex.rows(self.sku, ("Customer SKU Name",), _has_text, (True,), keep=True)
+
+    def _sku_named(self, city: str, customer: str, sku_name: str) -> pd.DataFrame:
+        return rowindex.rows(self._sku_for(city, customer), ("Customer SKU Name",), _key, (_key(sku_name),))
 
     def cities(self) -> list[str]:
         """Cities in the order they appear in the sheet (stores first). 12 Dec (user): cities in secret
@@ -140,13 +149,11 @@ class Masters:
         return _unique_in_order(df["Customer SKU Name"])
 
     def parent_of(self, city: str, customer: str, sku_name: str) -> str:
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         return df["Parent SKU"].iloc[0] if not df.empty else ""
 
     def active_rows(self, city: str, customer: str, sku_name: str) -> pd.DataFrame:
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         return df[df["Active"].map(_is_yes)]
 
     def spec(self, city: str, customer: str, sku_name: str) -> tuple[str, str]:
@@ -154,8 +161,7 @@ class Masters:
         the SKU has a single row and nothing is marked Active."""
         rows = self.active_rows(city, customer, sku_name)
         if rows.empty:
-            df = self._sku_for(city, customer)
-            df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+            df = self._sku_named(city, customer, sku_name)
             if len(df) == 1:
                 rows = df
         if rows.empty:
@@ -169,16 +175,14 @@ class Masters:
         size = self.spec(city, customer, sku_name)[1]
         if size:
             return size
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         sizes = {str(v).strip() for v in df["Spec-Size"] if str(v).strip()}
         return sizes.pop() if len(sizes) == 1 else ""
 
     def spec_grade(self, city: str, customer: str, sku_name: str) -> str:
         rows = self.active_rows(city, customer, sku_name)
         if rows.empty:
-            df = self._sku_for(city, customer)
-            rows = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+            rows = self._sku_named(city, customer, sku_name)
         vals = {str(v).strip() for v in rows.get("Spec-Grade", pd.Series(dtype=str)) if str(v).strip()}
         return sorted(vals)[0] if vals else ""
 
@@ -197,8 +201,7 @@ class Masters:
             if parent else ""
         if fixed:
             return fixed
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         vals = [v for v in df.get("Variety", pd.Series(dtype=str)) if v]
         if vals:
             return vals[0]
@@ -235,8 +238,7 @@ class Masters:
         nt = self.new_tab_variety(city, customer, sku_name)
         if nt:
             return nt
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
+        df = self._sku_named(city, customer, sku_name)
         vals = [v for v in df.get("Variety", pd.Series(dtype=str)) if v]
         known = {_key(x): x for x in self.varieties_for(parent)}
         return next((known[_key(v)] for v in vals if _key(v) in known), "")
@@ -244,10 +246,8 @@ class Masters:
     def lot_for(self, city: str, customer: str, sku_name: str) -> str:
         """The fixed lot for a SKU name: the Lot/UOM column of the mapping if
         filled, otherwise the unit word in the name. '' if neither."""
-        df = self._sku_for(city, customer)
-        df = df[df["Customer SKU Name"].map(_key) == _key(sku_name)]
-        for v in df.get("Lot", pd.Series(dtype=str)):
-            lot = detect_lot(v) if v else None
+        for r in rowindex.records(self._sku_for(city, customer), ("Customer SKU Name",), _key, (_key(sku_name),), ("Lot",)):
+            lot = detect_lot(r["Lot"]) if r.get("Lot") else None
             if lot:
                 return lot
         return detect_lot(sku_name) or ""
@@ -606,6 +606,12 @@ def load_masters() -> Masters:
         m.sku = sku
         m.sku_source = f"{source} + New Mapping (Combination 1)"
     return m
+
+
+def stamp() -> tuple:
+    """Changes whenever the masters were read again (or cleared)."""
+    with _LOCK:
+        return _STORE["gen"], _STORE["at"]
 
 
 def clear_cache() -> None:

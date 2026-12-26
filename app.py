@@ -138,14 +138,10 @@ common.connection_banner()
 
 @st.cache_resource(show_spinner=False)
 def _views_once() -> bool:
-    """After a redeploy: rebuild the Indent_vs_PO / Indent_Changes tabs once (background)."""
+    """After a redeploy: rebuild the Indent_vs_PO / Indent_Changes tabs and the teams' production tabs once
+    (background). 26 Dec: START_WAIT seconds after the start, so the copies never slow the first sign-ins."""
     from core import sheet_views
-    sheet_views.refresh_soon()
-    try:                                   # 11 Dec: also the teams' production tabs (old + Mumbai layout)
-        from core import auto_sheet
-        auto_sheet.publish_soon()
-    except Exception:  # noqa: BLE001
-        pass
+    sheet_views.after_start()
     return True
 
 

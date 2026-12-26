@@ -297,7 +297,7 @@ def _start_fresh(me: User) -> None:
     from core import indents
     with st.expander("🧹 Start fresh: clear all indents", expanded=False):
         try:
-            df = indents.read_lines(fresh=True)
+            df = indents.read_lines()        # 26 Dec: a count to show; the clearing itself reads the sheet afresh
             n = df["indent_id"].nunique() if not df.empty else 0
         except SheetError as e:
             common.sheet_error(e)

@@ -20,6 +20,7 @@ The sheet must be shared with the app's service account as Editor."""
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 
 import pandas as pd
 
@@ -278,6 +279,38 @@ def build(lines: pd.DataFrame, m, days: list[str], city_set: set[str] | None = N
     return out
 
 
+_KEPT: dict[tuple, tuple] = {}         # one entry per ops sheet: (what the rows were made from, the rows)
+
+
+def _print(df: pd.DataFrame) -> str:
+    """A short fingerprint of a table's contents."""
+    if df is None or df.empty:
+        return ""
+    return hashlib.md5(pd.util.hash_pandas_object(df.astype(str), index=False).to_numpy().tobytes()).hexdigest()
+
+
+def build_kept(lines: pd.DataFrame, m, days: list[str], city_set: set[str]) -> list[dict]:
+    """`build`, worked out again only when something it uses changed (26 Dec): this city's indent rows for these
+    days, their POs, the PO name links or the masters. A save in one city no longer recalculates the other six.
+    The ops tab itself is still read and compared on every sync."""
+    from core import indents, masters
+    cur = indents.current_rows(lines)
+    if cur.empty:
+        return []
+    cur = cur[cur["city"].map(_cf).isin(city_set) & cur["delivery_date"].astype(str).str[:10].isin(days)]
+    if cur.empty:
+        return []
+    po = indents.read_po_freeze()
+    if po is not None and "indent_id" in po.columns:
+        po = po[po["indent_id"].astype(str).isin(set(cur["indent_id"].astype(str)))]
+    made_from = (tuple(days), _print(cur), _print(po), repr(indents.po_item_links()), masters.stamp())
+    slot = tuple(sorted(city_set))
+    got = _KEPT.get(slot)
+    if got is None or got[0] != made_from:
+        got = _KEPT[slot] = (made_from, build(cur, m, days, city_set))
+    return [{**r, "values": list(r["values"])} for r in got[1]]
+
+
 def _a1(row: int, col: int) -> str:
     from gspread.utils import rowcol_to_a1
     return rowcol_to_a1(row, col)
@@ -380,7 +413,7 @@ def _sync_one(client, tgt: dict, lines: pd.DataFrame, m, today: dt.date) -> str:
     if not days:
         return "before the start date"
     cs = {_cf(c) for c in (tgt.get("cities") or [])}
-    new = build(lines, m, days, cs)
+    new = build_kept(lines, m, days, cs)
 
     def apply(ws):          # reads the tab afresh every time: only the handle is cached, never its rows
         head = retried("dispatch", ws.get, "A1:N1")

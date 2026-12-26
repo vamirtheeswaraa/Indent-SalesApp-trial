@@ -9,13 +9,14 @@ Both are rebuilt from Indent_Lines, PO_Freeze, Change_Log (and PO_Item_Map) afte
 every save, so they are never edited by hand. The app itself never reads them."""
 from __future__ import annotations
 
+import functools
 import re
 import threading
 import time
 
 import pandas as pd
 
-from core import config
+from core import config, rowindex
 
 from core.models import fmt_num
 from core.schema import CHANGE_LOG, INDENT_LINES, PO_END, PO_FREEZE, PO_ITEM_MAP, STATUS_CANCELLED
@@ -32,6 +33,7 @@ RED = (0.99, 0.85, 0.84)
 GREEN = (0.85, 0.94, 0.85)
 
 
+@functools.lru_cache(maxsize=5000)
 def _day(d) -> str:
     try:
         return pd.Timestamp(str(d)[:10]).strftime("%d-%b-%Y")
@@ -39,6 +41,7 @@ def _day(d) -> str:
         return str(d or "")
 
 
+@functools.lru_cache(maxsize=20000)
 def _when(ts) -> str:
     t = pd.to_datetime(ts, errors="coerce", utc=True)
     if pd.isna(t):
@@ -79,10 +82,11 @@ def vs_rows(lines: pd.DataFrame, po: pd.DataFrame | None, maps: dict | None = No
         if snap is None or snap.status == STATUS_CANCELLED:
             continue
         info = indents.po_info(po, iid)
-        pos = po[(po["indent_id"].astype(str) == iid)
-                 & (po.get("kind", pd.Series("", index=po.index)).astype(str).str.lower() != PO_END)] \
-            if po is not None and not po.empty and "indent_id" in po.columns else pd.DataFrame()
-        po_at = _when(pos["confirmed_at"].iloc[-1]) if len(pos) and "confirmed_at" in pos.columns else ""
+        pos = []
+        if po is not None and not po.empty and "indent_id" in po.columns:
+            pos = [r for r in rowindex.records(po, ("indent_id",), str, (iid,), ("kind", "confirmed_at"))
+                   if str(r.get("kind", "")).lower() != PO_END]
+        po_at = _when(pos[-1]["confirmed_at"]) if pos and "confirmed_at" in pos[-1] else ""
         base = {"Delivery": _day(h["delivery_date"]), "City": h["city"],
                 "Facility": config.facility_of(h["city"], h.get("facility", "")), "Customer": h["customer"],
                 "Store": h["store"], "Indent": iid, "PO no": ", ".join(info["numbers"]), "PO at": po_at}
@@ -239,4 +243,32 @@ def refresh_soon() -> None:
     threading.Thread(target=_worker, args=(b,), name="sheet-views", daemon=True).start()
 
 
-__all__ = ["refresh", "refresh_soon", "vs_rows", "change_rows", "item_map", "VS_TAB", "CHANGES_TAB"]
+START_WAIT = 90.0
+
+
+def _start_job() -> None:
+    refresh_soon()
+    try:                                   # 11 Dec: also the teams' production tabs (old + Mumbai layout)
+        from core import auto_sheet
+        auto_sheet.publish_soon()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def after_start() -> None:
+    """Once per server start. On Google START_WAIT seconds later (everybody signs in again in the first minute);
+    a save in between starts its own rebuild as always. On the local test backend: at once. Never raises."""
+    from core import indents
+    try:
+        google = type(indents.get_backend()).__name__ == "GoogleBackend"
+    except Exception:  # noqa: BLE001
+        google = True
+    if not google:
+        _start_job()
+        return
+    t = threading.Timer(START_WAIT, _start_job)
+    t.daemon = True
+    t.start()
+
+
+__all__ = ["refresh", "after_start", "refresh_soon", "vs_rows", "change_rows", "item_map", "VS_TAB", "CHANGES_TAB"]

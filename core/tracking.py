@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from core import config, hourly, indents
+from core import config, hourly, indents, rowindex
 from core.models import fmt_num, fmt_q
 
 STEP_MIN = 30
@@ -120,7 +120,7 @@ def _po_events(lines: pd.DataFrame, po: pd.DataFrame | None, iid: str, customer:
     then (one-PO customers: the latest PO; multi-PO: all POs so far, summed)."""
     if po is None or po.empty or "indent_id" not in po.columns or "confirmed_at" not in po.columns:
         return []
-    rows = po[po["indent_id"].astype(str) == str(iid)].copy()
+    rows = rowindex.rows(po, ("indent_id",), str, (str(iid),)).copy()
     if rows.empty:
         return []
     rows["_t"] = pd.to_datetime(rows["confirmed_at"], errors="coerce", utc=True)

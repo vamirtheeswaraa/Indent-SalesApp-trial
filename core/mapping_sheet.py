@@ -18,7 +18,7 @@ import re
 
 import pandas as pd
 
-from core import config
+from core import config, rowindex
 
 DEFAULT_ID = "1A2zerkNL46XIlJwaBH2kL5TcaT04b_nfk4TVKG54-nM"
 COMBO_TAB, PARENT_TAB = "Combination 1", "Parent"
@@ -360,10 +360,10 @@ def match_rows(combos: pd.DataFrame, city: str, customer: str, sku_name: str) ->
     """Combination rows of this app SKU (same city + customer only) and how it was matched."""
     if combos is None or combos.empty:
         return pd.DataFrame(), ""
-    same = combos[(combos["city"].map(_k) == _k(city)) & (combos["customer"].map(_k) == _k(customer))]
+    same = rowindex.rows(combos, ("city", "customer"), _k, (_k(city), _k(customer)), keep=True)
     if same.empty:
         return same, ""
-    hit = same[same["our"].map(_k) == _k(sku_name)]
+    hit = rowindex.rows(same, ("our",), _k, (_k(sku_name),))
     if not hit.empty:
         return hit, "same name"
     pf = _app_pfx(sku_name)
