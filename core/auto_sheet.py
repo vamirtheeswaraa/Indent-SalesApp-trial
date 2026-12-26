@@ -231,6 +231,8 @@ NEW_HEAD = [
 # 26 Dec: the dropdown columns of the production tabs: Production Facility, Parent SKU Name, Origin, Variety, Brand,
 # Production prod Classification, Cux Lot Unit
 CHIP_COLS = [1, 3, 4, 5, 6, 12, 16]
+# 26 Dec (user): these take the Mumbai "Manual" colours in every city; the facility (column B) stays the city's own
+CHIP_KINDS = {3: "fruit", 4: "origin", 5: "variety", 6: "brand", 12: "type", 16: "unit"}
 NEW_COLS = len(NEW_HEAD)          # 43: A .. AQ
 NEW_LAST = "AQ"
 NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "tab": "Auto New"},
@@ -458,7 +460,7 @@ def publish_new(backend=None, cities=None) -> str:
                               value_input_option="USER_ENTERED")
                     try:      # 26 Dec (user): a new brand / origin / variety gets a coloured chip of its own
                         from core import auto_style
-                        auto_style.grow_chips(ws.spreadsheet, ws, CHIP_COLS, data)
+                        auto_style.grow_chips(ws.spreadsheet, ws, CHIP_COLS, data, kinds=CHIP_KINDS)
                     except Exception as e:  # noqa: BLE001 - the rows are in; only the new colours are missing
                         print(f"[auto_sheet] {ws.title}: chips not grown ({type(e).__name__}: {str(e)[:150]})",
                               flush=True)

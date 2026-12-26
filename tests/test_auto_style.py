@@ -187,3 +187,17 @@ def test_new_names_get_a_coloured_chip_and_old_colours_stay_26_dec():
     n = len(ss.sent)
     assert sty.grow_chips(ss, ws, [1, 2], rows) == 0 and len(ss.sent) == n      # nothing new: nothing sent, no read
     assert sty.chip_of("Good Farmer")["dropdownStyle"] == sty.chip_of("good  farmer")["dropdownStyle"]
+
+
+def test_common_names_take_the_mumbai_manual_colours_26_dec():
+    """26 Dec (user): 'Unused Vendor Lot' showed yellow in Mumbai "Auto"; common names now take the Mumbai
+    Manual colours in every city (an old colour is put right), other names keep theirs."""
+    from core import auto_style as a
+    old = a.chip_of("Unused Vendor Lot")
+    old["dropdownStyle"]["backgroundColorStyle"] = {"rgbColor": {"red": 1, "green": 0.9, "blue": 0.6}}
+    facility = a.chip_of("R Cold NG PH")
+    out = a.grown([old], ["Unused Vendor Lot", "Returns"], "type")
+    assert a._hexes(out[0])[0] == (10, 83, 168) and out[1]["userEnteredValue"] == "Returns"
+    assert a.grown([facility], ["R Cold NG PH"], "") is None
+    assert a.known_colour("Avocado", "fruit") == a.FRUIT["Avocados"]
+    assert a.grown([a.chip_of("Apple", "fruit")], ["Apple"], "fruit") is None

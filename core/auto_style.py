@@ -21,15 +21,62 @@ YELLOW, BLUE, AMBER, GT, DUMP, CALC, BLACK = ("#ffff00", "#0000ff", "#ffe599", "
                                               "#000000")
 WHITE_TEXT = (BLUE, BLACK)
 
-# (chip colour, text colour), as the production sheets
-FRUIT = {"Apple": ("#ffcfc9", "#b10202"), "Avocados": ("#d4edbc", "#11734b"), "Blueberry": ("#bfe1f6", "#0a53a8"),
-         "Grapes": ("#e6cff2", "#5a3286"), "Grapefruit": ("#ffe5a0", "#473821"), "Kiwi": ("#11734b", "#d4edbc"),
-         "Mandarin": ("#ffc8aa", "#753800"), "Orange": ("#753800", "#ffc8aa"), "Litchi": ("#c6dbe1", "#215a6c"),
-         "Longan": ("#5a3286", "#e5cff2")}
+# (chip colour, text colour). 26 Dec (user: "match the colour palette of the Mumbai sheet ... Manual"): the
+# common names (stock type, fruit, origin, variety, brand, unit) take the colours of the Mumbai "Manual" tab of
+# MUM_Production Actual Master in every city; only the facilities are each city's own.
+FRUIT = {"Apple": ("#dce9cb", "#2c481f"), "Kiwi": ("#ddebff", "#2a3243"), "Mandarin": ("#dbeeef", "#133819"),
+         "Blueberry": ("#c0e1ff", "#3f4170"), "Grapes": ("#bbe1ba", "#3f4528"), "Avocados": ("#bac9e5", "#131d38"),
+         "Lemon": ("#ccddcc", "#20444f"), "Orange": ("#ffc8aa", "#753800"), "Pear": ("#9fbbe6", "#000000"),
+         "Dragon": ("#473822", "#ffe5a0"), "Plum": ("#ffc8aa", "#753800"), "Longan": ("#bfe1f6", "#0a53a8"),
+         "Grape fruit": ("#d4edbc", "#11734b"), "Litchi": ("#bfe1f6", "#0a53a8")}
+ORIGIN = {"Poland": ("#d5deeb", "#383a3c"), "Turkey": ("#ebe6db", "#4c535e"), "Iran": ("#acc6de", "#363f32"),
+          "China": ("#dacdbb", "#444d5f"), "Peru": ("#c6b09a", "#383a3c"), "Tanzania": ("#839397", "#1d2715"),
+          "RSA": ("#ad9a7f", "#2d2d2d"), "Chile": ("#d2dbe9", "#000000"), "SA": ("#ffc8aa", "#753800"),
+          "Thailand": ("#ffcfc9", "#b10202")}
+VARIETY = {"Gala": ("#dbceff", "#423671"), "RD": ("#dbe5ff", "#3e4186"), "Granny": ("#cbe6ff", "#254495"),
+           "-": ("#c7cdff", "#4b3c74"), "Mandarin": ("#b7ccfa", "#433d84"), "Crimson red": ("#a6d3ff", "#363871"),
+           "Shine Muscat": ("#c4beff", "#3a3d80"), "Granny Smith": ("#acb3f7", "#3a2c70"),
+           "Red Globe": ("#ffcfc9", "#b10202"), "Valencia": ("#6db0e4", "#000000"),
+           "Green Beuty": ("#bfe1f6", "#0a53a8"), "kandia": ("#753800", "#ffc8aa"), "Fountain": ("#5a3286", "#e5cff2"),
+           "Packhem": ("#c6dbe1", "#215a6c"), "Star ruby": ("#3d3d3d", "#e5e5e5")}
+BRAND = {"Sunsad": ("#ffd5cc", "#842e2e"), "Seeker": ("#ff9c86", "#6a2723"), "Erikci": ("#e8cff7", "#682b45"),
+         "Farmerkola": ("#ffb7b2", "#751a14"), "White Crate": ("#dcd3ff", "#3a367a"),
+         "Good Farmer": ("#d7b1ee", "#4b1528"), "Beta": ("#eda789", "#6a2516"), "-": ("#df796a", "#44131b"),
+         "Fountain Fresh": ("#da6464", "#271d1b"), "Unifruity": ("#aa5447", "#ffede6"),
+         "Alliance Fruit": ("#f7d097", "#000000"), "Cordillera": ("#ffcfc9", "#b10202"),
+         "Fresh Apple": ("#e6cff2", "#5a3286"), "kandia": ("#753800", "#ffc8aa"), "D.F.T": ("#e6cff2", "#5a3286"),
+         "MINI": ("#bfe1f6", "#0a53a8"), "Red fruit": ("#215a6c", "#c6dbe1"), "Red carate": ("#d4edbc", "#11734b"),
+         "Punchmama": ("#ffc8aa", "#753800"), "Eat fresh": ("#d4edbc", "#11734b"), "De kaur": ("#bfe1f6", "#0a53a8"),
+         "Creatori": ("#ffcfc9", "#b10202"), "Golden Ridge": ("#ffe5a0", "#473821"), "Barff": ("#11734b", "#d4edbc"),
+         "Appolenia": ("#0a53a8", "#bfe0f6"), "Red White Box": ("#ffc8aa", "#753800"),
+         "Avo Africa": ("#bfe1f6", "#0a53a8"), "Green box": ("#ffc8aa", "#753800"), "Phulimax": ("#753800", "#ffc8aa"),
+         "Freudanhoff": ("#215a6c", "#c6dbe1"), "Jabulani": ("#473822", "#ffe5a0"), "Bialski": ("#0a53a8", "#bfe0f6"),
+         "Ana": ("#d4edbc", "#11734b")}
 TYPE = {"Unused Vendor Lot": ("#0a53a8", "#bfe0f6"), "Returns": ("#ffe5a0", "#473821"),
         "MT Ready Leftover": ("#11734b", "#d4edbc")}
 UNIT = {"Pcs": ("#dce9cb", "#2c481f"), "KG": ("#ddebff", "#2a3243"), "Punnets": ("#e6cff2", "#5a3286"),
         "Packs": ("#ffe5a0", "#473821"), "Boxes": ("#c6dbe1", "#215a6c")}
+KINDS = {"type": TYPE, "fruit": FRUIT, "origin": ORIGIN, "variety": VARIETY, "brand": BRAND, "unit": UNIT}
+
+
+def _key(v) -> str:
+    """'Avocado' = 'Avocados', 'Grapefruit' = 'Grape fruit', capitals and spaces ignored."""
+    k = "".join(str(v).split()).casefold()
+    return k[:-1] if k.endswith("s") and len(k) > 3 else k
+
+
+_KNOWN = {kind: {_key(n): c for n, c in d.items()} for kind, d in KINDS.items()}
+
+
+def known_colour(value, kind: str = ""):
+    """The Mumbai colour of a common name (None = not a common name: a facility, a new brand ...)."""
+    for k in ([kind] if kind else list(KINDS)):
+        c = _KNOWN.get(k, {}).get(_key(value))
+        if c:
+            return c
+    return None
+
+
 STATUS = {"Not started": ("#ffcfc9", "#b10202"), "In process": ("#ffe5a0", "#473821"),
           "Submitted": ("#d4edbc", "#11734b"), "Deleted": ("#e6e6e6", "#3d3d3d")}
 FACILITY = [("#b10202", "#ffcfc9"), ("#11734b", "#d4edbc"), ("#0a53a8", "#bfe0f6"), ("#ffe5a0", "#473821"),
@@ -178,21 +225,36 @@ PALETTE = [("#ffcfc9", "#b10202"), ("#d4edbc", "#11734b"), ("#bfe1f6", "#0a53a8"
 _CHIPS: dict = {}          # (spreadsheet id, tab id) -> {column: [the list's values, as Google keeps them]}
 
 
-def chip_of(value: str) -> dict:
-    """One dropdown value with its colour: the same name gets the same colour in every city and tab (capital
-    letters and extra spaces do not matter)."""
+def chip_of(value: str, kind: str = "") -> dict:
+    """One dropdown value with its colour: a common name takes its Mumbai colour; any other name gets one picked
+    from it, the same in every city and tab (capital letters and extra spaces do not matter)."""
     import zlib
-    bg, fg = PALETTE[(zlib.crc32(" ".join(str(value).split()).casefold().encode())) % len(PALETTE)]
+    bg, fg = known_colour(value, kind) or \
+        PALETTE[(zlib.crc32(" ".join(str(value).split()).casefold().encode())) % len(PALETTE)]
     return {"userEnteredValue": str(value),
             "dropdownStyle": {"backgroundColorStyle": _style(bg), "foregroundColorStyle": _style(fg)}}
 
 
-def grown(existing: list, values) -> list | None:
-    """The list with the names it lacks added at its end (None = nothing to add). What is there stays as it is."""
+def grown(existing: list, values, kind: str = "") -> list | None:
+    """The list with the names it lacks added at its end (None = nothing to change). With a `kind`, a common name
+    already there whose colour is not its Mumbai colour is given it (26 Dec); other names keep theirs."""
     have = {str(v.get("userEnteredValue")) for v in existing or []}
     new = [v for v in dict.fromkeys(str(x).strip() for x in values if str(x if x is not None else "").strip())
            if v not in have]
-    return [*(existing or []), *(chip_of(v) for v in new)] if new else None
+    out, changed = [], False
+    for v in existing or []:
+        want = chip_of(v.get("userEnteredValue"), kind) if kind and known_colour(v.get("userEnteredValue"), kind) \
+            else None
+        if want and _hexes(v) != _hexes(want):
+            v, changed = want, True
+        out.append(v)
+    return [*out, *(chip_of(v, kind) for v in new)] if (new or changed) else None
+
+
+def _hexes(v: dict) -> tuple:
+    st = v.get("dropdownStyle") or {}
+    return tuple(tuple(round(float((st.get(k) or {}).get("rgbColor", {}).get(c, 0)) * 255)
+                       for c in ("red", "green", "blue")) for k in ("backgroundColorStyle", "foregroundColorStyle"))
 
 
 def _lists(ss, ws, columns: list[int]) -> dict:
@@ -210,7 +272,8 @@ def _lists(ss, ws, columns: list[int]) -> dict:
     return out
 
 
-def grow_chips(ss, ws, columns: list[int], rows: list, base: dict | None = None) -> int:
+def grow_chips(ss, ws, columns: list[int], rows: list, base: dict | None = None,
+               kinds: dict | None = None) -> int:
     """Add the names just written to the dropdowns of `columns` (0-based). `base` = the lists when the app itself
     made them (no read). A column whose dropdown is not a plain list (e.g. a range) is left alone. Returns how many
     columns were changed; never touches a cell's value."""
@@ -221,7 +284,7 @@ def grow_chips(ss, ws, columns: list[int], rows: list, base: dict | None = None)
     for i in columns:
         if known.get(i) is None:
             continue
-        more = grown(known[i], (r[i] for r in rows if i < len(r)))
+        more = grown(known[i], (r[i] for r in rows if i < len(r)), (kinds or {}).get(i, ""))
         if more:
             new[i] = more
             out.append({"setDataValidation": {
@@ -247,7 +310,8 @@ def _app_email(ss) -> str:
         return ""
 
 
-STAMP = "MT Indent look 2"      # 26 Dec: kept as the note of A1; a tab without it gets its look again
+STAMP = "MT Indent look 3"      # 26 Dec: kept as the note of A1; a tab without it gets its look again
+# (look 3, 26 Dec evening: the Mumbai "Manual" chip colours, so every "Auto Returns" tab is re-coloured once)
 
 
 def _send(ss, requests: list, waits=(2, 4, 8)) -> None:
