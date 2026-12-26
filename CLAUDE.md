@@ -1723,3 +1723,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the same heading with one row per item on a table and what the old Production Detail Process holds (Cux lot, MT,
   left over, GT, dump, used kg, efficiency, sum check, status, comment; `earlier_process` -> `p2.track_rows`).
   Both are **read only** (nothing is written, no conversion into the new tabs); nothing shows on days without old lots.
+
+### 26 Dec 10 AM (user, live + trial): Pune facility "Pune Virtual"
+
+- **PTP Pune** facilities: **Waykar** (default) and **Pune Virtual** (`config.facilities` default; with a store step,
+  not a direct facility). A `facilities` secret, if set, wins over this default.

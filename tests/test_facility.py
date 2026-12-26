@@ -39,7 +39,7 @@ def test_cux_city_lists_25_dec():
 
 def test_pune_facility_25_dec():
     from core import config
-    assert config.facilities("PTP Pune") == ["Waykar"]
+    assert config.facilities("PTP Pune") == ["Waykar", "Pune Virtual"]     # 26 Dec (user): Pune Virtual added
     assert config.facilities("PTP Coimbatore") == ["Sulur"]
 
 

@@ -459,7 +459,7 @@ def facilities(city: str) -> list[str]:
                          "Chennai": ["PTP_Kern", "PTP_Packhouse"],   # Chennai dispatch facilities: user 12 Dec
                          "Delhi": ["DS Cold Packhouse", "DS Cold Primary"],   # Delhi: user 14 Dec (Primary added 14 Dec night)
                          "Hyderabad": ["Packhouse", "DP World", "Bulk Facility", "SL Veggies"],   # Hyderabad: user 15 Dec
-                         "Pune": ["Waykar"],   # Pune: user 25 Dec
+                         "Pune": ["Waykar", "Pune Virtual"],   # Pune: user 25 Dec; Pune Virtual 26 Dec
                          "Coimbatore": ["Sulur"]})   # Coimbatore: user 25 Dec
     try:
         items = dict(v).items()
