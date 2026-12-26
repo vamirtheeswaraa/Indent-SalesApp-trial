@@ -136,6 +136,13 @@ def delivery_bounds(keep: str | None = None) -> tuple[date, date]:
     return lo, hi
 
 
+def default_day(days: list[str]) -> str:
+    """The delivery day a new indent opens on: today, from 8 PM tomorrow (`config.next_day_from_hour`)."""
+    now = config.now_ist()
+    want = now.date() + timedelta(days=1 if now.hour >= config.next_day_from_hour() else 0)
+    return next((x for x in days if x >= want.isoformat()), days[-1] if days else "")
+
+
 def date_allowed(delivery_date: str, keep: str | None = None, customer: str = "") -> bool:
     """T or T+1, and not after that date's cutoff (11 PM). A correction
     may keep its own date (its cutoff is checked separately)."""
@@ -1141,7 +1148,7 @@ def po_vs_indent(lines: list[IndentLine], info: dict, item_map: dict | None = No
     return out
 
 
-__all__ = ["find_duplicate", "DuplicateError", "edit_deadline", "can_edit", "deadline_text", "delivery_bounds", "date_allowed", "created_at", "CutoffError", "read_lines", "current_rows", "summary", "versions", "snapshot", "validate",
+__all__ = ["find_duplicate", "DuplicateError", "edit_deadline", "can_edit", "deadline_text", "delivery_bounds", "default_day", "date_allowed", "created_at", "CutoffError", "read_lines", "current_rows", "summary", "versions", "snapshot", "validate",
            "submit_new", "submit_update", "freeze", "lock", "end_pos", "po_info", "po_vs_indent", "is_multi_po", "po_window", "can_add_po", "remove_po", "replace_po", "live_pos",
            "next_indent_id", "build_rows",
            "ConflictError", "FrozenError", "NothingChangedError", "fmt_num"]

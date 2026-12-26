@@ -283,6 +283,9 @@ def _new_party_box(hdr, m: Masters) -> None:
         st.markdown(_preview_html(hdr, name), unsafe_allow_html=True)
 
 
+AUTO_DAY = "delivery_day_auto"     # the delivery day the app chose itself
+
+
 def typed_store(city: str) -> bool:
     """Mumbai (25 Nov): the store is typed, not picked from the Customer List."""
     return " ".join(str(city or "").split()).casefold() in config.typed_store_cities()
@@ -359,6 +362,8 @@ def _on_pick(key: str, field: str) -> None:
     if new == old:
         return
     state.set_header_field(field, new)
+    if field == "delivery_date":
+        st.session_state.pop(AUTO_DAY, None)      # picked by the user: it stays
     if field == "city":
         state.set_header_field("facility", "")
         state.set_header_field("customer_city", "")
@@ -426,8 +431,15 @@ def render(m: Masters) -> bool:
             if hdr.delivery_date and hdr.delivery_date not in days:
                 state.set_header_field("delivery_date", "")
                 hdr = state.header()
-            if not hdr.delivery_date and days and ind["mode"] != "edit":
-                state.set_header_field("delivery_date", next((x for x in days if x >= config.now_ist().date().isoformat()), days[0]))   # first open day, ready to use
+            # 26 Dec (user): from 8 PM a new indent opens on tomorrow. A day the app chose moves with the clock until a
+            # store is picked; a day the user picked, or an indent already being filled, keeps its day.
+            want = indents.default_day(days)
+            auto = hdr.delivery_date and st.session_state.get(AUTO_DAY) == hdr.delivery_date and not hdr.store
+            if want and (not hdr.delivery_date or (auto and hdr.delivery_date != want)):
+                if hdr.delivery_date:
+                    _bump()
+                state.set_header_field("delivery_date", want)
+                st.session_state[AUTO_DAY] = want
                 hdr = state.header()
             k = _k("day")
             st.segmented_control("Delivery date", days, default=hdr.delivery_date or None, key=k,
@@ -436,6 +448,15 @@ def render(m: Masters) -> bool:
             if today.isoformat() not in days:
                 st.caption(f"Orders for today closed at {indents.deadline_text(today.isoformat())[-8:]}. "
                            "Next delivery day is shown.")
+            elif config.now_ist().hour >= config.next_day_from_hour():
+                h = config.next_day_from_hour()
+                clock = f"{h % 12 or 12} {'PM' if h >= 12 else 'AM'}"
+                if hdr.delivery_date == today.isoformat():
+                    st.warning(f"This indent is for **today, {_fmt_day(hdr.delivery_date)}**. After {clock}, orders are "
+                               "normally for the next day.")
+                else:
+                    st.caption(f"After {clock}, new indents open on the next day. For today, pick "
+                               f"{_fmt_day(today.isoformat())} (open until {indents.deadline_text(today.isoformat())[-8:]}).")
 
             # 2. City (only asked when the user has more than one)
             cities = _my_cities(m)

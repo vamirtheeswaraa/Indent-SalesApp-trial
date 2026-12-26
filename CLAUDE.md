@@ -1742,3 +1742,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `auto_style.add_who`). Entered = the lot's first entry; updated = the newest of a Production Detail save, a correction
   on Inventory Taken, and boxes added later to the same lot; blank when never updated. The app adds the columns itself.
   "Manual" tabs and the hidden "Auto Production Summary" are not touched. A deleted vendor lot still leaves these tabs.
+
+### 26 Dec 1:30 PM (user, live + trial): from 8 PM a new indent opens on tomorrow's date
+
+- **Create indent's Delivery date starts on tomorrow from 8 PM** (`indents.default_day`, secret `next_day_from_hour`,
+  default 20; user may move it to 19). **Today can still be picked until 11 PM** (cutoff unchanged); then an amber line
+  says the indent is for today. A day the app chose moves with the clock only until a store is picked; a day the user
+  picked, or an indent already being filled, keeps its day (`delivery.AUTO_DAY`). Tests `tests/test_next_day.py`.

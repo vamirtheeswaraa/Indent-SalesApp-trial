@@ -176,7 +176,7 @@ def lock(sheet_id: int, editors: list[str]) -> list[dict]:
 
 def _app_email(ss) -> str:
     try:
-        return str(ss.client.http_client.auth.service_account_email or "")
+        return str(ss.client.auth.service_account_email or "")
     except AttributeError:
         return ""
 

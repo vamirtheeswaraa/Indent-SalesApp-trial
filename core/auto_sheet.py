@@ -333,11 +333,11 @@ def who_cells(it: dict, saved: dict | None, names: dict) -> list:
         if email not in names:
             names[email] = who.name_of(email) if email else ""
         return names[email]
-    entered = sorted(t for t in it.get("stamps") or [] if t[0])
+    real = lambda ts: [t for t in ts or [] if str(t[0])[:1].isdigit()]  # noqa: E731  (a blank can come as "nan")
+    entered = sorted(real(it.get("stamps")))
     first = entered[0] if entered else ("", "")
-    later = entered[1:] + [t for t in it.get("changes") or [] if t[0]]
-    if saved and saved.get("saved_at"):
-        later.append((str(saved["saved_at"]), str(saved.get("saved_by") or "")))
+    later = entered[1:] + real(it.get("changes"))
+    later += real([(str((saved or {}).get("saved_at") or ""), str((saved or {}).get("saved_by") or ""))])
     last = max(later, default=("", ""))
     return [serial(first[0]), name(first[1]), serial(last[0]), name(last[1])]
 

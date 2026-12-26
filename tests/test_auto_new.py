@@ -110,6 +110,13 @@ def test_who_and_when_at_the_end():
     assert c[0] == serial("2026-12-11T08:00:00") and c[2] == serial("2026-12-11T12:00:00") and c[3] == "Ravi"
 
 
+def test_a_blank_stamp_is_never_shown_as_nan():
+    it = {"stamps": [("2026-12-11T09:00:00", "a@x.com")], "changes": [("nan", "nan")]}
+    assert a.who_cells(it, None, {})[2:] == ["", ""]
+    c = a.who_cells(it, {"saved_at": "2026-12-11T12:00:00", "saved_by": "ravi@x.com"}, {})
+    assert c[3] == "Ravi"
+
+
 def test_only_the_four_new_columns_are_styled():
     from core import auto_style
 

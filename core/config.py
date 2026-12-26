@@ -163,6 +163,15 @@ def edit_cutoff_hour() -> int:
         return 23
 
 
+def next_day_from_hour() -> int:
+    """26 Dec (user): from this hour (IST, default 8 PM) a new indent opens on tomorrow's date; today can still be
+    picked until its cutoff (11 PM). Secret `next_day_from_hour`; 24 = never."""
+    try:
+        return min(24, max(0, int(get("next_day_from_hour", 20))))
+    except (TypeError, ValueError):
+        return 20
+
+
 def customer_cutoff_hours() -> dict[str, int]:
     """Per-customer edit cutoff hour on the delivery day (IST), overriding
     `edit_cutoff_hour`. Default: none (every customer, Zepto too, closes at
