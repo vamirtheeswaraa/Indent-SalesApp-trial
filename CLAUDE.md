@@ -1866,7 +1866,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   {fruit: {origin: n}}): filled in on Inventory Taken (can be changed) and used for lots saved without Pcs/box
   (`_fill_pcs`, on read; the sheet rows are not changed). Other origins are typed by hand until the user gives numbers.
 
-### 26 Dec 8:40 PM (user: "let's work on the trial for now"): less processor use (TRIAL only until the user says so)
+### 26 Dec 8:40 PM (user: "let's work on the trial for now"): less processor use (live since 27 Dec 4 AM)
 
 - Streamlit throttled the live app on 26 Dec for **processor** use (not memory). Measured with the live data: after every
   indent / PO save (at most once a minute) the background rebuild of Indent_vs_PO + the ops trackers took ~13 s of
@@ -1881,7 +1881,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Checked on the live data (11,711 rows): 15 outputs identical before / after. Rebuild 5.4 -> 0.4 s; Access 3.2 -> 0.6 s;
   Production, Batching, Tracker about half. Tests `tests/test_speed_26_dec.py`. No screen or number changes.
 
-### 27 Dec (user-approved previews, TRIAL first): Production Summary look, dates, Returns tab; Lot summary per delivery point
+### 27 Dec (user-approved previews, live + trial since 4 AM): Production Summary look, dates, Returns tab; Lot summary per delivery point
 
 - **Production Summary** (`pages_src/processed2.py`): tabs **Category efficiency (first), Production tracker, Returns & MT
   Leftover** (new: the city's `prod_v3.returns_rows` for the chosen dates, deleted lines left out). Tables drawn by
@@ -1893,10 +1893,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Lot summary** (Production sheet, PDF, Excel): one column per **customer + delivery point** ("Swiggy" over "WH1",
   `lot_summary.point_col`, equal widths) and **Remarks** last (`note_of`: the words after the spec, each once).
 - Longan customer packs **100gm, 110gm** (`prod_v3.CUSTOMER_LOTS`).
-- **27 Dec 3:45 AM (user, trial): Production estimate PDF, Lot summary** (`core/lot_pdf.py`, tests `tests/test_lot_pdf.py`; the PAGE
+- **27 Dec 3:45 AM (user, live + trial): Production estimate PDF, Lot summary** (`core/lot_pdf.py`, tests `tests/test_lot_pdf.py`; the PAGE
   and the Excel are not changed). **Always ONE table** (user, 27 Dec 3:50 AM: "multiple tables
   don't work", smaller text is fine): 8 pt text shrinks only as far as the page width needs, and a little more (not under 5.5 pt)
   when that puts all rows on one page; long specs / remarks / totals wrap. One-line heads: `short_point` ("SW1", "Zep-Cho", "Zom-BLR7"; a point that says nothing = the customer's name;
   never two alike, `_unique`), `short_facility` ("Cheem", "Fusion"), "Lot"; Country on one line ("Brazil, Chile +8", RSA, NZ).
+  The customer tables follow on the next page, as before.
   What the short names mean is written under the title. A new customer's code: `CODES`. Page numbers on the PDF.
 - **Production sheet and Batching sheet: Delivery date, Dispatch City, Facility in one row** (`production._filtered`; wraps on a phone).

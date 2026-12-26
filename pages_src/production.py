@@ -382,7 +382,7 @@ def _sku_opts(m, data, opts_fn):
     seen: dict = {}
 
     def one(r):
-        key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety"))
+        key = tuple(str(r.get(k, "")) for k in ("city", "customer", "customer_sku_name", "parent_sku", "variety", "remarks"))
         if key not in seen:
             seen[key] = opts_fn(m, data, r)
         return seen[key]
