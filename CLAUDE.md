@@ -1851,3 +1851,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   delete it, only the file's owner (Sharath).
 - "Auto Returns" in Chennai was marked as styled but had no dropdowns: the app now asks the sheet whether the dropdowns are
   really there (`auto_style.has_chips`) and puts them on again when not.
+  really there (`auto_style.has_chips`) and puts them on again when not.
+
+### 26 Dec 7:15 PM (user: "Needs Pcs/box" on a Bangalore Mandarin, live + trial)
+
+- A vendor lot sized in mm (Mandarin 55 / 60 / 65mm) had no place to type Pcs/box: Inventory Taken said "Kg only", then
+  Production Detail could not turn 1PC / 2PC / 3PC packs into kg. Now **Inventory Taken** asks "Pcs/box (needed for PC packs)",
+  optional, for fruit that has PC packs (`prod_v3.sold_in_pieces`), and **Production Detail** shows a yellow box "How many
+  pieces are in one box" as soon as a PC pack is chosen on a lot without it (`_pcs_fix`; saved on the lot). Grapes, Longan ...
+  stay "Kg only". No default count: the user has not given one per size.

@@ -308,6 +308,10 @@ def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab,
             d = old.pr_default_pcs(parent)
             pcs = int(r2[1].number_input(f"Pcs/{bw}", min_value=0, step=1, value=int(d) if d else None,
                                          key=f"{k}_pcs_{origin}_{variety}_{size}", placeholder=f"Pieces in a {bw}") or 0)
+        elif v3.sold_in_pieces(parent):     # 26 Dec: Mandarin 55mm ...: 1PC / 2PC packs need the count
+            pcs = int(r2[1].number_input(f"Pcs/{bw} (needed for PC packs)", min_value=0, step=1, value=None,
+                                         key=f"{k}_pcs_{origin}_{variety}_{size}",
+                                         placeholder=f"Pieces in a {bw}") or 0)
         else:
             r2[1].markdown(f"<div class='pa-l'>Pcs/{bw}</div><div class='pa-ro'>Kg only</div>", unsafe_allow_html=True)
         st.markdown(old._sec(6, f"Assign {bw} to grading executive"), unsafe_allow_html=True)
@@ -506,7 +510,7 @@ def _process_cards(user: User, m, rows: list[dict], saved: dict) -> None:
                 st.rerun(scope="fragment")
             if on:
                 if stock == v3.VENDOR:
-                    _vendor_body(r, e, eid, m)
+                    _vendor_body(r, e, eid, m, user)
                 else:
                     _pack_body(r, e, eid, m)
                 _sum_and_buttons(r, e, eid, user)
@@ -636,7 +640,32 @@ def _pack_body(r: dict, e: dict, eid: str, m) -> None:
             st.caption("Nothing came back on this line.")
 
 
-def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
+def _pcs_fix(r: dict, eid: str, bw: str, user: User) -> None:
+    """26 Dec: a lot saved without Pcs/box (Mandarin in mm) that is packed in pieces: type the count here, it is
+    saved on the lot (as the earlier page did for Kiwi)."""
+    with st.container(key=f"v3pcs_{eid}", border=True):
+        st.markdown(f"<div style='color:#92400E;font-weight:600'>How many pieces are in one {bw} "
+                    f"({v3.num(r.get('box_kg')):g} kg)? Needed to turn PC packs into kg.</div>", unsafe_allow_html=True)
+        c = st.columns([1.2, 1, 2], vertical_alignment="bottom")
+        n = c[0].number_input(f"Pcs/{bw}", min_value=0, step=1, value=None, placeholder=f"Pieces in a {bw}",
+                              key=f"v3p_{eid}_pcsfix")
+        if c[1].button(f"Save Pcs/{bw}", key=f"v3p_{eid}_pcsgo", type="primary", width="stretch"):
+            if not n:
+                st.toast(f"Type the pieces in one {bw} first.", icon="⚠️")
+                return
+            try:
+                done = v3.change_lines(get_backend(), {eid: {"pcs_per_box": int(n)}}, user.email)
+            except SheetError as err:
+                st.error(f"Not saved: {err}")
+                return
+            if done:
+                st.session_state["v3p_open"] = eid
+                common.flash("success", f"Saved {int(n)} pcs per {bw} on table {v3._t(r.get('table_no'))}.")
+                st.rerun()
+            st.error("Could not find this lot in the sheet. Press Refresh and try again.")
+
+
+def _vendor_body(r: dict, e: dict, eid: str, m, user: User) -> None:
     """25 Dec (user): the same look as Production Detail Process."""
     d = e["detail"]
     d.setdefault("rows", [{"pack": "", "n": None}])
@@ -679,6 +708,8 @@ def _vendor_body(r: dict, e: dict, eid: str, m) -> None:
                         for sfx in ("_p", "_n"):
                             st.session_state.pop(f"{k}{sfx}", None)
                         st.rerun(scope="fragment")
+            if a and not pcs and any(v3.pack_info(x["pack"])[0] == "pcs" for x in d["rows"] if x.get("pack")):
+                _pcs_fix(r, eid, bw, user)
             ready = all(x.get("pack") for x in d["rows"])
             with st.container(key=f"p2add_{eid}"):
                 if st.button("＋ Add customer lot", key=f"v3p_{eid}_radd", width="stretch", disabled=not ready,

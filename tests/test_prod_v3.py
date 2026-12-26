@@ -186,3 +186,12 @@ def test_earlier_pages_entries_show_on_the_new_pages():
     assert done.iloc[0]["Table"] == "Table 1" and float(done.iloc[0]["Boxes"]) == 5
     assert page.earlier_process(lots, pd.DataFrame(), "2026-12-26", "PTP Bangalore").empty
     assert page.earlier_process(None, None, "2026-12-25", "PTP Bangalore").empty
+
+
+def test_mandarin_in_mm_needs_the_pieces_per_box_26_dec():
+    """A 9 kg box of 65mm Mandarin saved without Pcs/box could not be packed as 2PC ('Needs Pcs/box')."""
+    line = {"stock_type": v3.VENDOR, "parent_sku": "Mandarin", "box_kg": 9, "boxes_moved": 4}
+    assert v3.mt_kg(line, "2PC", 140) is None
+    assert abs(v3.mt_kg({**line, "pcs_per_box": 90}, "2PC", 140) - 28) < 1e-9
+    assert v3.sold_in_pieces("Mandarin") and v3.sold_in_pieces("Apple")
+    assert not v3.sold_in_pieces("Grapes") and not v3.sold_in_pieces("Longan")

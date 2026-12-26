@@ -149,6 +149,11 @@ def customer_packs(sku: pd.DataFrame, city: str, parent: str) -> list[str]:
     return sort_packs(out)
 
 
+def sold_in_pieces(parent: str) -> bool:
+    """Is the fruit packed in PC packs? Then a vendor lot needs its pieces per box (26 Dec)."""
+    return any(pack_info(p)[0] == "pcs" for p in customer_lots(parent))
+
+
 def box_unit(parent) -> str:
     """25 Dec (user): a customer pack that is a whole box / tray: Avocado trays are counted in pieces, boxes in kg."""
     return "pcs" if box_pack(parent) == "1Tray" else "kg"
