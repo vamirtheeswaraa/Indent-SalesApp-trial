@@ -1,4 +1,4 @@
-"""27 Dec (user): the lot summary PDF: short one-line heads, readable size, split by the number of delivery points."""
+"""27 Dec (user): the lot summary PDF: short one-line heads, always ONE table: the text shrinks to fit."""
 import pandas as pd
 
 from core import lot_pdf
@@ -20,14 +20,6 @@ def test_short_names_never_clash():
     assert len(set(got.values())) == len(names)
 
 
-def test_split_by_room():
-    assert lot_pdf.split(["a"] * 4, 80, 100, 150, 60, 20) == [4]
-    got = lot_pdf.split(["a", "b", "b", "c", "c", "d", "e"], 40, 100, 150, 60, 20)
-    assert sum(got) == 7 and len(got) == 2 and got[0] <= 5 and got[1] <= 3
-    big = lot_pdf.split([str(i) for i in range(24)], 40, 160, 180, 40, 17)
-    assert sum(big) == 24 and big[0] <= 9 and big[-1] <= 2
-
-
 def test_pdf_keeps_every_number_and_the_table():
     from pages_src.production import _estimate_pdf
     pts = [f"Zepto\nStore{i}" for i in range(14)]
@@ -45,8 +37,9 @@ def test_pdf_keeps_every_number_and_the_table():
     import pdfplumber
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         text = "\n".join(p.extract_text() for p in pdf.pages)
-        first = pdf.pages[0].extract_text()
-        assert min(c["size"] for p in pdf.pages for c in p.chars) >= 7.4
-    assert "what to make" in first and "9,891 pcs" in first and "83 Box" in first and "foam" in first   # needed first
-    assert "packs per customer" in text
+        assert len(pdf.pages) == 1
+        assert min(c["size"] for c in pdf.pages[0].chars) >= 5.5
+        assert max(c["x1"] for c in pdf.pages[0].chars) <= pdf.pages[0].width - 8 / 25.4 * 72 + 0.5
+    assert " part " not in text and text.count("Remarks") == 1                 # one table (user, 27 Dec)
+    assert "9,891 pcs" in text and "83 Box" in text and "foam" in text
     assert all(str(700 + i) in text for i in range(14))

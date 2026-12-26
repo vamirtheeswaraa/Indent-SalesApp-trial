@@ -1894,9 +1894,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `lot_summary.point_col`, equal widths) and **Remarks** last (`note_of`: the words after the spec, each once).
 - Longan customer packs **100gm, 110gm** (`prod_v3.CUSTOMER_LOTS`).
 - **27 Dec 3:45 AM (user, trial): Production estimate PDF, Lot summary** (`core/lot_pdf.py`, tests `tests/test_lot_pdf.py`; the PAGE
-  and the Excel are not changed). Text stays 8 pt; the table is split into parts by how many delivery points fit (`split`):
-  few points = one table; else **part 1 "what to make"** (Facility ... Country, Total packs, Need, Boxes, Remarks: user, needed
-  first) and **part 2+ "packs per customer"** (delivery points + Total packs, about 11 a part). One-line heads: `short_point` ("SW1", "Zep-Cho", "Zom-BLR7"; a point that says nothing = the customer's name;
+  and the Excel are not changed). **Always ONE table** (user, 27 Dec 3:50 AM: "multiple tables
+  don't work", smaller text is fine): 8 pt text shrinks only as far as the page width needs, and a little more (not under 5.5 pt)
+  when that puts all rows on one page; long specs / remarks / totals wrap. One-line heads: `short_point` ("SW1", "Zep-Cho", "Zom-BLR7"; a point that says nothing = the customer's name;
   never two alike, `_unique`), `short_facility` ("Cheem", "Fusion"), "Lot"; Country on one line ("Brazil, Chile +8", RSA, NZ).
-  What the short names mean is written under each part's title. A new customer's code: `CODES`. Page numbers on the PDF.
+  What the short names mean is written under the title. A new customer's code: `CODES`. Page numbers on the PDF.
 - **Production sheet and Batching sheet: Delivery date, Dispatch City, Facility in one row** (`production._filtered`; wraps on a phone).

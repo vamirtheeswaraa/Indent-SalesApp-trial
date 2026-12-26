@@ -283,7 +283,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
         return s.encode("latin-1", "replace").decode("latin-1")
 
     class _Pdf(FPDF):
-        def footer(self):                        # 27 Dec: page numbers (a split lot summary runs over several pages)
+        def footer(self):                        # 27 Dec: page numbers
             self.set_y(-7)
             self.set_font("Helvetica", "", 7.5)
             self.set_text_color(120, 120, 120)
@@ -301,7 +301,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
     pdf.cell(0, 4.5, t(label), align="L", new_x="LMARGIN", new_y="NEXT")
     from core import lot_pdf
     for n_sec, (head, sub, df) in enumerate(sections):
-        if "Total packs" in df.columns:          # 27 Dec (user): the lot summary keeps a readable size and is split
+        if "Total packs" in df.columns:          # 27 Dec (user): the lot summary has short names and its own look
             lot_pdf.draw(pdf, t, head, sub, df, head.split(" · ")[-1])
             if n_sec + 1 < len(sections):
                 pdf.add_page()

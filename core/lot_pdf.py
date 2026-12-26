@@ -1,25 +1,26 @@
-"""27 Dec (user): the Lot summary in the Production estimate PDF at a comfortable size, however many delivery points.
+"""27 Dec (user): the Lot summary in the Production estimate PDF: ONE table, however many delivery points.
 
-The text is never shrunk to make the table fit (8 pt). Heads are one line: short names for the delivery points ("SW1",
-"Zep-Cho", `short_point`) and facilities ("Cheem", `short_facility`), written out under the title of each part; Lot;
-Country cut to what fits ("Brazil, Chile +7"; the page and the Excel have all of them). The page itself is not changed.
-Few points: one table. More: part 1 = what to make (Facility ... Country, Total packs, Need, Boxes / Trays, Remarks; user:
-these are needed first), the next part(s) = packs per customer (No., Facility, Parent SKU, Variety, Lot, Spec, the
-delivery points, Total packs). How many customer parts is worked out from the widths (`split`), a customer's points
-stay together when they can, and the pages of every part break at the same rows."""
+The text starts at 8 pt and gets smaller only as far as the table needs to fit the page width (user: "multiple tables
+don't work", the smaller text is fine); a bit smaller still (never under ONE_PAGE) when that puts all rows on one page.
+Heads are one line: short names for the delivery points ("SW1", "Zep-Cho", `short_point`) and facilities ("Cheem",
+`short_facility`), written out under the title; Lot; Country cut to what fits ("Brazil, Chile +7"; the page and the Excel
+have all of them). The page itself is not changed."""
 from __future__ import annotations
 
 import re
 
-SIZE = 8.0                     # pt, body and heads
-LINE = 3.7                     # mm, one line of text
-PAD = 1.3                      # mm, left / right in a cell
-HEAD_PAD = 0.7                 # the same for the customer names
-POINT_MIN, POINT_MAX = 14.0, 21.0      # mm, a delivery-point column (all the same width in a part)
+SIZE = 8.0                     # pt, body and heads at full size; the sizes in mm below go down with it
+SMALLEST = 3.0                 # pt, only so that the search ends
+ONE_PAGE = 5.5                 # pt, not smaller than this just to save a page
+LINE = 3.3                     # mm, one line of text
+PAD = 0.9                      # mm, left / right in a cell
+HEAD_PAD = 0.5                 # the same for the customer names
+POINT_MAX = 21.0               # mm, a delivery-point column (all the same width)
 KEYS = ["No.", "Facility", "Parent SKU", "Variety", "Lot", "Spec", "Country"]
 ENDS = ["Total packs", "Need", "≈ Boxes / Trays", "Remarks"]
-WRAP = {"Spec": 26.0, "Need": 33.0, "≈ Boxes / Trays": 26.0, "Remarks": 52.0}      # widest before a second line, mm
-COUNTRY = 27.0                 # mm, one line
+WRAP = {"Spec": 19.0, "Need": 21.0, "≈ Boxes / Trays": 17.0, "Remarks": 34.0}      # widest before a second line, mm
+TWO_LINES = ("Total packs", "≈ Boxes / Trays")      # these heads may take a second line
+COUNTRY = 23.5                 # mm, one line
 GREEN, HEAD, HEAD_TEXT = (28, 107, 73), (234, 243, 222), (39, 80, 10)
 LINES, INK, BLUE, BLUE_TEXT = (190, 200, 180), (30, 30, 30), (230, 241, 251), (12, 68, 124)
 TOTAL, RED = (240, 243, 236), (180, 35, 24)
@@ -99,35 +100,6 @@ def fit(pdf, text: str, width: float) -> str:
     return str(text)
 
 
-def split(customers: list[str], room_one: float, room_first: float, room_mid: float, room_last: float,
-          col: float) -> list[int]:
-    """How many delivery points go in each part, for columns `col` mm wide and the room each kind of part has for
-    them. One part when all fit; else the fewest parts, as even as possible, not cutting a customer in two when
-    another way is as short. `customers` = the customer of each point, in order."""
-    n = len(customers)
-    if n * col <= room_one + 1e-6:
-        return [n]
-    cap = lambda k, parts: max(1, int(((room_first if k == 0 else room_last if k == parts - 1 else room_mid)  # noqa: E731
-                                       + 1e-6) // col))
-    parts = 2
-    while sum(cap(k, parts) for k in range(parts)) < n:
-        parts += 1
-    best = {(0, 0): (0.0, [])}
-    for k in range(parts):
-        for i in range(n + 1):
-            if (k, i) not in best:
-                continue
-            cost, sizes = best[(k, i)]
-            c = cap(k, parts)
-            for take in range(1, min(c, n - i) + 1):
-                j = i + take
-                cut = 1.0 if j < n and customers[j - 1] == customers[j] else 0.0
-                new = cost + (take / c) ** 2 + 2 * cut
-                if (k + 1, j) not in best or new < best[(k + 1, j)][0] - 1e-9:
-                    best[(k + 1, j)] = (new, sizes + [take])
-    return best[(parts, n)][1]
-
-
 def _words(text: str) -> list[str]:
     """The pieces a line may break between: words, and after a '_' ('RoomWF_PTP')."""
     return str(text).replace("_", "_ ").split()
@@ -162,61 +134,45 @@ def wrap(pdf, text: str, width: float) -> list[str]:
     return out
 
 
-def _parts(pdf, df, t, full: float, names: dict) -> list[list[tuple[str, float]]]:
-    """[[(column, width mm)]]: the columns of each part."""
+def _columns(pdf, df, t, full: float, k: float) -> list[tuple[str, float]] | None:
+    """[(column, width mm)] with the text at SIZE * k, or None when that is wider than the page."""
     cols = list(df.columns)
     keys = [c for c in KEYS if c in cols]
     ends = [c for c in ENDS if c in cols]
     pts = [c for c in cols if c not in keys and c not in ends]
 
-    def width(c, values, most=None):
-        pdf.set_font("Helvetica", "B", SIZE)
-        head = max(pdf.get_string_width(x) for x in [t(c)])
-        body = max((pdf.get_string_width(t(v)) for v in values), default=0)
-        word = max((pdf.get_string_width(x) for v in values for x in t(v).split()), default=0)
-        w = max(head, body if most is None else min(body, max(word if word < most else 0, most)))
-        return w + 2 * PAD + 0.6
-    # a fruit's total ("Total Dragon Fruit") may run into the empty Variety cell, so it does not widen Parent SKU
-    own = df[~df["Parent SKU"].astype(str).str.startswith("Total ")]
-    w = {c: width(c, own[c] if c == "Parent SKU" else df[c], WRAP.get(c)) for c in keys + ends}
-    if "Country" in w:
-        w["Country"] = min(w["Country"], COUNTRY)
-    pdf.set_font("Helvetica", "B", SIZE)
-    longest = max((pdf.get_string_width(x) for c in pts for x in _words(t(c))), default=0) + 2 * HEAD_PAD + 0.6
-    values = max((pdf.get_string_width(t(v)) for c in pts for v in df[c]), default=0) + 2 * PAD + 0.6
-    col = max(POINT_MIN, min(POINT_MAX, longest), values)
-    k_all, e_all = sum(w[c] for c in keys), sum(w[c] for c in ends)
-    give = max(0.0, w.get("Remarks", 0) - 38.0)               # the remarks may take a second line to stay in one table
-    if k_all + e_all + len(pts) * col <= full + give:
-        w["Remarks"] = w.get("Remarks", 0) - max(0.0, k_all + e_all + len(pts) * col - full)
-        return [_spread([(c, w[c]) for c in keys] + [(c, col) for c in pts] + [(c, w[c]) for c in ends], set(pts), full)]
-    owner = [names.get(c, c) for c in pts]
-    rep = [c for c in keys if c != "Country"]
-    tail = [c for c in ends if c == "Total packs"]
+    def widest(texts, style=""):
+        pdf.set_font("Helvetica", style, SIZE * k)
+        return max((pdf.get_string_width(x) for x in texts), default=0)
+    tot = df["Parent SKU"].astype(str).str.startswith("Total ")
 
-    def sized(cols):
-        room = full - sum(w[c] for c in cols)
-        return split(owner, room, room, room, room, col)
-    sizes = sized(rep + tail)
-    # Facility, then Total packs, are left out here when that saves a whole part (both are in part 1)
-    lean = [c for c in rep if c != "Facility"]
-    for r_, t_ in ((lean, tail), (lean, [])):
-        if len(sized(r_ + t_)) < len(sizes):
-            rep, tail, sizes = r_, t_, sized(r_ + t_)
-    out, i = [_spread([(c, w[c]) for c in keys + ends], set(), full)], 0
-    for n in sizes:
-        out.append(_spread([(c, w[c]) for c in rep] + [(c, col) for c in pts[i:i + n]] + [(c, w[c]) for c in tail],
-                           set(pts), full))
-        i += n
-    return out
+    def body(c):                                              # the totals are bold
+        return max(widest(map(t, df.loc[~tot, c])), widest(map(t, df.loc[tot, c]), "B"))
+
+    def width(c):
+        # a fruit's total ("Total Dragon Fruit") may run into the empty Variety cell, so it does not widen Parent SKU
+        text = widest(map(t, df.loc[~tot, c])) if c == "Parent SKU" else body(c)
+        if c in WRAP:
+            word = widest((x for v in df[c] for x in t(v).split()), "B")
+            text = min(text, max(word if word < WRAP[c] * k else 0, WRAP[c] * k))
+        head = t(c).split() if c in TWO_LINES else [t(c)]
+        return max(widest(head, "B"), text) + (2 * PAD + 0.6) * k
+    w = {c: width(c) for c in keys + ends}
+    if "Country" in w:
+        w["Country"] = min(w["Country"], COUNTRY * k)
+    col = max([widest(map(t, pts), "B") + (2 * HEAD_PAD + 0.6) * k] + [body(c) + (2 * PAD + 0.6) * k for c in pts])
+    part = [(c, w[c]) for c in keys] + [(c, col) for c in pts] + [(c, w[c]) for c in ends]
+    if sum(x for _, x in part) > full:
+        return None
+    return _spread(part, set(pts), full)
 
 
 def _spread(part: list, pts: set, full: float) -> list:
-    """The room left over widens the delivery points (all alike, up to POINT_MAX), then the remarks."""
+    """The room left over widens the delivery points (half of it, all alike, up to POINT_MAX), then the remarks."""
     left = full - sum(x for _, x in part)
     n = sum(c in pts for c, _ in part)
     if left > 0 and n:
-        more = max(0.0, min(left / n, POINT_MAX - max(x for c, x in part if c in pts)))
+        more = max(0.0, min(left / n / 2, POINT_MAX - max(x for c, x in part if c in pts)))
         part = [(c, x + more if c in pts else x) for c, x in part]
         left -= n * more
     if left > 0 and any(c == "Remarks" for c, _ in part):
@@ -235,44 +191,27 @@ def _lines_of(pdf, items: list[str], width: float) -> list[str]:
     return out
 
 
-def draw(pdf, t, head: str, sub: str, df, city: str = "") -> None:
-    """Draw one city's lot summary. `t` makes text safe for the PDF's font."""
-    df, full_name, owner = shorten(df, city)
-    full, bottom, x0 = pdf.w - pdf.l_margin - pdf.r_margin, pdf.h - 11, pdf.l_margin
-    parts = _parts(pdf, df, t, full, owner)
+def _layout(pdf, df, t, full: float, k: float, title_h: float, top: float, bottom: float) -> dict | None:
+    """The table with the text at SIZE * k: columns, lines of every cell, row heights and the rows of each page."""
+    part = _columns(pdf, df, t, full, k)
+    if part is None:
+        return None
+    size, line, pad = SIZE * k, LINE * k, PAD * k
     recs = df.to_dict("records")
-    pts = {c for c in df.columns if c not in KEYS and c not in ENDS}
     total = [str(r["Parent SKU"]).startswith("Total ") for r in recs]
 
     def cell_lines(r, c, x, tot):
-        pdf.set_font("Helvetica", "B" if tot else "", SIZE)
+        pdf.set_font("Helvetica", "B" if tot else "", size)
         if tot and c == "Parent SKU":
             return [t(r[c])]
         if c == "Country":
-            return [fit(pdf, t(r[c]), x - 2 * PAD)]
-        return wrap(pdf, t(r[c]), x - 2 * PAD) or [""]
-    grid = [[{c: cell_lines(r, c, x, tot) for c, x in part} for part in parts] for r, tot in zip(recs, total)]
-    high = [max(len(v) for cells in row for v in cells.values()) * LINE + 1.5 for row in grid]
-    pdf.set_font("Helvetica", "B", SIZE)
-    heads = [{c: [s for x_ in str(c).split("\n") for s in
-                  wrap(pdf, t(x_), x - 2 * (HEAD_PAD if c in pts else PAD))] for c, x in part}
-             for part in parts]
-    head_h = max(len(v) for h in heads for v in h.values()) * LINE + 2.2
-
-    pdf.set_font("Helvetica", "", 8)                 # what the short names stand for, under the title of every part
-    notes = []
-    for part in parts:
-        used = [c for c, _ in part if c in pts]
-        if "Facility" in dict(part):
-            used += [f for f in dict.fromkeys(df["Facility"]) if f in full_name]
-        said = [f"{t(c)} = {t(full_name[c])}" for c in used
-                if full_name[c] != c and owner.get(c) != c]          # "Metro = Metro BLR" says nothing
-        notes.append(_lines_of(pdf, said, full))
-    title_h = 1.5 + 5 + 3.7 * max(1, *(len(n) for n in notes)) + 1.2
-
-    if pdf.get_y() + 14 + head_h + sum(high[:3]) > bottom:
-        pdf.add_page()
-    top = pdf.get_y()                              # the first part starts here; the other parts on a fresh page
+            return [fit(pdf, t(r[c]), x - 2 * pad)]
+        return wrap(pdf, t(r[c]), x - 2 * pad + 0.01) or [""]
+    grid = [{c: cell_lines(r, c, x, tot) for c, x in part} for r, tot in zip(recs, total)]
+    high = [max(len(v) for v in cells.values()) * line + 1.1 * k for cells in grid]
+    pdf.set_font("Helvetica", "B", size)
+    heads = {c: wrap(pdf, t(c), x - 2 * pad + 0.01) if c in TWO_LINES else [t(c)] for c, x in part}
+    head_h = max(map(len, heads.values())) * line + 2.2 * k
     pages, page, y = [], [], top + title_h + head_h
     i = 0
     while i < len(recs):                           # a fruit starts on a fresh page only when little room is left
@@ -292,57 +231,84 @@ def draw(pdf, t, head: str, sub: str, df, city: str = "") -> None:
             y += high[b]
         i = j + 1
     pages.append(page)
+    return {"size": size, "line": line, "pad": pad, "part": part, "grid": grid, "heads": heads, "high": high, "head_h": head_h,
+            "total": total, "pages": pages}
 
-    for k, part in enumerate(parts):
-        for p, rows in enumerate(pages):
-            if k or p:
-                pdf.add_page()
-            pdf.set_font("Helvetica", "B", 10.5)
-            pdf.set_text_color(*GREEN)
-            title = head + (f"  -  part {k + 1} of {len(parts)}: " + ("packs per customer" if k else "what to make")
-                            if len(parts) > 1 else "") + \
-                (" (continued)" if p else "")
-            pdf.ln(1.5)
-            pdf.cell(0, 5, t(title), new_x="LMARGIN", new_y="NEXT")
-            pdf.set_font("Helvetica", "", 8)
-            pdf.set_text_color(90, 90, 90)
-            for n in notes[k] or [t(sub)]:
-                pdf.cell(0, 3.7, n, new_x="LMARGIN", new_y="NEXT")
-            pdf.ln(1.2)
-            y = pdf.get_y()
 
-            def box(x, y_, w_, h_, lines, *, fill=None, colour=INK, bold=False, centre=False):
-                pdf.set_draw_color(*LINES)
-                if fill:
-                    pdf.set_fill_color(*fill)
-                pdf.rect(x, y_, w_, h_, style="DF" if fill else "D")
-                pdf.set_font("Helvetica", "B" if bold else "", SIZE)
-                pdf.set_text_color(*colour)
-                yy = y_ + (h_ - LINE * len(lines)) / 2
-                for s in lines:
-                    tx = x + (w_ - pdf.get_string_width(s)) / 2 if centre else x + PAD
-                    pdf.text(tx, yy + LINE * 0.76, s)
-                    yy += LINE
-            x = x0
-            for c, w_ in part:
-                box(x, y, w_, head_h, heads[k][c], fill=HEAD, colour=HEAD_TEXT, bold=True, centre=c in pts)
-                x += w_
-            y += head_h
-            for b in rows:
-                x, tot = x0, total[b]
-                skip = 0.0
-                for n, (c, w_) in enumerate(part):
-                    lines, span = grid[b][k][c], w_
-                    if skip:                       # taken by the fruit's total, which runs into the empty Variety cell
-                        skip = 0.0
-                        continue
-                    if tot and c == "Parent SKU" and n + 1 < len(part) and part[n + 1][0] == "Variety":
-                        span = w_ + part[n + 1][1]
-                        skip = 1.0
-                    red = (c == "Spec" and lines == ["not typed"]) or (c == ENDS[2] and "no spec" in " ".join(lines))
-                    fill = TOTAL if tot else BLUE if c == "Lot" else None
-                    colour = RED if red else BLUE_TEXT if c == "Lot" and not tot else INK
-                    box(x, y, span, high[b], lines, fill=fill, colour=colour, bold=tot, centre=c in pts)
-                    x += span
-                y += high[b]
-            pdf.set_y(y)
+def draw(pdf, t, head: str, sub: str, df, city: str = "") -> None:
+    """Draw one city's lot summary as one table. `t` makes text safe for the PDF's font."""
+    df, full_name, owner = shorten(df, city)
+    full, bottom, x0 = pdf.w - pdf.l_margin - pdf.r_margin, pdf.h - 11, pdf.l_margin
+    pts = {c for c in df.columns if c not in KEYS and c not in ENDS}
+
+    pdf.set_font("Helvetica", "", 7.5)               # what the short names stand for, under the title
+    used = [c for c in df.columns if c in pts]
+    if "Facility" in df.columns:
+        used += [f for f in dict.fromkeys(df["Facility"]) if f in full_name]
+    said = [f"{t(c)} = {t(full_name[c])}" for c in used
+            if full_name[c] != c and owner.get(c) != c]              # "Metro = Metro BLR" says nothing
+    notes = _lines_of(pdf, said, full) or [t(sub)]
+    title_h = 1.5 + 5 + 3.5 * len(notes) + 1.2
+
+    if pdf.get_y() + title_h + 25 > bottom:
+        pdf.add_page()
+    top, size, got = pdf.get_y(), SIZE, None
+    while got is None and size >= SMALLEST:          # the biggest text at which every column fits the page width
+        got = _layout(pdf, df, t, full, size / SIZE, title_h, top, bottom)
+        size -= 0.1
+    if got is None:
+        raise ValueError(f"lot summary too wide for a page: {len(pts)} delivery points")
+    while len(got["pages"]) > 1 and size >= ONE_PAGE:                # a little smaller when all rows then fit one page
+        less = _layout(pdf, df, t, full, size / SIZE, title_h, top, bottom)
+        if less and len(less["pages"]) == 1:
+            got = less
+        size -= 0.1
+    size, line, pad, part, grid, heads, high, head_h, total, pages = (got[x] for x in (
+        "size", "line", "pad", "part", "grid", "heads", "high", "head_h", "total", "pages"))
+
+    def box(x, y_, w_, h_, lines, *, fill=None, colour=INK, bold=False, centre=False):
+        pdf.set_draw_color(*LINES)
+        if fill:
+            pdf.set_fill_color(*fill)
+        pdf.rect(x, y_, w_, h_, style="DF" if fill else "D")
+        pdf.set_font("Helvetica", "B" if bold else "", size)
+        pdf.set_text_color(*colour)
+        yy = y_ + (h_ - line * len(lines)) / 2
+        for s in lines:
+            tx = x + (w_ - pdf.get_string_width(s)) / 2 if centre else x + pad
+            pdf.text(tx, yy + line * 0.76, s)
+            yy += line
+
+    for p, rows in enumerate(pages):
+        if p:
+            pdf.add_page()
+        pdf.set_font("Helvetica", "B", 10.5)
+        pdf.set_text_color(*GREEN)
+        pdf.ln(1.5)
+        pdf.cell(0, 5, t(head + (" (continued)" if p else "")), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 7.5)
+        pdf.set_text_color(90, 90, 90)
+        for n in notes:
+            pdf.cell(0, 3.5, n, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1.2)
+        x, y = x0, pdf.get_y()
+        for c, w_ in part:
+            box(x, y, w_, head_h, heads[c], fill=HEAD, colour=HEAD_TEXT, bold=True, centre=c in pts)
+            x += w_
+        y += head_h
+        for b in rows:
+            x, tot, skip = x0, total[b], False
+            for n, (c, w_) in enumerate(part):
+                lines, span = grid[b][c], w_
+                if skip:                           # taken by the fruit's total, which runs into the empty Variety cell
+                    skip = False
+                    continue
+                if tot and c == "Parent SKU" and n + 1 < len(part) and part[n + 1][0] == "Variety":
+                    span, skip = w_ + part[n + 1][1], True
+                red = (c == "Spec" and lines == ["not typed"]) or (c == ENDS[2] and "no spec" in " ".join(lines))
+                fill = TOTAL if tot else BLUE if c == "Lot" else None
+                colour = RED if red else BLUE_TEXT if c == "Lot" and not tot else INK
+                box(x, y, span, high[b], lines, fill=fill, colour=colour, bold=tot, centre=c in pts)
+                x += span
+            y += high[b]
+        pdf.set_y(y)
