@@ -662,6 +662,143 @@ def _day_end(its: dict, box: dict, day: str, city: str, user: User, closed: dict
 
 BAND = {"green": "#EAF3DE", "amber": "#FAEEDA", "yellow": "#FFF6C2", "red": "#FCEBEB"}
 
+# 27 Dec (user: "colours like the G sheet, table view and font like the Production sheet"): the Production Summary
+# tables are drawn like the Production sheet (font, size, borders) with the heads and chips of the Mumbai "Auto" tab.
+_SUM_CSS = """<style>
+.sum-wrap{overflow:auto;max-height:620px;margin:.25rem 0 .6rem;border:1px solid #d9d7cf;border-radius:6px}
+.sum-sheet{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:12.5px;
+font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.sum-sheet th{position:sticky;top:0;z-index:2;font-weight:600;text-align:center;padding:6px 7px;
+border-right:1px solid #8f8f8f;border-bottom:1px solid #8f8f8f;line-height:1.25;max-width:150px;white-space:normal}
+.sum-sheet td{padding:5px 7px;border-right:1px solid #e6e4dd;border-bottom:1px solid #e6e4dd;color:#1f1f1f;
+background:#fff;text-align:center;white-space:nowrap}
+.sum-sheet td.l{text-align:left}
+.sum-sheet tr:hover td{background:#FAFAF7}
+.sum-sheet .chip{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;line-height:18px}
+.sum-sheet td.wrap{white-space:normal;min-width:160px;max-width:260px;text-align:left}
+</style>"""
+
+
+def _sheet_html(df: pd.DataFrame, heads: dict, chips: dict | None = None, paint: dict | None = None,
+                left: tuple = (), wrap: tuple = ()) -> str:
+    """One table: `heads` {column: head colour} (sheet colours; white text on blue / black), `chips` {column: kind}
+    (coloured chips as in the sheet's dropdowns), `paint` {column: fn(value) -> cell background or ''}."""
+    from html import escape
+    from core import auto_style as sty
+    chips, paint = chips or {}, paint or {}
+    dark = {sty.BLUE, sty.BLACK}
+
+    def th(c):
+        bg = heads.get(c, sty.YELLOW)
+        fg = "#fff" if bg in dark else "#000"
+        return f'<th style="background:{bg};color:{fg}">{escape(str(c)).replace(chr(10), "<br>")}</th>'
+
+    def td(c, v):
+        txt = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
+        cls = "wrap" if c in wrap else "l" if c in left else ""
+        attr = f' class="{cls}"' if cls else ""
+        if c in chips and txt and txt not in ("–", "-"):
+            known = (sty.STATUS.get(txt) if chips[c] == "status" else None)
+            fill = sty.chip_of(txt, "" if chips[c] == "status" else chips[c])["dropdownStyle"]
+            if known:
+                bg, fg = known
+            else:
+                bg = "#%02x%02x%02x" % tuple(round(fill["backgroundColorStyle"]["rgbColor"][k] * 255)
+                                             for k in ("red", "green", "blue"))
+                fg = "#%02x%02x%02x" % tuple(round(fill["foregroundColorStyle"]["rgbColor"][k] * 255)
+                                             for k in ("red", "green", "blue"))
+            return f'<td{attr}><span class="chip" style="background:{bg};color:{fg}">{escape(txt)}</span></td>'
+        if c in paint:
+            bg = paint[c](txt)
+            if bg:
+                attr += f' style="background:{bg}"'
+        return f"<td{attr}>{escape(txt)}</td>"
+    head = "".join(th(c) for c in df.columns)
+    body = "".join("<tr>" + "".join(td(c, v) for c, v in zip(df.columns, row)) + "</tr>"
+                   for row in df.itertuples(index=False, name=None))
+    return f"{_SUM_CSS}\n<div class='sum-wrap'><table class='sum-sheet'><thead><tr>{head}</tr></thead>" \
+           f"<tbody>{body}</tbody></table></div>"
+
+
+def _pct_band(v) -> str:
+    n = pr._f(str(v).replace("%", "")) / 100 if str(v).endswith("%") else None
+    b = p2.eff_band(n)
+    return BAND[b] if b else ""
+
+
+def _pct_sum(v) -> str:
+    n = pr._f(str(v).replace("%", "")) / 100 if str(v).endswith("%") else None
+    return "" if n is None else pr.sum_colour(n)[0]
+
+
+_TOP_CSS = """<style>
+.st-key-t2_filters [data-testid="stDateInputField"],
+.st-key-t2_filters .react-aria-ComboBox > div[role="group"]{background:#1f2328!important;border:0!important;
+border-radius:12px!important;height:42px!important;min-height:42px!important;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.st-key-t2_filters [data-testid="stDateInputField"] *{color:#fff!important;font-weight:500}
+.st-key-t2_filters [data-testid="stDateInputField"] button{background:transparent!important}
+.st-key-t2_filters .react-aria-ComboBox input{color:#fff!important;-webkit-text-fill-color:#fff!important;
+background:transparent!important;caret-color:#fff;font-weight:500}
+.st-key-t2_filters .react-aria-ComboBox button{color:#fff!important;background:transparent!important}
+.st-key-t2_filters .react-aria-ComboBox svg{fill:#fff!important;color:#fff!important}
+.st-key-t2_quick,.st-key-t2_quick>div,.st-key-t2_quick [data-testid="stButtonGroup"]{min-height:0!important}
+.st-key-t2_quick [role="radiogroup"]{box-sizing:border-box;width:100%!important;margin:0!important;background:#1f2328;border-radius:12px;height:42px;padding:4px;gap:2px;
+flex-wrap:nowrap!important;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.st-key-t2_quick button{background:transparent!important;border:0!important;border-radius:9px!important;height:34px!important;
+min-height:34px!important;padding:0 6px!important;flex:1 1 auto!important;color:#fff!important;box-shadow:none!important}
+.st-key-t2_quick button *{color:#fff!important;white-space:nowrap}
+.st-key-t2_quick button:hover{background:#343a41!important}
+.st-key-t2_quick button[aria-checked="true"]{background:#59616b!important}
+</style>"""
+
+
+QUICK = ["Today", "Yesterday", "Last 7 days", "This month"]
+
+
+def quick_range(name: str, today):
+    """(from, to) of a quick pick; "Last 7 days" = today and the 6 days before."""
+    from datetime import timedelta
+    if name == "Yesterday":
+        return today - timedelta(days=1), today - timedelta(days=1)
+    if name == "Last 7 days":
+        return today - timedelta(days=6), today
+    if name == "This month":
+        return today.replace(day=1), today
+    return today, today
+
+
+def moved(d1, d2, changed: str, single: bool):
+    """(from, to) after one box was changed. While one day is shown, To follows From; a range keeps its other end,
+    unless the two would cross."""
+    if changed == "from":
+        return d1, d1 if single or d2 < d1 else d2
+    return (d2, d2) if d2 < d1 else (d1, d2)
+
+
+def _dates(top):
+    """27 Dec (user): the dates of Production Summary: quick picks (the lit one is what From / To say; none for any
+    other range), From and To. Opens on the day of the other Pre-production pages; only a single day is handed
+    back to them, so a range never moves the entry pages to an old date."""
+    s, today = st.session_state, config.now_ist().date()
+    if not s.get("t2_day") or not s.get("t2_to"):
+        s["t2_day"] = s["t2_to"] = s.get("o2_day") or today
+    s["t2_single"] = s["t2_day"] == s["t2_to"]
+
+    def _quick():
+        if s.get("t2_quick"):
+            s["t2_day"], s["t2_to"] = quick_range(s["t2_quick"], today)
+
+    def _box(which):
+        if s.get("t2_day") and s.get("t2_to"):
+            s["t2_day"], s["t2_to"] = moved(s["t2_day"], s["t2_to"], which, s.get("t2_single", True))
+    s["t2_quick"] = next((q for q in QUICK if quick_range(q, today) == (s["t2_day"], s["t2_to"])), None)
+    top[0].segmented_control("Dates", QUICK, key="t2_quick", on_change=_quick, width="stretch")
+    d1 = top[1].date_input("From", key="t2_day", format="DD/MM/YYYY", on_change=_box, args=("from",))
+    d2 = top[2].date_input("To", key="t2_to", format="DD/MM/YYYY", on_change=_box, args=("to",))
+    if d1 == d2:
+        s["o2_day"] = d1
+    return d1, d2
+
 
 def render_tracking(user: User) -> None:
     """27 Nov (user): 'Production Summary' with two views: the Production tracker (as before) and Category
@@ -676,29 +813,76 @@ def render_tracking(user: User) -> None:
         common.sheet_error(e, "Could not load.")
         return
     cities = [c for c in m.cities() if user.sees_all_cities or user.in_my_cities(c)]
-    top = st.columns([1, 0.9, 1, 3])
-    d1 = common.day_input(top[0], "t2_day")
-    ranged = top[1].toggle("Date range", key="t2_range", help="Add a second date to see a week, a month ...")
-    d2 = top[2].date_input("To", value=d1, min_value=d1, key="t2_to", format="DD/MM/YYYY") if ranged else d1
-    if d2 < d1:
-        d2 = d1
-    days = {d.date().isoformat() for d in pd.date_range(d1, d2)}
-    label = d1.isoformat() if d1 == d2 else f"{d1.isoformat()}_to_{d2.isoformat()}"
+    # 27 Dec (user: "better ui, matching and aligning", then the date range): one row of dark boxes like the
+    # Production sheet's filters: quick picks, From, To, city
+    st.markdown(_TOP_CSS, unsafe_allow_html=True)
+    top = st.container(key="t2_filters").columns([2.1, 1, 1, 1.4], vertical_alignment="bottom")
+    d1, d2 = _dates(top)
     city = cities[0] if cities else ""
     if len(cities) > 1:
-        with top[3]:
-            city = st.pills("Dispatch City", cities, default=cities[0], key="t2_city") or cities[0]
-    t_track, t_cat = st.tabs(["Production tracker", "Category efficiency"])
+        if st.session_state.get("t2_city") not in cities:
+            st.session_state["t2_city"] = cities[0]
+        city = top[3].selectbox("Dispatch City", cities, key="t2_city") or cities[0]
+    elif city:
+        top[3].selectbox("Dispatch City", [city], key="t2_city_one", disabled=True)
+    days = {d.date().isoformat() for d in pd.date_range(d1, d2)}
+    label = d1.isoformat() if d1 == d2 else f"{d1.isoformat()}_to_{d2.isoformat()}"
+    t_cat, t_track, t_ret = st.tabs(["Category efficiency", "Production tracker", "Returns & MT Leftover"])
+    with t_cat:                            # 27 Dec (user): Category efficiency first
+        _category(lots, saved, days, city, label)
     with t_track:
         _tracker(lots, saved, days, city, label)
-    with t_cat:
-        _category(lots, saved, days, city, label)
+    with t_ret:
+        _returns(days, city, label)
+
+
+def _returns(days: set[str], city: str, label: str) -> None:
+    """27 Dec (user): Returns and MT Ready Leftover lines of Inventory Taken (Pre Prod) / Production Detail, as in
+    the city's "Auto Returns" tab (vendor lots are on the Production tracker)."""
+    from datetime import datetime, timedelta
+    from core import prod_v3
+    from core import auto_style as sty
+    try:
+        rows = prod_v3.returns_rows(None, city)
+    except SheetError as e:
+        common.sheet_error(e, "Could not load.")
+        return
+    want = {sty.serial(d, day_only=True) for d in days}
+    rows = [r for r in rows if r[0] in want and r[1] == city and r[15] != "Deleted"]
+    if not rows:
+        st.info("No Returns or MT Ready Leftover for this date yet. They are entered on **Inventory Taken (Pre Prod)**.")
+        return
+    df = pd.DataFrame(rows, columns=[h.replace("\n", " ") for h in prod_v3.RETURNS_HEAD])
+
+    def when(v, day=False):
+        if not isinstance(v, (int, float)) or v == "":
+            return v
+        t = datetime(1899, 12, 30) + timedelta(days=float(v))
+        return t.strftime("%d %b %Y") if day else t.strftime("%d %b, %I:%M %p")
+    df["Production Date"] = df["Production Date"].map(lambda v: when(v, True))
+    for c in ("Entered at", "Last updated at"):
+        df[c] = df[c].map(when)
+    for c in ("Sum 0 Check", "MT Efficiency %"):
+        df[c] = df[c].map(lambda v: f"{round(v * 100)}%" if isinstance(v, (int, float)) else v)
+    c = st.columns(4)
+    c[0].metric("Lines", len(df))
+    c[1].metric("Returns", int((df["Production prod Classification"] == prod_v3.RETURNS).sum()))
+    c[2].metric("MT Leftover", int((df["Production prod Classification"] == prod_v3.LEFTOVER).sum()))
+    c[3].metric("Submitted", int((df["Status"] == "Submitted").sum()))
+    cols = {c.name.replace("\n", " "): c.colour for c in prod_v3.returns_cols(city)}
+    show = df.drop(columns=["City"]).map(lambda v: f"{v:g}" if isinstance(v, float) else v)
+    st.markdown(_sheet_html(show, cols, {"Production Facility": "", "Production prod Classification": "type",
+                                         "Parent SKU Name": "fruit", "Unit": "unit", "Status": "status"},
+                            {"MT Efficiency %": _pct_band, "Sum 0 Check": _pct_sum},
+                            wrap=("Operations team Comments",)), unsafe_allow_html=True)
+    st.download_button("CSV", data=lambda: df.to_csv(index=False).encode(), file_name=f"Returns_{label}.csv",
+                       mime="text/csv", on_click="ignore", key="t2_ret_csv")
 
 
 def _category(lots, saved, days: set[str], city: str, label: str) -> None:
     rows, tot = p2.category_rows(lots, saved, days, city)
     if not rows:
-        st.info("Nothing was given to executives for this date yet. Start on **Pre-Production Actual**.")
+        st.info("Nothing was given to executives for this date yet. Start on **Inventory Taken (Pre Prod)**.")
         return
 
     def pc(v):
@@ -719,7 +903,6 @@ def _category(lots, saved, days: set[str], city: str, label: str) -> None:
     signed = {p2.LOT_KG: ("{:+,.2f}", 2), p2.LOT_PCT: ("{:+.1%}", 3)}
     df = pd.DataFrame(rows, columns=p2.CAT_HEAD).astype(object)   # object: an empty % stays None, not NaN
     df = df.where(df.notna(), None)
-    band = [p2.eff_band(v) for v in df[pcts[0]]]
     show = df.copy()
     for col in ("Boxes", "Kg taken", "Kg used (J)", "MT kg (K)", "GT kg (L)", "Dump kg (M)"):
         show[col] = [f"{float(v):,.1f}".rstrip("0").rstrip(".") if v else "" for v in df[col]]
@@ -730,9 +913,17 @@ def _category(lots, saved, days: set[str], city: str, label: str) -> None:
                      for v in df[col]]
     show.insert(0, "No", [str(i) for i in range(1, len(show) + 1)])
 
-    def paint(col):
-        return [f"background-color:{BAND[b]}" if b else "" for b in band]
-    st.dataframe(show.style.apply(paint, subset=[pcts[0]]), hide_index=True, width="stretch")
+    from core import auto_style as sty
+    h = {c: sty.YELLOW for c in show.columns}
+    h.update({c: sty.CALC for c in ("Kg used (J)", "MT kg (K)", p2.LOT_KG, p2.LOT_PCT)})
+    h.update({"GT kg (L)": sty.GT, "GT Created % (L / J)": sty.GT, "Dump kg (M)": sty.DUMP,
+              "Dump % (M / J)": sty.DUMP, pcts[0]: sty.BLACK})
+    st.markdown(_sheet_html(show, h, {c: k for c, k in (("Parent SKU", "fruit"), ("Fruit", "fruit"),
+                                                          ("Origin", "origin"), ("Country", "origin"),
+                                                          ("Variety", "variety"), ("Brand", "brand"),
+                                                          ("Status", "status"))
+                                      if c in show.columns},
+                            {pcts[0]: _pct_band}), unsafe_allow_html=True)
     st.caption("One row per fruit + variety + country + brand; every count, table and day in the range is added "
                "together. Green 90% and above · amber 80–90% · yellow 70–80% · red below 70%.")
     st.download_button("CSV", data=show.to_csv(index=False).encode("utf-8-sig"),
@@ -745,7 +936,7 @@ def _tracker(lots, saved, days: set[str], city: str, label: str) -> None:
     if not df.empty:
         df = df[(df["City"] == city) & df["Production Date"].isin(days)]
     if df.empty:
-        st.info("Nothing on the tables for this date yet. Start on **Pre-Production Actual**.")
+        st.info("Nothing on the tables for this date yet. Start on **Inventory Taken (Pre Prod)**.")
         return
     tot = df                     # 1 Dec: one row per item
     used = tot["Actual NW used for Production Kgs (J = H - I)"].map(pr._f).sum()
@@ -757,21 +948,19 @@ def _tracker(lots, saved, days: set[str], city: str, label: str) -> None:
     c[3].metric("Not started", int((tot["Status"] == "Not started").sum()))
     c[4].metric("Efficiency", f"{round(mt / used * 100)}%" if used else "–")
 
-    def _eff(v):
-        n = pr._f(str(v).replace("%", "")) / 100 if str(v).endswith("%") else None
-        b = p2.eff_band(n)
-        return f"background-color:{BAND[b]}" if b else ""
-
-    def _sum(v):
-        n = pr._f(str(v).replace("%", "")) / 100 if str(v).endswith("%") else None
-        return "" if n is None else "background-color:" + pr.sum_colour(n)[0]
-
-    def _st(v):
-        return "background-color:" + {"Submitted": "#EAF3DE", "In process": "#FAEEDA"}.get(v, "#F1F5F9")
+    from core import auto_style as sty
+    h = {c: sty.YELLOW for c in df.columns}
+    h.update({"MT Ready in Kgs (K)": sty.CALC, "Left over MT Ready in Kgs (I)": sty.AMBER,
+              "GT Stock in Kgs (L)": sty.GT, "Dump in Kgs (M)": sty.DUMP,
+              "Actual NW used for Production Kgs (J = H - I)": sty.CALC,
+              "Category Efficiency% (K / J)": sty.BLACK, "Sum check (K+L+M) / J": sty.CALC})
     shown = df.map(lambda v: f"{v:g}" if isinstance(v, float) else v)
-    st.dataframe(shown.style.map(_eff, subset=["Category Efficiency% (K / J)"])
-                 .map(_sum, subset=["Sum check (K+L+M) / J"]).map(_st, subset=["Status"]),
-                 hide_index=True, width="stretch")
+    st.markdown(_sheet_html(shown, h, {"Parent SKU Name": "fruit", "Origin": "origin", "Variety": "variety",
+                                       "Brand": "brand", "Production prod Classification": "type",
+                                       "Status": "status"},
+                            {"Category Efficiency% (K / J)": _pct_band, "Sum check (K+L+M) / J": _pct_sum},
+                            left=("Executive", "Cux Lot"), wrap=("Operations team Comments",)),
+                unsafe_allow_html=True)
     st.caption("One row per item on a table; **Cux Lot** lists each customer lot with its MT. Also in the "
                "**Production_Tracking_2** tab of the Google Sheet (rewritten after every save).")
     b = st.columns([1, 1, 4])

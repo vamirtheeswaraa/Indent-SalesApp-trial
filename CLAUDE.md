@@ -1880,3 +1880,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   longer reads every indent from Google on each click (`_start_fresh` shows the cached count; clearing still reads afresh).
 - Checked on the live data (11,711 rows): 15 outputs identical before / after. Rebuild 5.4 -> 0.4 s; Access 3.2 -> 0.6 s;
   Production, Batching, Tracker about half. Tests `tests/test_speed_26_dec.py`. No screen or number changes.
+
+### 27 Dec (user-approved previews, TRIAL first): Production Summary look, dates, Returns tab; Lot summary per delivery point
+
+- **Production Summary** (`pages_src/processed2.py`): tabs **Category efficiency (first), Production tracker, Returns & MT
+  Leftover** (new: the city's `prod_v3.returns_rows` for the chosen dates, deleted lines left out). Tables drawn by
+  `_sheet_html`: the Production sheet's font / borders, head colours and chips of `core/auto_style.py`, sticky heads.
+- **Its filters = one row of dark boxes** (container `t2_filters`, `_TOP_CSS`): quick picks **Today / Yesterday / Last 7 days
+  (today included) / This month** (`quick_range`), **From**, **To** (always shown; the Date range switch is gone), **Dispatch
+  City** dropdown. To follows From while one day is shown; a range keeps its other end; never crossed (`moved`). Only a single
+  day is handed to the entry pages (`o2_day`), a range never moves them.
+- **Lot summary** (Production sheet, PDF, Excel): one column per **customer + delivery point** ("Swiggy" over "WH1",
+  `lot_summary.point_col`, equal widths) and **Remarks** last (`note_of`: the words after the spec, each once).
+- Longan customer pack **110gm** (`prod_v3.CUSTOMER_LOTS`).

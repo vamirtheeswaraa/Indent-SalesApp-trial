@@ -152,6 +152,36 @@ def spec_of(remark: str, parent: str) -> str:
     return ", ".join(f"{n}{unit}" for n in counts)
 
 
+def point_col(customer: str, store: str) -> str:
+    """'Swiggy' + 'Swiggy WH1' -> 'Swiggy\nWH1': the customer over its delivery point, the customer's name not
+    repeated in the point. No point -> the customer alone."""
+    pt = store
+    if customer and pt.casefold().startswith(customer.casefold()):
+        pt = pt[len(customer):].lstrip(" -_·:,").strip()
+    return f"{customer}\n{pt}" if pt else customer
+
+
+def note_of(remark: str) -> str:
+    """The remark without the spec typed at its start (the Spec column has it): '20C / green, firm' -> 'green,
+    firm', '60C' -> ''. Only whole '/' parts that are a count or size are taken off."""
+    from core import preprod
+    segs = str(remark or "").split("/")
+    i = 0
+    while i < len(segs) and preprod._SEG_FULL.match(segs[i]):
+        i += 1
+    return "/".join(segs[i:]).strip(" -·,;")
+
+
+def remarks_of(g: pd.DataFrame) -> str:
+    """Each remark typed on the lines of a row, once, ' | ' between."""
+    seen: list[str] = []
+    for r in g["remark"]:
+        r = note_of(_c(r))
+        if r and r.casefold() not in {x.casefold() for x in seen}:
+            seen.append(r)
+    return " | ".join(seen)
+
+
 def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
     """[(city, table)] for the summary cities found in `lines` (current-version indent lines of the day)."""
     out: list[tuple[str, pd.DataFrame]] = []
@@ -175,10 +205,12 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
                      "unit": unit, "per": per, "order": order, "spec": spec_of(r.get("remarks"), parent),
                      "customer": _c(r.get("customer")), "qty": r["_q"], "name": _c(r.get("customer_sku_name")),
                      "lot_raw": _c(r.get("lot")), "remark": _c(r.get("remarks")), "_line": r,
+                     "point": point_col(_c(r.get("customer")), _c(r.get("store"))),
                      "facility": config.facility_of(_c(r["city"]), r.get("facility"))})
     rec = pd.DataFrame(recs)
     for city, cg in rec.groupby("city", sort=True):
-        customers = sorted(cg["customer"].unique(), key=str.casefold)
+        # 27 Dec (user): one column per customer + delivery point, "Swiggy\nWH1" (name over the point)
+        customers = sorted(cg["point"].unique(), key=str.casefold)
         rows, no = [], 0
         for parent, pg in sorted(cg.groupby("parent"), key=lambda t: t[0].casefold()):
             tot_c = {c: 0.0 for c in customers}
@@ -194,7 +226,7 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
                 row = {"No.": str(no), "Facility": fac or "–", "Parent SKU": parent, "Variety": variety or "–",
                        "Customer lot": lot, "Spec": spec or "not typed", "Country": country_of(g, opts_for) or "–"}
                 for c in customers:
-                    cq = float(g.loc[g["customer"] == c, "qty"].sum())
+                    cq = float(g.loc[g["point"] == c, "qty"].sum())
                     tot_c[c] += cq
                     row[c] = _fmt(cq) if cq else "–"
                 amount = q * per
@@ -208,6 +240,7 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
                 else:
                     n_box += bx
                     row["≈ Boxes / Trays"] = f"≈ {bx:,} {word}"
+                row["Remarks"] = remarks_of(g)      # 27 Dec (user): the remarks typed, last column
                 rows.append(row)
             total = {"No.": "", "Facility": "", "Parent SKU": f"Total {parent}", "Variety": "", "Customer lot": "",
                      "Spec": "", "Country": ""}
@@ -216,6 +249,7 @@ def build(lines: pd.DataFrame, opts_for=None) -> list[tuple[str, pd.DataFrame]]:
             total["Need"] = " + ".join(f"{_fmt(v)} {u}" for u, v in need.items())
             total["≈ Boxes / Trays"] = " + ".join(
                 ([f"≈ {n_box:,} {word}"] if n_box or not unknown else []) + ([f"{unknown} no spec"] if unknown else []))
+            total["Remarks"] = ""
             rows.append(total)
         table = pd.DataFrame(rows)
         if not (table["Facility"].replace("–", "") != "").any():

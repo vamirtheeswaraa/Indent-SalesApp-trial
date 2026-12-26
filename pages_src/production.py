@@ -273,7 +273,7 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
 
     def t(v) -> str:
         s = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
-        for a, b in (("≈", "~"), ("·", "-"), ("–", "-"), ("—", "-"), ("∩", "&"), ("…", "...")):
+        for a, b in (("≈", "~"), ("·", "-"), ("–", "-"), ("—", "-"), ("∩", "&"), ("…", "..."), ("\n", " ")):
             s = s.replace(a, b)
         return s.encode("latin-1", "replace").decode("latin-1")
 
@@ -402,8 +402,10 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
 
     def pdf():
         cut = (lambda v: v if len(str(v)) <= 22 else str(v)[:21] + "…")   # Country: fixed width in the PDF too
+        cut40 = (lambda v: v if len(str(v)) <= 40 else str(v)[:39] + "…")   # Remarks
         lot_secs = [(f"Lot summary · {city}", "by facility, variety, customer lot, spec (all customers together)",
-                     df.assign(Country=df["Country"].map(cut)) if "Country" in df.columns else df)
+                     df.assign(**{k: df[k].map(cut40 if k == "Remarks" else cut)
+                                  for k in ("Country", "Remarks") if k in df.columns}))
                     for city, df in lots]
         return _estimate_pdf("Production estimate", label,
                              lot_secs + [(h, stamps.get(h, ""), df) for h, df in blocks])
@@ -445,7 +447,13 @@ def _lot_summary(lots: list) -> None:
     for city, df in lots:
         st.markdown(f"<p class='est-cap'>Lot summary · {escape(city)}, by facility · variety · customer lot · spec "
                     "(all customers together)</p>", unsafe_allow_html=True)
-        head = "".join(f"<th>{escape(str(c))}</th>" for c in df.columns)
+        cols = list(df.columns)
+        # 27 Dec (user): one column per customer + delivery point ("Swiggy" over "WH1"), all the same width
+        first = cols.index("Country") + 1 if "Country" in cols else 0
+        last = cols.index("Total packs") if "Total packs" in cols else len(cols)
+        pts = set(cols[first:last])
+        head = "".join(("<th class='pt'>" if c in pts else "<th>") + escape(str(c)).replace(chr(10), "<br>") + "</th>"
+                       for c in cols)
         body = []
         for row in df.to_dict("records"):
             tot = str(row["Parent SKU"]).startswith("Total ")
@@ -458,12 +466,20 @@ def _lot_summary(lots: list) -> None:
                     attr = ' style="color:#B42318"'
                 elif c == "Country":          # 24 Dec (user): fixed width, a long list is cut, hover shows it
                     attr = f' class="cty" title="{escape(str(v))}"'
+                elif c == "Remarks":
+                    attr = ' class="rmk"'
+                elif c in pts:
+                    attr = ' class="pt"'
                 cells.append(f"<td{attr}>{escape(str(v))}</td>")
             body.append(f"<tr{' class=\'lot-tot\'' if tot else ''}>" + "".join(cells) + "</tr>")
         st.markdown("<style>.est-sheet tr.lot-tot td{font-weight:600;background:#F7F7F4}"
                     ".est-sheet td.cty{max-width:120px;width:120px;overflow:hidden;text-overflow:ellipsis;"
-                    "white-space:nowrap}</style>"
-                    f"<div class='est-wrap'><table class='est-sheet'><tr>{head}</tr>{''.join(body)}</table></div>",
+                    "white-space:nowrap}.est-sheet td.rmk{min-width:160px;max-width:260px;white-space:normal}"
+                    ".est-sheet.lots td{white-space:nowrap}"
+                    ".est-sheet th.pt,.est-sheet td.pt{width:86px;min-width:86px;max-width:86px;text-align:center;"
+                    "white-space:normal;line-height:1.25;overflow-wrap:anywhere}"
+                    ".est-sheet.lots td.rmk{white-space:normal}</style>"
+                    f"<div class='est-wrap'><table class='est-sheet lots'><tr>{head}</tr>{''.join(body)}</table></div>",
                     unsafe_allow_html=True)
 
 

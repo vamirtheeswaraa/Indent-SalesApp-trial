@@ -159,3 +159,20 @@ def test_kiwi_default_100_pcs_per_box():
     assert it["taken_pcs"] == 300
     t = p2.total(it, [{"pack": "3PC", "mt_packs": 170}], {})
     assert round(t["mt_kg"], 3) == 51
+
+
+def test_production_summary_dates_27_dec():
+    """27 Dec (user): quick picks and From / To on Production Summary."""
+    from datetime import date
+    from pages_src.processed2 import moved, quick_range
+    t = date(2026, 12, 27)
+    assert quick_range("Today", t) == (t, t)
+    assert quick_range("Yesterday", t) == (date(2026, 12, 26),) * 2
+    assert quick_range("Last 7 days", t) == (date(2026, 12, 21), t)
+    assert quick_range("This month", t) == (date(2026, 12, 1), t)
+    a, b, c = date(2026, 12, 20), date(2026, 12, 24), date(2026, 12, 26)
+    assert moved(a, b, "from", True) == (a, a)          # one day shown: To follows
+    assert moved(a, b, "from", False) == (a, b)         # a range keeps its end
+    assert moved(c, b, "from", False) == (c, c)         # never crossed
+    assert moved(a, c, "to", True) == (a, c)            # one day -> a range
+    assert moved(b, a, "to", False) == (a, a)

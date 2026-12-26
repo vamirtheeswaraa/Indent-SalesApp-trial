@@ -84,3 +84,20 @@ def test_facility_and_country_columns():
     assert list(rows["Facility"]) == ["PTP_Kern", "PTP_Packhouse"]
     assert list(rows["Country"]) == ["Poland", "Italy"]
     assert ls.named_country("Trky 120C") == "Turkey" and ls.named_country("1PC - Avocado Hass Small Tnz") == "Tanzania"
+
+
+def test_point_column_and_note_27_dec():
+    """27 Dec (user): one column per customer + delivery point ('Swiggy' over 'WH1'); Remarks = the words typed
+    after the spec, each once."""
+    from core.lot_summary import note_of, point_col
+    assert point_col("Swiggy", "Swiggy WH1") == "Swiggy\nWH1"
+    assert point_col("Zepto", "Zepto - Yalachanayakanapura") == "Zepto\nYalachanayakanapura"
+    assert point_col("Trent", "") == "Trent"
+    assert note_of("20C / green, firm") == "green, firm"
+    assert note_of("60C") == ""
+    assert note_of("Apple 150 Counts") == "Apple 150 Counts"
+
+
+def test_longan_110gm_pack_27_dec():
+    from core import prod_v3
+    assert "110gm" in prod_v3.CUSTOMER_LOTS["Longan"]
