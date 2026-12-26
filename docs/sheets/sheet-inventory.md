@@ -23,11 +23,11 @@ estate they cover.
 | 5 | `1VsNX9K8Jt…Zk4j4` | **03CHN FF Ops - Tracker** (Chennai) | Write one tab | `core/dispatch_sync.py:70` |
 | 6 | `1cI5VH3Tbes…0_vMERI` | **05aDEL FF Ops - Tracker** (Delhi) | Write one tab | `core/dispatch_sync.py:78` |
 | 7 | `1NEkMpu_wjo3…2U-Y9E` | **BLR_Production Actual Master** (tabs "Auto Production Summary", "Auto New", "Auto Category Efficiency") | Write, **with formulas** | `core/auto_sheet.py` |
-| 8 | `1v-NrHYAeGMs…zrQcjak` | **Mumbai Production Actual Master** (tab "Auto") | Write, **with formulas** | `core/auto_sheet.py` |
-| 9 | `1u5E_fKgQSJY…siibo_Q` | **03CHN_Production Actual Master** (tab "Auto") | Write, **with formulas** | `core/auto_sheet.py` |
+| 8 | `1v-NrHYAeGMs…zrQcjak` | **Mumbai Production Actual Master** (tab "Auto New") | Write, **with formulas** | `core/auto_sheet.py` |
+| 9 | `1u5E_fKgQSJY…siibo_Q` | **03CHN_Production Actual Master** (tab "Auto New") | Write, **with formulas** | `core/auto_sheet.py` |
 | 10 | `1UrUFxv4qrQ…de0PVwk` | **Avo Monitoring Master** — its own data, incl. photos | Read + write (Editor), `Avo_*` tabs only | `core/avo.py` |
 | 11 | `1zkGzZh5…uia4dY4` | **04aHYD FF Ops - Tracker** (Hyderabad; added to the code 15 Dec) | Write one tab | `core/dispatch_sync.py` |
-| 12 | `1zz1Bsr-…rN6K1v7M` | **04HYD_Production Actual Master** (tab "Auto"; added to the code 15 Dec) | Write, **with formulas** | `core/auto_sheet.py` |
+| 12 | `1zz1Bsr-…rN6K1v7M` | **04HYD_Production Actual Master** (tab "Auto New"; added to the code 15 Dec) | Write, **with formulas** | `core/auto_sheet.py` |
 | 13 | `19vcCfjj…l3EpTxRC8` | **MT Indent - Traffic Log** (16 Dec; owned by the MT Direct Sales lead, not the team Drive) | Write one tab, `Traffic_Log`, one row every 10 min | `core/traffic_log.py` |
 | 14 | `1V1CzECU…kzv2CPk5A` | **06aPUN FF Ops - Tracker** (Pune; added to the code 26 Dec) | Write one tab | `core/dispatch_sync.py` |
 | 15 | `1fSiBEFa…HoNl2HA` | **07aCBE FF Ops - Tracker** (Coimbatore; added to the code 26 Dec) | Write one tab | `core/dispatch_sync.py` |

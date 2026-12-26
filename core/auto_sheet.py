@@ -236,13 +236,12 @@ CHIP_KINDS = {3: "fruit", 4: "origin", 5: "variety", 6: "brand", 12: "type", 16:
 NEW_COLS = len(NEW_HEAD)          # 43: A .. AQ
 NEW_LAST = "AQ"
 NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "tab": "Auto New"},
-               "Mumbai": {"id": "1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "tab": "Auto"},
-               # 26 Dec (user): the standard for every city, a new one too: ONE tab "Auto" (+ "Auto Returns") in the
-               # Mumbai look, see _auto_tab. Chennai / Hyderabad: until the locked copy of Mumbai's "Auto" is deleted
-               # by the file's owner, the rows go to "Auto New"; then the app renames that one to "Auto" by itself.
-               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"},
+               "Mumbai": {"id": "1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "tab": "Auto New"},
+               # 26 Dec (user): the standard for every city, a new one too: "Auto New" (+ "Auto Returns") in the Mumbai
+               # look, see _new_tab. An older "Auto" in a file is not used (hidden).
+               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto New"},
                # 15 Dec (user): Hyderabad the same way, into "Auto" of 04HYD_Production Actual Master
-               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto"}}
+               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto New"}}
 NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati",   # as the Mumbai sheet
                 "ptp_kern": "Kern", "ptp_packhouse": "Packhouse"}                              # as the Chennai sheet
 
@@ -416,16 +415,18 @@ def auto_cols(word: str = "") -> list:
     return out + list(sty.WHO)
 
 
-def _locked_out(ss, ws) -> bool:
-    """True when the whole tab is locked and the app is not one of the lock's editors."""
+def _is_ours(ss, ws) -> bool:
+    """True when the tab carries the app's own lock and the app may edit it (so it is the tab the app wrote, not a
+    team's own tab, nor a locked copy from another city's file)."""
+    from core import auto_style
     for s in ss.fetch_sheet_metadata().get("sheets", []):
         if s.get("properties", {}).get("sheetId") == ws.id:
-            return any(not p.get("warningOnly") and set(p.get("range") or {}) <= {"sheetId"}
-                       and not p.get("requestingUserCanEdit") for p in s.get("protectedRanges") or [])
+            return any(p.get("description") == auto_style.LOCK_NOTE and p.get("requestingUserCanEdit")
+                       for p in s.get("protectedRanges") or [])
     return False
 
 
-OLD_NAME = "Auto New"
+OLD_NAME = "Auto"
 
 
 def _find(ss, name: str):
@@ -438,22 +439,17 @@ def _find(ss, name: str):
 
 
 def _new_tab(ss, name: str, word: str = ""):
-    """The city's production tab, one per file: "Auto". A file copied from Mumbai's brings Mumbai's lock along, which
-    shuts the app out: then "Auto New" is used while it is there, and renamed "Auto" once the locked tab is gone.
-    No tab at all -> made here in the Mumbai look, locked."""
+    """The city's production tab: "Auto New" in every city (user, 26 Dec evening). Not there yet: the app's own
+    "Auto" (Mumbai) is renamed, rows and look kept; else the tab is made here in the Mumbai look, locked. Any other
+    "Auto" (the team's own, or a copy with another file's lock) is never touched."""
     from core import auto_style
     ws = _find(ss, name)
-    if name != "Auto":
-        other = None
-    elif ws is None or _locked_out(ss, ws):
-        other = _find(ss, OLD_NAME)
-    else:
-        other = None
-    if other is not None:
-        if ws is None:
-            other.update_title(name)
+    if ws is None and name != OLD_NAME:
+        old = _find(ss, OLD_NAME)
+        if old is not None and _is_ours(ss, old):
+            old.update_title(name)
             print(f"[auto_sheet] {word}: '{OLD_NAME}' renamed '{name}'", flush=True)
-        return other
+            return old
     if ws is None:
         ws = ss.add_worksheet(name, rows=1000, cols=FULL_COLS)
         auto_style.apply(ss, ws, auto_cols(word))

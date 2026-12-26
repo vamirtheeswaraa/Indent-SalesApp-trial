@@ -76,8 +76,8 @@ def test_returns_boxes_and_pieces_together_12_dec():
 
 def test_chennai_written_like_mumbai():
     t = a.new_targets()
-    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"}     # 26 Dec: one tab per city
-    assert t["Mumbai"]["tab"] == "Auto" and "Bangalore" in t
+    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto New"}     # 26 Dec: one tab per city
+    assert {x["tab"] for x in t.values()} == {"Auto New"} and "Bangalore" in t
     assert a.facility_name("PTP_Kern") == "Kern"
     assert a.facility_name("PTP_Packhouse") == "Packhouse"
     assert a.facility_name("R Cold") == "R Cold NG PH"
@@ -172,25 +172,21 @@ class _File:
                            for t in self.tabs]}
 
 
-def test_one_auto_tab_per_city_26_dec(monkeypatch):
-    """26 Dec (user): only "Auto" in every city; "Auto New" only while Mumbai's copied lock shuts the app out."""
+def test_auto_new_in_every_city_26_dec(monkeypatch):
+    """26 Dec (user): "Auto New" in every city; an "Auto" that is not used is left alone (hidden by its owner)."""
     from core import auto_style
-    shut = [{"range": {"sheetId": 1}}]
-    mine = [{"range": {"sheetId": 1}, "requestingUserCanEdit": True}]
-    f = _File([_Tab(1, "Auto"), _Tab(2, "Auto New")], {1: shut})
-    assert a._new_tab(f, "Auto", "Chennai").id == 2 and f.tabs[1].title == "Auto New"
-    f.tabs.pop(0)                                             # the owner deletes the locked one
-    assert a._new_tab(f, "Auto", "Chennai").id == 2 and [t.title for t in f.tabs] == ["Auto"]
-    f = _File([_Tab(1, "Auto")], {1: mine})                   # Mumbai: as before
-    assert a._new_tab(f, "Auto", "Mumbai").id == 1
-    f = _File([_Tab(1, "Auto"), _Tab(2, "Auto New")])         # Bangalore: its team's old "Auto" is never touched
-    assert a._new_tab(f, "Auto New", "Bangalore").id == 2 and f.tabs[0].title == "Auto"
+    ours = {"range": {"sheetId": 1}, "description": auto_style.LOCK_NOTE}
     done = []
     monkeypatch.setattr(auto_style, "apply", lambda ss, ws, cols, status_col="": done.append(cols))
-    f = _File([])                                             # a new city: made and styled by the app
-    assert a._new_tab(f, "Auto", "Delhi").title == "Auto" and len(done) == 1
-    assert [c.name for c in done[0]] == a.NEW_HEAD + [c.name for c in auto_style.WHO] and len(done[0]) == a.FULL_COLS
-    assert [i for i, c in enumerate(done[0]) if c.chips] == [1, 3, 12, 16]
+    f = _File([_Tab(1, "Auto"), _Tab(2, "Auto New")], {1: [ours]})                     # Chennai, Hyderabad, Bangalore
+    assert a._new_tab(f, "Auto New", "Chennai").id == 2 and f.tabs[0].title == "Auto"
+    f = _File([_Tab(1, "Auto")], {1: [{**ours, "requestingUserCanEdit": True}]})       # Mumbai: renamed, rows kept
+    assert a._new_tab(f, "Auto New", "Mumbai").id == 1 and [t.title for t in f.tabs] == ["Auto New"] and not done
+    for locks in ({}, {1: [ours]}):          # a new city with a team's own "Auto", or a copy locked by another file
+        f = _File([_Tab(1, "Auto")], locks)
+        assert a._new_tab(f, "Auto New", "Delhi").id == 99 and f.tabs[0].title == "Auto"
+    assert len(done) == 2 and [c.name for c in done[0]] == a.NEW_HEAD + [c.name for c in auto_style.WHO]
+    assert [i for i, c in enumerate(done[0]) if c.chips] == [1, 3, 12, 16] and len(done[0]) == a.FULL_COLS
 
 
 def test_a_busy_sheet_is_not_taken_as_a_missing_tab():
@@ -201,5 +197,5 @@ def test_a_busy_sheet_is_not_taken_as_a_missing_tab():
             raise ValueError("429")
     f = Busy([])
     with pytest.raises(ValueError):
-        a._new_tab(f, "Auto", "Chennai")
+        a._new_tab(f, "Auto New", "Chennai")
     assert f.tabs == []

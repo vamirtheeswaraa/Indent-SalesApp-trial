@@ -1842,12 +1842,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 ### 26 Dec 7 PM (user, live + trial): ONE standard for every city's production file
 
-- **Two app tabs per city file: "Auto" (vendor lots) and "Auto Returns" (Returns / MT Ready Leftover), both in the look
-  and chip colours of Mumbai.** A new city needs only its file link in `auto_sheet.NEW_TARGETS` (+ the sheet register): the
-  app makes both tabs itself, styled, with dropdowns and locked (`auto_cols`, `_new_tab`, `auto_style.apply`).
-- **Never copy Mumbai's "Auto" tab / file with its lock into a new city**: the copied lock shuts the app out. Chennai and
-  Hyderabad still have that locked copy: until the file's owner (Sharath) deletes it the rows go to "Auto New"; after that
-  the app renames "Auto New" to "Auto" by itself at its next write (within 10 minutes of a save, or at a restart).
-- Bangalore stays on "Auto New": its file has the team's own old hidden "Auto" (rows typed by hand); user to decide.
+- **Two app tabs per city file: "Auto New" (vendor lots) and "Auto Returns" (Returns / MT Ready Leftover), in every city,
+  both in the look and chip colours of Mumbai** (user, 26 Dec 6:42 PM: "Auto New" is the name everywhere, the unused "Auto"
+  is hidden). A new city needs only its file link in `auto_sheet.NEW_TARGETS` (+ the sheet register): the app makes both tabs
+  itself, styled, with dropdowns and locked (`auto_cols`, `_new_tab`, `auto_style.apply`).
+- Mumbai's working "Auto" is renamed "Auto New" by the app (rows and look kept). Bangalore's old "Auto" (typed by hand) is
+  hidden. Chennai / Hyderabad's old "Auto" is a copy with Mumbai's lock: neither the app nor the user's login may hide or
+  delete it, only the file's owner (Sharath).
 - "Auto Returns" in Chennai was marked as styled but had no dropdowns: the app now asks the sheet whether the dropdowns are
   really there (`auto_style.has_chips`) and puts them on again when not.
