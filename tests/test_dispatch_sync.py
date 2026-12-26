@@ -70,7 +70,7 @@ def test_hyderabad_has_its_own_ops_sheet_and_production_tab():
     h = t["PTP Hyderabad"]
     assert h["id"] == "1zkGzZh5JDm-nlg0E7l7YSYg4wUSTMyQRVMpzuia4dY4" and h["gid"] == 339596934
     assert h["from"] == "2026-12-15" and h.get("all_days")
-    assert a.new_targets()["Hyderabad"] == {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto New"}
+    assert a.new_targets()["Hyderabad"] == {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto"}
 
 
 def test_new_rows_get_the_formulas_of_the_rows_above():

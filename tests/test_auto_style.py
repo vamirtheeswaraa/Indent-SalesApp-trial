@@ -80,6 +80,7 @@ class _WS:
 class _SS:
     def __init__(self, ws=None, chips_ok=True):
         self.ws, self.sent, self.chips_ok, self.meta, self.cells, self.id = ws, [], chips_ok, {}, [], "f"
+        self.lost = False
 
     def worksheet(self, name):
         if self.ws is None:
@@ -92,6 +93,13 @@ class _SS:
 
     def fetch_sheet_metadata(self, params=None):
         if params:
+            if not self.cells and not self.lost:       # what the tab has = what was sent to it
+                cells = [{} for _ in range(30)]
+                for r in self.sent:
+                    if "setDataValidation" in r:
+                        v = r["setDataValidation"]
+                        cells[v["range"]["startColumnIndex"]] = {"dataValidation": v["rule"]}
+                return {"sheets": [{"data": [{"rowData": [{"values": cells}]}]}]}
             return {"sheets": [{"data": [{"rowData": [{"values": self.cells}]}]}]}
         return {"sheets": [{"properties": {"sheetId": 7}, **self.meta}]}
 
@@ -201,3 +209,17 @@ def test_common_names_take_the_mumbai_manual_colours_26_dec():
     assert a.grown([facility], ["R Cold NG PH"], "") is None
     assert a.known_colour("Avocado", "fruit") == a.FRUIT["Avocados"]
     assert a.grown([a.chip_of("Apple", "fruit")], ["Apple"], "fruit") is None
+
+
+def test_stamped_tab_without_its_dropdowns_is_done_again_26_dec(tmp_path, monkeypatch):
+    # Chennai: "Auto Returns" carried the stamp but had no dropdown at all, so it stayed plain
+    backend, *_ = _lines(tmp_path, monkeypatch)
+    handles.drop()
+    ss = _SS()
+    ss.lost = True                                                 # accepted by Google, but not on the tab
+    auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
+    assert ss.ws.note == "" and ss.ws.wrote                        # not stamped; the rows are in
+    ss.lost, ss.sent, ss.ws.note = False, [], sty.STAMP            # stamped, yet no dropdowns
+    handles.drop()
+    auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
+    assert _kinds(ss).count("setDataValidation") == 5

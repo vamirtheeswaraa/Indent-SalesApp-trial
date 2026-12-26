@@ -76,7 +76,7 @@ def test_returns_boxes_and_pieces_together_12_dec():
 
 def test_chennai_written_like_mumbai():
     t = a.new_targets()
-    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto New"}     # 26 Dec: the copied lock on "Auto" shut the app out
+    assert t["Chennai"] == {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"}     # 26 Dec: one tab per city
     assert t["Mumbai"]["tab"] == "Auto" and "Bangalore" in t
     assert a.facility_name("PTP_Kern") == "Kern"
     assert a.facility_name("PTP_Packhouse") == "Packhouse"
@@ -139,3 +139,67 @@ def test_only_the_four_new_columns_are_styled():
         rng = next(iter(q.values()))["range"]
         assert rng.get("startColumnIndex", rng.get("startIndex")) >= 43
         assert rng.get("endColumnIndex", rng.get("endIndex")) <= 47
+
+
+class WorksheetNotFound(Exception):
+    pass
+
+
+class _Tab:
+    def __init__(self, i, title):
+        self.id, self.title = i, title
+
+    def update_title(self, t):
+        self.title = t
+
+
+class _File:
+    def __init__(self, tabs, locks=None):
+        self.tabs, self.locks = tabs, locks or {}
+
+    def worksheet(self, name):
+        for t in self.tabs:
+            if t.title == name:
+                return t
+        raise WorksheetNotFound(name)
+
+    def add_worksheet(self, name, rows, cols):
+        self.tabs.append(_Tab(99, name))
+        return self.tabs[-1]
+
+    def fetch_sheet_metadata(self, params=None):
+        return {"sheets": [{"properties": {"sheetId": t.id}, "protectedRanges": self.locks.get(t.id, [])}
+                           for t in self.tabs]}
+
+
+def test_one_auto_tab_per_city_26_dec(monkeypatch):
+    """26 Dec (user): only "Auto" in every city; "Auto New" only while Mumbai's copied lock shuts the app out."""
+    from core import auto_style
+    shut = [{"range": {"sheetId": 1}}]
+    mine = [{"range": {"sheetId": 1}, "requestingUserCanEdit": True}]
+    f = _File([_Tab(1, "Auto"), _Tab(2, "Auto New")], {1: shut})
+    assert a._new_tab(f, "Auto", "Chennai").id == 2 and f.tabs[1].title == "Auto New"
+    f.tabs.pop(0)                                             # the owner deletes the locked one
+    assert a._new_tab(f, "Auto", "Chennai").id == 2 and [t.title for t in f.tabs] == ["Auto"]
+    f = _File([_Tab(1, "Auto")], {1: mine})                   # Mumbai: as before
+    assert a._new_tab(f, "Auto", "Mumbai").id == 1
+    f = _File([_Tab(1, "Auto"), _Tab(2, "Auto New")])         # Bangalore: its team's old "Auto" is never touched
+    assert a._new_tab(f, "Auto New", "Bangalore").id == 2 and f.tabs[0].title == "Auto"
+    done = []
+    monkeypatch.setattr(auto_style, "apply", lambda ss, ws, cols, status_col="": done.append(cols))
+    f = _File([])                                             # a new city: made and styled by the app
+    assert a._new_tab(f, "Auto", "Delhi").title == "Auto" and len(done) == 1
+    assert [c.name for c in done[0]] == a.NEW_HEAD + [c.name for c in auto_style.WHO] and len(done[0]) == a.FULL_COLS
+    assert [i for i, c in enumerate(done[0]) if c.chips] == [1, 3, 12, 16]
+
+
+def test_a_busy_sheet_is_not_taken_as_a_missing_tab():
+    import pytest
+
+    class Busy(_File):
+        def worksheet(self, name):
+            raise ValueError("429")
+    f = Busy([])
+    with pytest.raises(ValueError):
+        a._new_tab(f, "Auto", "Chennai")
+    assert f.tabs == []

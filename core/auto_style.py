@@ -99,6 +99,7 @@ WHO = [Col("Entered at", BLUE, 125, "time"), Col("Entered by", BLUE, 115),
 
 _FORMAT = {"date": {"type": "DATE", "pattern": 'd"-"mm"-"yy'},
            "time": {"type": "DATE_TIME", "pattern": 'd"-"mm"-"yy h":"mm AM/PM'},
+           "kg2": {"type": "NUMBER", "pattern": "0.00"}, "kg3": {"type": "NUMBER", "pattern": "0.000"},
            "pct": {"type": "PERCENT", "pattern": "0%"}}
 
 
@@ -297,6 +298,19 @@ def grow_chips(ss, ws, columns: list[int], rows: list, base: dict | None = None,
     return len(out)
 
 
+def has_chips(ss, ws, cols: list[Col]) -> bool:
+    """26 Dec: the sheet itself is asked whether every dropdown column has its list. Chennai's "Auto Returns" was
+    stamped as done while it had none, so the stamp alone is not enough. Cannot be read = taken as there."""
+    want = [i for i, c in enumerate(cols) if c.chips]
+    if not want:
+        return True
+    try:
+        have = _lists(ss, ws, want)
+    except Exception:  # noqa: BLE001
+        return True
+    return all(have.get(i) is None or have[i] for i in want)
+
+
 def lock(sheet_id: int, editors: list[str]) -> list[dict]:
     return [{"addProtectedRange": {"protectedRange": {
         "range": {"sheetId": sheet_id}, "description": LOCK_NOTE, "warningOnly": False,
@@ -371,6 +385,9 @@ def apply(ss, ws, cols: list[Col], status_col: str = "") -> str:
             except Exception as e2:  # noqa: BLE001 - no dropdowns this time: the rows are still written
                 whole = False
                 notes.append(f"NO dropdowns ({type(e2).__name__}: {str(e2)[:120]})")
+        if whole and not has_chips(ss, ws, cols):      # accepted but not there: not stamped, done again next time
+            whole = False
+            notes.append("dropdowns sent but NOT on the tab")
     if not any(not p.get("warningOnly") and set(p.get("range") or {}) <= {"sheetId"}
                for p in meta.get("protectedRanges") or []):
         who = [e for e in dict.fromkeys([_app_email(ss), config.owner_email()]) if e]

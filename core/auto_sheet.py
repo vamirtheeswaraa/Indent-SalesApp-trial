@@ -237,11 +237,12 @@ NEW_COLS = len(NEW_HEAD)          # 43: A .. AQ
 NEW_LAST = "AQ"
 NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "tab": "Auto New"},
                "Mumbai": {"id": "1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "tab": "Auto"},
-               # 12 Dec (user): Chennai the Mumbai way, into "Auto" of 03CHN_Production Actual Master
-               # 26 Dec: "Auto New" (a copy of "Auto"): the lock that came with "Auto" from Mumbai's file shuts the app out
-               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto New"},
+               # 26 Dec (user): the standard for every city, a new one too: ONE tab "Auto" (+ "Auto Returns") in the
+               # Mumbai look, see _auto_tab. Chennai / Hyderabad: until the locked copy of Mumbai's "Auto" is deleted
+               # by the file's owner, the rows go to "Auto New"; then the app renames that one to "Auto" by itself.
+               "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto"},
                # 15 Dec (user): Hyderabad the same way, into "Auto" of 04HYD_Production Actual Master
-               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto New"}}
+               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto"}}
 NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati",   # as the Mumbai sheet
                 "ptp_kern": "Kern", "ptp_packhouse": "Packhouse"}                              # as the Chennai sheet
 
@@ -395,28 +396,75 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
     return out
 
 
-def _new_tab(ss, name: str):
+def auto_cols(word: str = "") -> list:
+    """26 Dec (user: "standard practice across cities"): the 43 production columns + who / when as `Col`s, heads,
+    colours, widths and formats as the Mumbai "Auto" tab, so a new city's tab is made ready by the app."""
+    from core import auto_style as sty
+    facs = list(dict.fromkeys(facility_name(f) for f in config.facilities(word)))
+    chips = {1: {f: sty.FACILITY[i % len(sty.FACILITY)] for i, f in enumerate(facs)}, 3: sty.FRUIT, 12: sty.TYPE,
+             16: {u: sty.UNIT[u] for u in ("Pcs", "KG")}}
+    widths = [103, 129, 90, 103, 95, 121, 134, 65, 102, 84, 111, 97, 136, 100, 100, 52, 84, 84, 84, 52, 94, 92, 75, 75,
+              75, 75, 75, 75, 75, 75, 19, 90, 97, 77, 77, 97, 97, 135, 77, 90, 97, 77, 161]
+    out = []
+    for i, name in enumerate(NEW_HEAD):
+        colour = (sty.BLUE if 17 <= i <= 19 else sty.AMBER if 22 <= i <= 24 else sty.GT if 25 <= i <= 27
+                  else sty.DUMP if i in (28, 29) else "#ffffff" if i == 30 else sty.BLACK if i == 38
+                  else sty.CALC if 31 <= i <= 41 else sty.YELLOW)
+        kind = ("date" if i in (0, 2) else "kg3" if i in (17, 19) else "kg2" if 31 <= i <= 37
+                else "pct" if 38 <= i <= 41 else "")
+        out.append(sty.Col(name, colour, widths[i], kind, chips.get(i, {}), bands=i == 38))
+    return out + list(sty.WHO)
+
+
+def _locked_out(ss, ws) -> bool:
+    """True when the whole tab is locked and the app is not one of the lock's editors."""
+    for s in ss.fetch_sheet_metadata().get("sheets", []):
+        if s.get("properties", {}).get("sheetId") == ws.id:
+            return any(not p.get("warningOnly") and set(p.get("range") or {}) <= {"sheetId"}
+                       and not p.get("requestingUserCanEdit") for p in s.get("protectedRanges") or [])
+    return False
+
+
+OLD_NAME = "Auto New"
+
+
+def _find(ss, name: str):
     try:
         return ss.worksheet(name)
-    except Exception:  # noqa: BLE001 - first time: make the tab with the Mumbai heads and formats
-        ws = ss.add_worksheet(name, rows=1000, cols=NEW_COLS)
-        ws.update(f"A1:{NEW_LAST}1", [NEW_HEAD], value_input_option="RAW")
-        ws.format("1:1", {"textFormat": {"bold": True}, "wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE",
-                          "horizontalAlignment": "CENTER"})
-        for rng in ("A2:A", "C2:C"):
-            ws.format(rng, {"numberFormat": {"type": "DATE", "pattern": "d-m-yy"}})
-        ws.format("R2:T", {"numberFormat": {"type": "NUMBER", "pattern": "0.000"}})
-        ws.format("AF2:AL", {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}})
-        ws.format("AM2:AP", {"numberFormat": {"type": "PERCENT", "pattern": "0%"}})
-        ws.freeze(rows=1, cols=8)
-        return ws
+    except Exception as e:  # noqa: BLE001
+        if type(e).__name__ != "WorksheetNotFound":
+            raise                          # a 429 / no access is not "no such tab"
+        return None
 
 
-def _who_tab(ss, name: str):
+def _new_tab(ss, name: str, word: str = ""):
+    """The city's production tab, one per file: "Auto". A file copied from Mumbai's brings Mumbai's lock along, which
+    shuts the app out: then "Auto New" is used while it is there, and renamed "Auto" once the locked tab is gone.
+    No tab at all -> made here in the Mumbai look, locked."""
+    from core import auto_style
+    ws = _find(ss, name)
+    if name != "Auto":
+        other = None
+    elif ws is None or _locked_out(ss, ws):
+        other = _find(ss, OLD_NAME)
+    else:
+        other = None
+    if other is not None:
+        if ws is None:
+            other.update_title(name)
+            print(f"[auto_sheet] {word}: '{OLD_NAME}' renamed '{name}'", flush=True)
+        return other
+    if ws is None:
+        ws = ss.add_worksheet(name, rows=1000, cols=FULL_COLS)
+        auto_style.apply(ss, ws, auto_cols(word))
+    return ws
+
+
+def _who_tab(ss, name: str, word: str = ""):
     """The city's tab with the who / when columns; they are added once (heads in AR .. AU missing). A failure
     there never stops the production rows: they are then written without these columns."""
     from core import auto_style
-    ws = _new_tab(ss, name)
+    ws = _new_tab(ss, name, word)
     try:
         head = (ws.get(f"AR1:{FULL_LAST}1") or [[]])[0] if ws.col_count >= FULL_COLS else []
         if [str(h) for h in head] != [c.name for c in auto_style.WHO]:
@@ -467,7 +515,7 @@ def publish_new(backend=None, cities=None) -> str:
 
             # 17 Dec: the tab's handle is kept (was 2 tab-list reads per city per publish), see core/handles.py
             handles.run(("auto_new", id(use), t["id"], t["tab"]),
-                        lambda t=t, use=use: _who_tab(use.open_by_key(t["id"]), t["tab"]), apply)
+                        lambda t=t, use=use, word=word: _who_tab(use.open_by_key(t["id"]), t["tab"], word), apply)
             notes.append(f"{word}: {len(data)} rows")
         except Exception as e:  # noqa: BLE001 - e.g. the sheet is not shared with the app yet
             notes.append(f"{word}: error {type(e).__name__}: {e}")
@@ -489,7 +537,8 @@ def _returns_tab(ss, word: str):
         if type(e).__name__ != "WorksheetNotFound":
             raise
         ws = ss.add_worksheet(prod_v3.RETURNS_TAB, rows=1000, cols=len(cols))
-    if [str(h) for h in ws.row_values(1)] != [c.name for c in cols] or not auto_style.stamped(ws):
+    if ([str(h) for h in ws.row_values(1)] != [c.name for c in cols] or not auto_style.stamped(ws)
+            or not auto_style.has_chips(ss, ws, cols)):
         auto_style.apply(ss, ws, cols, status_col="Status")      # 26 Dec: also a tab left half done by a 429
     return ws
 
