@@ -195,3 +195,17 @@ def test_mandarin_in_mm_needs_the_pieces_per_box_26_dec():
     assert abs(v3.mt_kg({**line, "pcs_per_box": 90}, "2PC", 140) - 28) < 1e-9
     assert v3.sold_in_pieces("Mandarin") and v3.sold_in_pieces("Apple")
     assert not v3.sold_in_pieces("Grapes") and not v3.sold_in_pieces("Longan")
+
+
+def test_china_mandarin_box_is_100_pieces_26_dec(monkeypatch):
+    """User: China Mandarin = 100 pcs a box at any mm size; other origins stay typed until he gives them."""
+    import pandas as pd
+    from core import store_settings
+    assert v3.origin_pcs("Mandarin", "China") == 100 and v3.origin_pcs("mandarin", " china ") == 100
+    assert v3.origin_pcs("Mandarin", "South Africa") is None and v3.origin_pcs("Orange", "China") is None
+    base = {"stock_type": v3.VENDOR, "parent_sku": "Mandarin", "origin": "China", "pcs_per_box": "", "deleted": ""}
+    rows = [{**base, "entry_id": "a"}, {**base, "entry_id": "b", "pcs_per_box": "90"},
+            {**base, "entry_id": "c", "origin": "Turkey"}, {**base, "entry_id": "d", "stock_type": v3.RETURNS}]
+    monkeypatch.setattr(store_settings, "_read", lambda b, t: pd.DataFrame(rows))
+    got = v3.read_lines(None).set_index("entry_id")["pcs_per_box"].to_dict()
+    assert got == {"a": "100", "b": "90", "c": "", "d": ""}

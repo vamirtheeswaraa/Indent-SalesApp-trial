@@ -1851,7 +1851,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   delete it, only the file's owner (Sharath).
 - "Auto Returns" in Chennai was marked as styled but had no dropdowns: the app now asks the sheet whether the dropdowns are
   really there (`auto_style.has_chips`) and puts them on again when not.
-  really there (`auto_style.has_chips`) and puts them on again when not.
 
 ### 26 Dec 7:15 PM (user: "Needs Pcs/box" on a Bangalore Mandarin, live + trial)
 
@@ -1860,3 +1859,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   optional, for fruit that has PC packs (`prod_v3.sold_in_pieces`), and **Production Detail** shows a yellow box "How many
   pieces are in one box" as soon as a PC pack is chosen on a lot without it (`_pcs_fix`; saved on the lot). Grapes, Longan ...
   stay "Kg only". No default count: the user has not given one per size.
+
+### 26 Dec 7:15 PM later (user): China Mandarin box = 100 pcs
+
+- **Mandarin from China = 100 pieces a box, every mm size and city** (`prod_v3.origin_pcs`, secret `origin_pcs_per_box`
+  {fruit: {origin: n}}): filled in on Inventory Taken (can be changed) and used for lots saved without Pcs/box
+  (`_fill_pcs`, on read; the sheet rows are not changed). Other origins are typed by hand until the user gives numbers.

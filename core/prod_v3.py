@@ -154,6 +154,32 @@ def sold_in_pieces(parent: str) -> bool:
     return any(pack_info(p)[0] == "pcs" for p in customer_lots(parent))
 
 
+ORIGIN_PCS = {"mandarin": {"china": 100}}       # 26 Dec (user): a China Mandarin box is 100 pieces, any mm size
+
+
+def origin_pcs(parent, origin) -> int | None:
+    """Pieces in one vendor box when the size does not say it, by fruit + origin (secret `origin_pcs_per_box`
+    {fruit: {origin: n}}). Origins the user has not given a number for stay typed by hand."""
+    from core.prod_actual import pkey
+    try:
+        table = {pkey(f): {_t(o).casefold(): int(n) for o, n in dict(v).items()}
+                 for f, v in dict(config.get("origin_pcs_per_box", ORIGIN_PCS) or {}).items()}
+    except (TypeError, ValueError):
+        table = ORIGIN_PCS
+    n = table.get(pkey(parent), {}).get(_t(origin).casefold())
+    return n if n and n > 0 else None
+
+
+def _fill_pcs(df: pd.DataFrame) -> pd.DataFrame:
+    """Vendor lots saved without Pcs/box read with their origin's number (nothing is written)."""
+    if df.empty or not {"stock_type", "parent_sku", "origin", "pcs_per_box"} <= set(df.columns):
+        return df
+    df = df.copy()
+    df["pcs_per_box"] = [p if num(p) or _t(s) != VENDOR else (str(origin_pcs(f, o) or "") or p) for p, s, f, o in
+                         zip(df["pcs_per_box"], df["stock_type"], df["parent_sku"], df["origin"])]
+    return df
+
+
 def box_unit(parent) -> str:
     """25 Dec (user): a customer pack that is a whole box / tray: Avocado trays are counted in pieces, boxes in kg."""
     return "pcs" if box_pack(parent) == "1Tray" else "kg"
@@ -258,7 +284,7 @@ def read_lines(backend=None, deleted: bool = False) -> pd.DataFrame:
     df = df.drop_duplicates("entry_id", keep="last")
     if "deleted" in df.columns and not deleted:
         df = df[df["deleted"].astype(str).str.strip().str.lower() != "yes"]
-    return df
+    return _fill_pcs(df)
 
 
 def day_lines(df: pd.DataFrame, day: str, city: str, facility: str = "") -> list[dict]:

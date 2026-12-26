@@ -309,7 +309,8 @@ def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab,
             pcs = int(r2[1].number_input(f"Pcs/{bw}", min_value=0, step=1, value=int(d) if d else None,
                                          key=f"{k}_pcs_{origin}_{variety}_{size}", placeholder=f"Pieces in a {bw}") or 0)
         elif v3.sold_in_pieces(parent):     # 26 Dec: Mandarin 55mm ...: 1PC / 2PC packs need the count
-            pcs = int(r2[1].number_input(f"Pcs/{bw} (needed for PC packs)", min_value=0, step=1, value=None,
+            pcs = int(r2[1].number_input(f"Pcs/{bw} (needed for PC packs)", min_value=0, step=1,
+                                         value=v3.origin_pcs(parent, origin),      # 26 Dec: China Mandarin 100
                                          key=f"{k}_pcs_{origin}_{variety}_{size}",
                                          placeholder=f"Pieces in a {bw}") or 0)
         else:
