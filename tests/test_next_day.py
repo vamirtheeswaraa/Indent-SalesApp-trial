@@ -49,3 +49,21 @@ def test_the_page_opens_on_tomorrow_and_today_can_be_picked(monkeypatch):
     assert any("today" in w.value for w in at.warning)
     at.run()
     assert _day(at) == "2026-12-26"
+
+
+def test_a_draft_from_the_day_opens_on_tomorrow_in_the_evening(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    def page():
+        import streamlit as st
+
+        from core import masters
+        from pages_src import delivery, state
+        if "seeded" not in st.session_state:          # a saved draft: a day, no store yet
+            st.session_state["seeded"] = True
+            state.set_header_field("delivery_date", "2026-12-26")
+        delivery.render(masters.load_masters())
+        st.text("DAY=" + state.header().delivery_date)
+    _at(monkeypatch, 20, 30)
+    at = AppTest.from_function(page, default_timeout=60).run()
+    assert not at.exception and _day(at) == "2026-12-27"

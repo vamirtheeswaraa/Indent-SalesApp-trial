@@ -283,7 +283,7 @@ def _new_party_box(hdr, m: Masters) -> None:
         st.markdown(_preview_html(hdr, name), unsafe_allow_html=True)
 
 
-AUTO_DAY = "delivery_day_auto"     # the delivery day the app chose itself
+DAY_PICKED = "delivery_day_picked"     # the delivery day the user clicked
 
 
 def typed_store(city: str) -> bool:
@@ -363,7 +363,7 @@ def _on_pick(key: str, field: str) -> None:
         return
     state.set_header_field(field, new)
     if field == "delivery_date":
-        st.session_state.pop(AUTO_DAY, None)      # picked by the user: it stays
+        st.session_state[DAY_PICKED] = new        # picked by the user: it stays
     if field == "city":
         state.set_header_field("facility", "")
         state.set_header_field("customer_city", "")
@@ -431,15 +431,15 @@ def render(m: Masters) -> bool:
             if hdr.delivery_date and hdr.delivery_date not in days:
                 state.set_header_field("delivery_date", "")
                 hdr = state.header()
-            # 26 Dec (user): from 8 PM a new indent opens on tomorrow. A day the app chose moves with the clock until a
-            # store is picked; a day the user picked, or an indent already being filled, keeps its day.
+            # 26 Dec (user): from 8 PM a new indent opens on tomorrow. A day nobody clicked (also one of a saved draft)
+            # moves on with the clock until a store is picked; a clicked day, or an indent being filled, stays.
             want = indents.default_day(days)
-            auto = hdr.delivery_date and st.session_state.get(AUTO_DAY) == hdr.delivery_date and not hdr.store
-            if want and (not hdr.delivery_date or (auto and hdr.delivery_date != want)):
+            auto = not hdr.store and st.session_state.get(DAY_PICKED) != hdr.delivery_date
+            if want and (not hdr.delivery_date or (auto and hdr.delivery_date < want)):
                 if hdr.delivery_date:
                     _bump()
                 state.set_header_field("delivery_date", want)
-                st.session_state[AUTO_DAY] = want
+                st.session_state.pop(DAY_PICKED, None)
                 hdr = state.header()
             k = _k("day")
             st.segmented_control("Delivery date", days, default=hdr.delivery_date or None, key=k,

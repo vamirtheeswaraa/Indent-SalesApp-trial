@@ -1747,5 +1747,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **Create indent's Delivery date starts on tomorrow from 8 PM** (`indents.default_day`, secret `next_day_from_hour`,
   default 20; user may move it to 19). **Today can still be picked until 11 PM** (cutoff unchanged); then an amber line
-  says the indent is for today. A day the app chose moves with the clock only until a store is picked; a day the user
-  picked, or an indent already being filled, keeps its day (`delivery.AUTO_DAY`). Tests `tests/test_next_day.py`.
+  says the indent is for today. A day nobody clicked (a saved draft's too) moves on with the clock until a store is
+  picked; a clicked day, or an indent already being filled, keeps its day (`delivery.DAY_PICKED`). Tests `tests/test_next_day.py`.
+- **Chennai and Hyderabad "Auto" are NOT written yet** (found 26 Dec): those files were copied from Mumbai's and the copied
+  lock on "Auto" does not include the app's account (nor the user), so the tab still holds a copied Mumbai row of 9 Dec.
+  The file's owner has to add both as editors of that protected sheet; then the app fills it by itself.
