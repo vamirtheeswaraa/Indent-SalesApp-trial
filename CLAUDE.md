@@ -1699,3 +1699,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Google always lets the file's owner edit a locked tab. Dropdowns are not strict (an unlisted name = small warning mark).
 - **Inventory Taken (Pre Prod)**: labels on one line, every box / button 40 px high, "boxs" -> "boxes", phone spacing.
   Old CSS and new CSS must be joined with a line break, else the second `<style>` is read as text.
+- **26 Dec 8:50 AM (user): Production Detail showed style code as text on live** (the same join mistake there). Every
+  `<style>` now starts its own line (`"\n".join(...)`); `ui_check.py` fails when style code shows on a page. The "new
+  trial" titles and yellow notes are gone from Inventory Taken and Production Detail (they are the pages in use).

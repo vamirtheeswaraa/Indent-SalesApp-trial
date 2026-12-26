@@ -130,3 +130,12 @@ def test_old_tab_is_restyled_keeps_its_lock_and_falls_back_to_plain_dropdowns(tm
     k = _kinds(ss)
     assert ss.ws.col_count == 23 and "addProtectedRange" not in k and k.count("deleteConditionalFormatRule") == 2
     assert k.count("setDataValidation") == 5 and ss.ws.wrote
+
+
+def test_page_styles_each_start_their_own_line():
+    """26 Dec: '</style><style>' on one line showed the second style as text on Production Detail (live)."""
+    import inspect
+    import re
+    from pages_src import prod_v3 as page
+    src = inspect.getsource(page)
+    assert not re.search(r"CSS \+ \w*\.?CSS", src) and src.count('"\\n".join((old.CSS') == 2

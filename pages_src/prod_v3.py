@@ -91,11 +91,6 @@ def _many(bw: str) -> str:
     return "boxes" if bw == "box" else f"{bw}s"
 
 
-def _banner(page: str) -> None:
-    st.markdown(f"<div class='v3-ban'><b>New trial.</b> This page saves to its own tabs; the {page} in use is "
-                "not changed and does not see these entries.</div>", unsafe_allow_html=True)
-
-
 def _top(prefix: str, user: User, m, all_fac: bool):
     """Date · Dispatch City · Facility, dark, side by side."""
     with st.container(key="v3_top"):
@@ -130,9 +125,8 @@ def _top(prefix: str, user: User, m, all_fac: bool):
 # ============================================ Pre-Production Actual (new) ====================================
 def render_entry(user: User) -> None:
     common.show_flash()
-    st.markdown(old.CSS + "\n" + CSS, unsafe_allow_html=True)
-    st.markdown("### Inventory Taken (Pre Prod) · new trial")
-    _banner("Pre-Production Actual")
+    st.markdown("\n".join((old.CSS, CSS)), unsafe_allow_html=True)
+    st.markdown("### Inventory Taken (Pre Prod)")
     try:
         m = masters.load_masters()
         lines = v3.read_lines()
@@ -431,9 +425,8 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
 def render_process(user: User) -> None:
     common.show_flash()
     from pages_src import processed2 as _p2     # 25 Dec (user): the same look as Production Detail Process
-    st.markdown(old.CSS + _p2.CSS + CSS, unsafe_allow_html=True)
-    st.markdown("### Production Detail · new trial")
-    _banner("Production Detail Process")
+    st.markdown("\n".join((old.CSS, _p2.CSS, CSS)), unsafe_allow_html=True)
+    st.markdown("### Production Detail")
     try:
         m = masters.load_masters()
         lines = v3.read_lines()

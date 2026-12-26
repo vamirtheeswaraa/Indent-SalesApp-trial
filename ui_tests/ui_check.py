@@ -97,6 +97,8 @@ def close_popups(page: Page) -> None:
 def no_error(page: Page, name: str, size: str) -> None:
     errs = page.locator('[data-testid="stException"]').count()
     check(errs == 0, f"{size} · {name}: no error box")
+    text = page.evaluate("() => (document.querySelector('[data-testid=\"stMain\"]') || document.body).innerText")
+    check("!important" not in text and "st-key-" not in text, f"{size} · {name}: no style code shown as text")
     wide = page.evaluate("() => { const m = document.querySelector('[data-testid=\"stMain\"]') || document.body;"
                          " return [m.scrollWidth, m.clientWidth]; }")
     check(wide[0] <= wide[1] + 2, f"{size} · {name}: nothing sticks out sideways ({wide[0]} vs {wide[1]} px)")
