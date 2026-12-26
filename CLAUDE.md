@@ -1713,3 +1713,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   row (blank until the row has a date), NOT array formulas: the sync copies the formulas of the row above onto new
   rows (`_carry_formulas`, 20 Dec), which would break an ARRAYFORMULA. Needs the service account as Editor.
 - The file's other tabs (Returns Utilization Tracker, summaries, rosters ...) still hold Bangalore's copy; not touched.
+
+### 26 Dec 9:30 AM (user, live + trial): the earlier pages' entries show on the new pre-production pages
+
+- The new pages went live on 25 Dec night; the day's 31 Bangalore lots had been saved on the old pages
+  (Production_Actual / Processed_Table), which the new pages do not read, so 25 Dec looked empty there.
+- **Inventory Taken (Pre Prod)**: under the day's own list, "<date> - Earlier entries · n" = the lots saved on the old
+  Pre-Production Actual for that day + city (`prod_v3` page `earlier_taken` -> `pa.view`). **Production Detail**:
+  the same heading with one row per item on a table and what the old Production Detail Process holds (Cux lot, MT,
+  left over, GT, dump, used kg, efficiency, sum check, status, comment; `earlier_process` -> `p2.track_rows`).
+  Both are **read only** (nothing is written, no conversion into the new tabs); nothing shows on days without old lots.

@@ -11,6 +11,7 @@ import streamlit as st
 
 from core import config, mapping_sheet, masters
 from core import prod_actual as pa
+from core import processed2 as _p2core
 from core import prod_v3 as v3
 from core.auth import User
 from core.sheets import SheetError, get_backend
@@ -187,6 +188,7 @@ def _entry_body(user: User, m, lines, saved_old, brand_tab, exec_tab, parent_tab
     else:
         st.caption("Pick a fruit.")
     _saved(here, day, city, fac, user)
+    _earlier_taken(saved_old, day, city)
 
 
 def _just_added(day: str, city: str, lines: pd.DataFrame) -> list[dict]:
@@ -431,21 +433,30 @@ def render_process(user: User) -> None:
         m = masters.load_masters()
         lines = v3.read_lines()
         saved = v3.latest(v3.read_process())
+        old_lots, old_saved = pa.read(), _p2core.read()     # 26 Dec (user): the earlier pages' entries too
     except SheetError as e:
         common.sheet_error(e, "Could not load.")
         return
-    _process_body(user, m, lines, saved)
+    _process_body(user, m, lines, saved, old_lots, old_saved)
 
 
 @st.fragment
-def _process_body(user: User, m, lines, saved: dict) -> None:
+def _process_body(user: User, m, lines, saved: dict, old_lots=None, old_saved=None) -> None:
     day, city, fac = _top("v3p", user, m, all_fac=True)
     if not city:
         return
     rows = v3.day_lines(lines, day.isoformat(), city, fac)
+    earlier = earlier_process(old_lots, old_saved, day.isoformat(), city)
     if not rows:
-        st.info("No lines for this day yet. Add them on **Inventory Taken (Pre Prod)** first.")
+        if earlier.empty:
+            st.info("No lines for this day yet. Add them on **Inventory Taken (Pre Prod)** first.")
+        _earlier_process(earlier, day)
         return
+    _process_cards(user, m, rows, saved)
+    _earlier_process(earlier, day)
+
+
+def _process_cards(user: User, m, rows: list[dict], saved: dict) -> None:
     box = st.session_state.setdefault("v3p_data", {})
     for r in rows:
         eid = v3._t(r.get("entry_id"))
@@ -765,3 +776,66 @@ def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
     st.session_state["v3p_open"] = None if sub else eid
     st.toast("Submitted" if sub else "Saved", icon="✅")
     st.rerun(scope="fragment")
+
+
+# ---- 26 Dec (user): entries made on the earlier pages (Pre-Production Actual / Production Detail Process, in use
+# until 25 Dec) are shown on these pages too, read only, under the day's own lines -----------------------------
+EARLIER_NOTE = ("Entered on the earlier pages (in use until 25 Dec). Shown here to look at; they cannot be changed "
+                "on this page.")
+EARLIER_COLS = {"Table #": "Table", "Executive": "Executive", "Parent SKU Name": "Fruit", "Origin": "Origin",
+                "Variety": "Variety", "Brand": "Brand", "Size Spec": "Spec",
+                "# Qty Moved to Grading table (Vendor Lots / Boxes) (B)": "Boxes",
+                "Production prod Classification": "Stock", "Cux Lot": "Cux Lot", "MT Ready in Kgs (K)": "MT kg",
+                "Left over MT Ready in Kgs (I)": "Left over kg", "GT Stock in Kgs (L)": "GT kg",
+                "Dump in Kgs (M)": "Dump kg", "Actual NW used for Production Kgs (J = H - I)": "Used kg",
+                "Category Efficiency% (K / J)": "Efficiency", "Sum check (K+L+M) / J": "Sum check",
+                "Status": "Status", "Operations team Comments": "Comment"}
+
+
+def earlier_taken(saved_old, day: str, city: str) -> pd.DataFrame:
+    """The lots saved on the old Pre-Production Actual page for this day + city (short column names)."""
+    try:
+        return pa.view(saved_old, day, city)
+    except Exception:  # noqa: BLE001
+        return pd.DataFrame()
+
+
+def earlier_process(old_lots, old_saved, day: str, city: str) -> pd.DataFrame:
+    """One row per item the old pages have on a table for this day + city, with what was entered on the old
+    Production Detail Process (MT, left over, GT, dump, efficiency, status)."""
+    try:
+        if old_lots is None or old_lots.empty or "production_date" not in old_lots.columns:
+            return pd.DataFrame(columns=list(EARLIER_COLS.values()))
+        d = old_lots[(old_lots["production_date"].astype(str).str[:10] == day)
+                     & (old_lots["city"].astype(str) == city)]
+        if d.empty:
+            return pd.DataFrame(columns=list(EARLIER_COLS.values()))
+        df = pd.DataFrame(_p2core.track_rows(d, old_saved), columns=_p2core.TRACK_HEAD)
+        return df[list(EARLIER_COLS)].rename(columns=EARLIER_COLS).reset_index(drop=True)
+    except Exception:  # noqa: BLE001
+        return pd.DataFrame(columns=list(EARLIER_COLS.values()))
+
+
+def _plain(df: pd.DataFrame) -> pd.DataFrame:
+    return df.map(lambda v: f"{v:g}" if isinstance(v, float) else v)
+
+
+def _earlier_taken(saved_old, day, city: str) -> None:
+    df = earlier_taken(saved_old, day.isoformat(), city)
+    if df.empty:
+        return
+    st.markdown(f"#### {day.strftime('%d/%b/%y')} - Earlier entries · {len(df)}")
+    st.caption(EARLIER_NOTE)
+    st.dataframe(common.numbered(_plain(df)), hide_index=True, width="stretch", key="v3e_earlier")
+
+
+def _earlier_process(df: pd.DataFrame, day) -> None:
+    if df is None or df.empty:
+        return
+    st.markdown(f"#### {day.strftime('%d/%b/%y')} - Earlier entries · {len(df)}")
+    st.caption(EARLIER_NOTE)
+
+    def _st(v):
+        return "background-color:" + {"Submitted": "#EAF3DE", "In process": "#FAEEDA"}.get(v, "#F1F5F9")
+    shown = common.numbered(_plain(df))
+    st.dataframe(shown.style.map(_st, subset=["Status"]), hide_index=True, width="stretch", key="v3p_earlier")

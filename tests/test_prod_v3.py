@@ -151,3 +151,30 @@ def test_new_pages_feed_summary_and_returns_tab_25_dec(tmp_path, monkeypatch):
     assert any("Fuji" in [str(c) for c in row] for row in rows)
     ret = v3.returns_rows(backend, "Bangalore")
     assert len(ret) == 1 and ret[0][3] == v3.RETURNS and ret[0][8] == 40 and ret[0][9] == 30
+
+
+def test_earlier_pages_entries_show_on_the_new_pages():
+    """26 Dec (user): lots saved on the old pages (Production_Actual / Processed_Table) are listed, read only, on
+    Inventory Taken and Production Detail for their day + city."""
+    import pandas as pd
+    from pages_src import prod_v3 as page
+    lots = pd.DataFrame([
+        {"entry_id": "a1", "saved_at": "2026-12-25T11:09:41+05:30", "saved_by": "x@y", "production_date": "2026-12-25",
+         "city": "PTP Bangalore", "parent_sku": "Apple", "origin": "Poland", "variety": "Gala", "brand": "",
+         "size": "110C", "box_kg": "18", "pcs_per_box": "110", "table_no": "1", "boxes_moved": "5",
+         "stock_type": "Unused Vendor Lot", "executive": "Sainath"},
+        {"entry_id": "a2", "saved_at": "2026-12-24T11:00:00+05:30", "saved_by": "x@y", "production_date": "2026-12-24",
+         "city": "PTP Bangalore", "parent_sku": "Kiwi", "origin": "Iran", "variety": "", "brand": "",
+         "size": "36mm", "box_kg": "10", "pcs_per_box": "100", "table_no": "2", "boxes_moved": "3",
+         "stock_type": "Unused Vendor Lot", "executive": "Nandhu"},
+        {"entry_id": "a3", "saved_at": "2026-12-25T12:00:00+05:30", "saved_by": "x@y", "production_date": "2026-12-25",
+         "city": "PTP Mumbai", "parent_sku": "Apple", "origin": "Poland", "variety": "Gala", "brand": "",
+         "size": "110C", "box_kg": "18", "pcs_per_box": "110", "table_no": "1", "boxes_moved": "9",
+         "stock_type": "Unused Vendor Lot", "executive": "A"}])
+    taken = page.earlier_taken(lots, "2026-12-25", "PTP Bangalore")
+    assert len(taken) == 1 and taken.iloc[0]["Fruit" if "Fruit" in taken.columns else taken.columns[0]] is not None
+    done = page.earlier_process(lots, pd.DataFrame(), "2026-12-25", "PTP Bangalore")
+    assert list(done["Fruit"]) == ["Apple"] and done.iloc[0]["Status"] == "Not started"
+    assert done.iloc[0]["Table"] == "Table 1" and float(done.iloc[0]["Boxes"]) == 5
+    assert page.earlier_process(lots, pd.DataFrame(), "2026-12-26", "PTP Bangalore").empty
+    assert page.earlier_process(None, None, "2026-12-25", "PTP Bangalore").empty
