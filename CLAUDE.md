@@ -1752,3 +1752,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Chennai and Hyderabad "Auto" are NOT written yet** (found 26 Dec): those files were copied from Mumbai's and the copied
   lock on "Auto" does not include the app's account (nor the user), so the tab still holds a copied Mumbai row of 9 Dec.
   The file's owner has to add both as editors of that protected sheet; then the app fills it by itself.
+
+### 26 Dec 3:30 PM (user, live + trial): two customer packs added to the pre-production pages
+
+- `prod_v3.CUSTOMER_LOTS`: **Avocado 2PC** and **Mandarin 1PC** (Inventory Taken + Production Detail, every city).
+  Also ordered in December but not in the list (user asked, not added yet): Mandarin 1Kg / 200gm / 5PC, Orange 3PC / 1Kg,
+  Grapes 1Kg, Pear 1PC, Longan 100gm.

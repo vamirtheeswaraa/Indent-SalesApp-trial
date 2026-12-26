@@ -95,11 +95,11 @@ def punnet_fruit(parent) -> bool:
 # unit; full-box weights left out). A fruit listed here gets only these; others fall back to its SKU names.
 CUSTOMER_LOTS = {
     "Apple": ["1PC", "2PC", "3PC", "4PC", "5PC", "6PC", "500gm", "1Kg"],
-    "Avocado": ["1PC", "5PC", "4Kg"],
+    "Avocado": ["1PC", "2PC", "5PC", "4Kg"],
     "Dragon Fruit": ["1PC"], "Grapefruit": ["1PC"], "Lemon": ["1PC"], "Pear": ["2PC"],
     "Grapes": ["200gm", "250gm"], "Longan": ["200gm", "250gm"], "Litchi": ["200gm", "250gm"],
     "Kiwi": ["1PC", "2PC", "3PC", "6PC"],
-    "Mandarin": ["2PC", "3PC", "250gm", "500gm"],
+    "Mandarin": ["1PC", "2PC", "3PC", "250gm", "500gm"],
     "Orange": ["1PC", "2PC", "4PC"],
     "Plum": ["250gm", "500gm"],
 }

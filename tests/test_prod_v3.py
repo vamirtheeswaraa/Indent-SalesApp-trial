@@ -109,6 +109,14 @@ def test_customer_lots_from_production_sheets_25_dec():
     assert v3.customer_packs(sku, "PTP Bangalore", "Kiwi") == ["1PC", "2PC", "3PC", "6PC"]
 
 
+def test_avocado_2pc_and_mandarin_1pc_26_dec():
+    assert v3.customer_packs(None, "PTP Bangalore", "Avocado") == ["1PC", "2PC", "5PC", "4Kg"]
+    assert v3.customer_packs(None, "PTP Bangalore", "Mandarin") == ["1PC", "2PC", "3PC", "250gm", "500gm"]
+    for fruit, pack, pcs in (("Avocado", "2PC", 20), ("Mandarin", "1PC", 10)):
+        line = {"stock_type": v3.RETURNS, "parent_sku": fruit, "cux_pack": pack, "cux_packs": 10}
+        assert v3.line_base(line) == (float(pcs), "pcs")
+
+
 def test_any_pack_in_vendor_lots_25_dec():
     line = {"stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "2PC", "count_by": "vendor_lots",
             "boxes_moved": 3, "pcs_per_box": 90, "executive": "A", "table_no": "1", "facility": "F"}
