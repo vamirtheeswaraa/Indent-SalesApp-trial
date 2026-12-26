@@ -427,6 +427,14 @@ def city_customers(city: str) -> list[str]:
     return [str(c).strip() for c in (got or []) if str(c).strip()]
 
 
+def company_file_customer(customer: str) -> bool:
+    """26 Dec (user): a customer whose order file has a COMPANY NAME column (VH WAYKAR, Pune): every company is a
+    delivery point with its own indent. Secret `company_file_customers`."""
+    v = get("company_file_customers", ["VH WAYKAR"])
+    v = [v] if isinstance(v, str) else list(v or [])
+    return bool(_ckey(customer)) and _ckey(customer) in {_ckey(x) for x in v}
+
+
 def facility_customers(facility: str) -> list[str]:
     """25 Dec (user): a facility that serves only its own customers (SL Veggies, Hyderabad: only the customer
     SL Veggies). Secret `facility_customers` {facility: [customers]}; a facility not listed shows every customer."""

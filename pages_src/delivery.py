@@ -540,6 +540,9 @@ def render(m: Masters) -> bool:
                     k = _k("store")
                     st.pills("Cux Delivery Point", stores, default=hdr.store or None, key=k, format_func=store_label,
                              on_change=_on_pick, args=(k, "store"))
+                elif config.company_file_customer(hdr.customer):      # 26 Dec: VH WAYKAR
+                    st.info("Upload the indent file below: each company in it becomes a delivery point. "
+                            "Or use ＋ Add store location.")
                 else:
                     st.info(f"No delivery point for {hdr.customer} in {hdr.city} yet: use ＋ Add store location.")
             if hdr.city and ind["mode"] != "edit":

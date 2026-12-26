@@ -1770,8 +1770,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **VH WAYKAR** (spelled so by the user) is a customer of PTP Pune (`config.city_customers`), placed at facility Waykar; its
   delivery points are added by the team with ＋ Add store location.
-- **Its order file is NOT readable yet** ("1. NINJA INDENT.xlsx", tab INDENT; heads LOCATION | COMPANY NAME | PRODUCT NAME |
-  SPECIFICATIONS / ORIGIN | UOM | INDENT QTY | RATE; date in C1; tabs RATES / INDENT (2) are not orders). The names, packs, qty
-  and total read right today; missing: the spec column head, the end company (Swiggy / Blinkit / Zepto / Amazon: the same
-  product comes under several), Apple variety from the spec text, the date, and the customer check (it names Swiggy, Zepto).
-  Waiting for the user: one indent per company (delivery point = company) or one indent for all.
+- **Its indent file is read** (user 26 Dec; "1. NINJA INDENT.xlsx", tab INDENT: LOCATION | COMPANY NAME | PRODUCT NAME |
+  SPECIFICATIONS / ORIGIN | (SPEC) | UOM | INDENT QTY): upload on Create indent makes **one indent per COMPANY NAME, the
+  company = the delivery point** (Swiggy, Blinkit, Zepto, Amazon ...; a new one is added to the Customer List on Submit).
+  `zepto_multi.read_company`, `config.company_file_customer` (secret `company_file_customers`), tests
+  `tests/test_vh_waykar.py`. The spec comes from the specification / spec column, fruit and Apple variety from the name, else
+  that text; only lines with a qty and of this city; price 1 (the file's RATE is not used). C1 is `=TODAY()`, so the
+  delivery date is the one picked on the page.

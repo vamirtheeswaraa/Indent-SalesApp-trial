@@ -84,18 +84,22 @@ def _elsewhere(m: Masters, customer: str, name: str) -> tuple[str, str]:
 
 
 def read_items(m: Masters, city: str, customer: str, texts: list[str], codes: list[str],
-               links: dict[str, str]) -> list[Item]:
+               links: dict[str, str], hints: list[str] | None = None) -> list[Item]:
+    """`hints` (26 Dec, VH WAYKAR): the file's own spec per item, which writes out the fruit and variety ('APPLE ROYAL GALA
+    POLAND - 198C'): read from there before the name; a variety in the name still wins."""
     ours = names_of(m, city, customer)
     exact = {key(n): n for n in ours}
     links = {key(k): v for k, v in links.items()}
     parents = all_parents(m, city)
     out = []
-    for text, code in zip(texts, codes):
+    hints = hints or [""] * len(texts)
+    for text, code, hint in zip(texts, codes, hints):
         name = unit_word(text)
         it = Item(text=text, code=code)
         own = master_add.new_sku_name(name)
         other, parent = _elsewhere(m, customer, own)
-        parent = parent or master_add.guess_parent(name, parents)
+        parent = parent or (master_add.guess_parent(hint, parents) if hint else "") \
+            or master_add.guess_parent(name, parents)
         if own and parent:
             it.own, it.parent = other or own, parent
         for k in (code, text, name, text.rsplit(" - ", 1)[0]):
@@ -112,6 +116,9 @@ def read_items(m: Masters, city: str, customer: str, texts: list[str], codes: li
         if not it.sku and not it.close and it.own:
             it.sku, it.how = it.own, "new"
         it.variety = variety_for(m, city, customer, it.sku, it.parent)
+        fruit = m.parent_of(city, customer, it.sku) or it.parent
+        if hint and not it.variety and m.needs_variety(fruit):
+            it.variety = m.variety_from_name(fruit, hint)
         out.append(it)
     return out
 
