@@ -1827,3 +1827,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `dispatch_sheet_*_coimbatore`, `dispatch_sync_from_coimbatore`. Register name `ops_cbe`. Needs the service account as Editor.
 - The tab is Mumbai's look + the Facility column (C; Sulur / CBE Bulk). Its own columns hold Mumbai's formulas, one plain
   formula per row (blank until the row has a date), never an ARRAYFORMULA (`_carry_formulas` would break it). The trial never writes it.
+
+### 26 Dec 6:30 PM (user): Chennai and Hyderabad production rows go to "Auto New"
+
+- The lock on "Auto" in 03CHN / 04HYD_Production Actual Master (copied from Mumbai's file) kept refusing the app even
+  after the user said access was given (server log: "protected cell or object"; the user's own login was refused too).
+  So in both files **"Auto" was duplicated as "Auto New"** (same look and dropdown chips; a copy carries no lock), its
+  copied Mumbai row cleared, and the new tab locked to the app's account + vamirtheeswaraa@ninjacart.com.
+  `auto_sheet.NEW_TARGETS`: Chennai and Hyderabad now write **"Auto New"** (as Bangalore does). The old "Auto" tab in
+  those two files is no longer written (it still holds the copied Mumbai row of 9 Dec; the owner can delete it).
+- **Not connected yet**: Delhi (6 vendor lots on 26 Dec), Pune, Coimbatore and Ahmedabad have no production file in
+  `NEW_TARGETS`, so their lots stay in the app only. Returns / MT Ready Leftover are not on the Production Summary page
+  (only in each city's "Auto Returns" tab).
