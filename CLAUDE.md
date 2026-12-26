@@ -1787,3 +1787,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   each row offers only its own ＋ New name + our SKUs; every store is checked before any is saved. Qty can now be changed; an
   item deleted or at 0 is left out, a store with none left gets no indent. Phone: one card per item with labels. Attach the
   order (all other customers) already filled the manual item list. Tests `tests/test_file_rows.py`.
+
+### 26 Dec 5:20 PM (user, live + trial): Coimbatore facility, Cux Cities, customers
+
+- **PTP Coimbatore** facilities: **Sulur** (default) and **CBE Bulk**. Cux City: PTP Coimbatore (default), **PTP Kochi**,
+  **PTP Trichy** (`config.customer_cities`; PTP Trichy stays hidden as a dispatch city). A secret, if set, wins.
+- Customers **Reliance** and **Swiggy** added to the Customer List tab with placeholder delivery points "Reliance -
+  Coimbatore" / "Swiggy - Coimbatore"; no SKU names yet. Flipkart: 2Pc apples (RD, Gala) and 250gm mandarin added.

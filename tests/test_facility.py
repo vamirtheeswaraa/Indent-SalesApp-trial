@@ -34,13 +34,14 @@ def test_cux_city_lists_25_dec():
     from core import config
     assert config.customer_cities("PTP Hyderabad") == ["PTP Hyderabad", "PTP Vijayawada"]
     assert config.customer_cities("PTP Mumbai")[0] == "PTP Mumbai"
+    assert config.customer_cities("PTP Coimbatore") == ["PTP Coimbatore", "PTP Kochi", "PTP Trichy"]     # 26 Dec (user)
     assert config.customer_cities("PTP Bangalore") == []      # the page shows only the dispatch city itself
 
 
 def test_pune_facility_25_dec():
     from core import config
     assert config.facilities("PTP Pune") == ["Waykar", "Pune Virtual"]     # 26 Dec (user): Pune Virtual added
-    assert config.facilities("PTP Coimbatore") == ["Sulur"]
+    assert config.facilities("PTP Coimbatore") == ["Sulur", "CBE Bulk"]     # 26 Dec (user): CBE Bulk added
 
 
 def test_sl_veggies_only_its_customer_25_dec():
