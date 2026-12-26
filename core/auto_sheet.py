@@ -319,6 +319,29 @@ def _new_formulas(r: int, n: int = 1) -> list[str]:
             f"=AI{r}/AH{r}", f"=AJ{r}/AH{r}", f"=AK{r}/AH{r}", f"=AM{r}+AN{r}+AO{r}"]
 
 
+WHO_AT = NEW_COLS                 # 26 Dec (user): AR .. AU = Entered at / by, Last updated at / by, after the team's 43
+FULL_COLS, FULL_LAST = NEW_COLS + 4, "AU"
+
+
+def who_cells(it: dict, saved: dict | None, names: dict) -> list:
+    """Entered = the lot's first entry; last updated = the newest of a Production Detail save, a correction, and
+    boxes added later to the same lot. Blank when it was never updated (or not recorded, older entries)."""
+    from core import who
+    from core.auto_style import serial
+
+    def name(email):
+        if email not in names:
+            names[email] = who.name_of(email) if email else ""
+        return names[email]
+    entered = sorted(t for t in it.get("stamps") or [] if t[0])
+    first = entered[0] if entered else ("", "")
+    later = entered[1:] + [t for t in it.get("changes") or [] if t[0]]
+    if saved and saved.get("saved_at"):
+        later.append((str(saved["saved_at"]), str(saved.get("saved_by") or "")))
+    last = max(later, default=("", ""))
+    return [serial(first[0]), name(first[1]), serial(last[0]), name(last[1])]
+
+
 def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int = 2) -> list[list]:
     """Rows (no header) of one city in the Mumbai layout, oldest day first, then table, fruit."""
     if lots is None or lots.empty or "production_date" not in lots.columns:
@@ -333,6 +356,7 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
         for key, it in p2.items(grp).items():
             items.append((day, city, key, it))
     items.sort(key=lambda t: (t[0], t[1], str(t[3].get("table_no")).zfill(3), str(t[3].get("parent_sku"))))
+    names: dict = {}
     out: list[list] = []
     for day, city, key, it in items:
         a, pcs, b = pr._f(it.get("box_kg")), pr._f(it.get("pcs_per_box")), pr._f(it.get("boxes_moved"))
@@ -345,6 +369,7 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
         first = cux_lot(lines[0].get("pack", ""), a) if lines[0] is not None else ("", "")
         lot += list(_moved(b, pr._f(it.get("loose_pcs")), pr._f(it.get("full_boxes")), a, pcs, first))
         tbl = (s or {}).get("tbl") or {}
+        stamp = who_cells(it, s, names)
         for i, ln in enumerate(lines):
             r = start + len(out)
             row = lot + [""] * (NEW_COLS - len(lot))
@@ -360,7 +385,7 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
             if s is not None and i == 0:          # the table's left-over / GT / dump
                 row[22:30] = [_blank_or(tbl.get(f)) for f in p2.TABLE_FIELDS]
                 row[42] = s.get("comment", "")
-            out.append(row)
+            out.append(row + stamp)
     return out
 
 
@@ -379,6 +404,20 @@ def _new_tab(ss, name: str):
         ws.format("AM2:AP", {"numberFormat": {"type": "PERCENT", "pattern": "0%"}})
         ws.freeze(rows=1, cols=8)
         return ws
+
+
+def _who_tab(ss, name: str):
+    """The city's tab with the who / when columns; they are added once (heads in AR .. AU missing). A failure
+    there never stops the production rows: they are then written without these columns."""
+    from core import auto_style
+    ws = _new_tab(ss, name)
+    try:
+        head = (ws.get(f"AR1:{FULL_LAST}1") or [[]])[0] if ws.col_count >= FULL_COLS else []
+        if [str(h) for h in head] != [c.name for c in auto_style.WHO]:
+            auto_style.add_who(ss, ws, WHO_AT)
+    except Exception as e:  # noqa: BLE001
+        print(f"[auto_sheet] {name}: who / when columns not added ({type(e).__name__}: {str(e)[:150]})", flush=True)
+    return ws
 
 
 def publish_new(backend=None, cities=None) -> str:
@@ -407,13 +446,16 @@ def publish_new(backend=None, cities=None) -> str:
                 need = len(data) + 2
                 if ws.row_count < need:
                     ws.add_rows(need - ws.row_count)
-                ws.batch_clear([f"A2:{NEW_LAST}{max(ws.row_count, need)}"])
+                wide = ws.col_count >= FULL_COLS
+                last = FULL_LAST if wide else NEW_LAST
+                ws.batch_clear([f"A2:{last}{max(ws.row_count, need)}"])
                 if data:
-                    ws.update(f"A2:{NEW_LAST}{len(data) + 1}", data, value_input_option="USER_ENTERED")
+                    ws.update(f"A2:{last}{len(data) + 1}", data if wide else [x[:NEW_COLS] for x in data],
+                              value_input_option="USER_ENTERED")
 
             # 17 Dec: the tab's handle is kept (was 2 tab-list reads per city per publish), see core/handles.py
             handles.run(("auto_new", id(use), t["id"], t["tab"]),
-                        lambda t=t, use=use: _new_tab(use.open_by_key(t["id"]), t["tab"]), apply)
+                        lambda t=t, use=use: _who_tab(use.open_by_key(t["id"]), t["tab"]), apply)
             notes.append(f"{word}: {len(data)} rows")
         except Exception as e:  # noqa: BLE001 - e.g. the sheet is not shared with the app yet
             notes.append(f"{word}: error {type(e).__name__}: {e}")

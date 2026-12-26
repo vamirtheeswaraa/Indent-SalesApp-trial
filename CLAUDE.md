@@ -1734,3 +1734,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Delivery date of a new indent = today (until its 11 PM cutoff) .. D+2; yesterday is no longer offered or accepted**
   (`indents.delivery_bounds`: secret `delivery_days_back` default **0**, was 1 since 6 Dec). Editing an indent
   already saved for a past day keeps its date (`keep`); the owner's **Change date** is unchanged.
+
+### 26 Dec 1 PM (user, live + trial): who / when on every city's production tab
+
+- "Auto New" (Bangalore) and "Auto" (Mumbai, Chennai, Hyderabad) got **Entered at / Entered by / Last updated at / Last
+  updated by** in **AR-AU**, after the team's 43 columns (nothing moved; `auto_sheet.who_cells`, `_who_tab`,
+  `auto_style.add_who`). Entered = the lot's first entry; updated = the newest of a Production Detail save, a correction
+  on Inventory Taken, and boxes added later to the same lot; blank when never updated. The app adds the columns itself.
+  "Manual" tabs and the hidden "Auto Production Summary" are not touched. A deleted vendor lot still leaves these tabs.

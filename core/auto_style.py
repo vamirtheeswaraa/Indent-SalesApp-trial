@@ -210,3 +210,22 @@ def apply(ss, ws, cols: list[Col], status_col: str = "") -> str:
     note = "; ".join(notes) or "ok"
     print(f"[auto_style] {ws.title}: {note}", flush=True)
     return note
+
+
+def add_who(ss, ws, start: int) -> None:
+    """26 Dec (user): the four who / when columns at the end (`start` = 0-based first column) of a tab that already
+    has its own look: only those four columns are touched."""
+    n = len(WHO)
+    if ws.col_count < start + n:
+        ws.add_cols(start + n - ws.col_count)
+    out = []
+    for r in look(ws.id, WHO):
+        kind, body = next(iter(r.items()))
+        if kind not in ("repeatCell", "updateBorders") and not (
+                kind == "updateDimensionProperties" and body["range"]["dimension"] == "COLUMNS"):
+            continue                       # frozen rows / the head's height stay as the tab has them
+        rng = body["range"]
+        a, b = ("startIndex", "endIndex") if "startIndex" in rng else ("startColumnIndex", "endColumnIndex")
+        out.append({kind: {**body, "range": {**rng, a: rng[a] + start, b: rng[b] + start}}})
+    ss.batch_update({"requests": out})
+    ws.update(f"{_a1(start)}1:{_a1(start + n - 1)}1", [[c.name for c in WHO]], value_input_option="RAW")

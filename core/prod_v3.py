@@ -450,7 +450,8 @@ def _vendor_as_old(r: dict) -> dict:
             "variety": _t(r.get("variety")), "brand": _t(r.get("brand")), "size": _t(r.get("size")),
             "box_kg": _t(r.get("box_kg")), "pcs_per_box": _t(r.get("pcs_per_box")),
             "table_no": _t(r.get("table_no")), "boxes_moved": f"{net_boxes(r):g}", "stock_type": VENDOR,
-            "executive": _t(r.get("executive")), "taken_from": _t(r.get("facility")), "lot_no": "", "loose_pcs": ""}
+            "executive": _t(r.get("executive")), "taken_from": _t(r.get("facility")), "lot_no": "", "loose_pcs": "",
+            "changed_at": _t(r.get("changed_at")), "changed_by": _t(r.get("changed_by"))}
 
 
 def _process_as_old(r: dict, saved: dict) -> list[dict]:

@@ -34,7 +34,7 @@ def test_row_in_the_mumbai_columns():
     key = next(iter(p2.items(lots)))
     saved = pd.DataFrame(_saved(key, [("2PC", 147)], {"left_kg": 3.2, "gt_kg": 8.5, "dump_kg": 1.5}))
     rows = a.new_rows(lots, saved, "Bangalore")
-    assert len(rows) == 1 and len(rows[0]) == a.NEW_COLS == 43
+    assert len(rows) == 1 and len(rows[0]) == a.FULL_COLS == 47
     r = rows[0]
     assert r[0] == "=DATE(2026,12,11)" and r[1] == "PTP_Cheemchandra" and r[3:8] == ["Kiwi", "Iran", "Green", "", "36mm"]
     assert r[8:14] == [10, 110, "Sainath", 2, "Unused Vendor Lot", 4]
@@ -94,3 +94,41 @@ def test_unprocessed_lot_still_has_formulas_14_dec():
     r = a.new_rows(pd.DataFrame([_lot()]), pd.DataFrame(), "Bangalore")[0]
     assert r[17].startswith("=IFERROR(I2/J2") and r[19].startswith("=IF(Q2") and r[31].startswith("=IF(N2=0")
     assert r[41] == "=AM2+AN2+AO2"
+
+
+def test_who_and_when_at_the_end():
+    """26 Dec (user): Entered at / by, Last updated at / by in AR .. AU."""
+    from core.auto_style import serial
+    lots = pd.DataFrame([{**_lot(), "saved_at": "2026-12-11T09:00:00+05:30", "saved_by": "asha.k@ninjacart.com"}])
+    r = a.new_rows(lots, pd.DataFrame(), "Bangalore")[0]
+    assert r[43] == serial("2026-12-11T09:00:00") and r[44].startswith("Asha") and r[45:] == ["", ""]
+    lots["changed_at"], lots["changed_by"] = "2026-12-11T10:30:00+05:30", "ravi@ninjacart.com"
+    r = a.new_rows(lots, pd.DataFrame(), "Bangalore")[0]
+    assert r[45] == serial("2026-12-11T10:30:00") and r[46] == "Ravi"
+    it = {"stamps": [("2026-12-11T09:00:00", "a@x.com"), ("2026-12-11T08:00:00", "b@x.com")], "changes": []}
+    c = a.who_cells(it, {"saved_at": "2026-12-11T12:00:00", "saved_by": "ravi@x.com"}, {})
+    assert c[0] == serial("2026-12-11T08:00:00") and c[2] == serial("2026-12-11T12:00:00") and c[3] == "Ravi"
+
+
+def test_only_the_four_new_columns_are_styled():
+    from core import auto_style
+
+    class S:
+        def batch_update(self, body):
+            self.r = body["requests"]
+
+    class W:
+        id, col_count = 5, 43
+
+        def add_cols(self, n):
+            self.col_count += n
+
+        def update(self, rng, data, value_input_option=""):
+            self.head = (rng, data)
+    ss, ws = S(), W()
+    auto_style.add_who(ss, ws, 43)
+    assert ws.col_count == 47 and ws.head[0] == "AR1:AU1" and ws.head[1][0][0] == "Entered at"
+    for q in ss.r:
+        rng = next(iter(q.values()))["range"]
+        assert rng.get("startColumnIndex", rng.get("startIndex")) >= 43
+        assert rng.get("endColumnIndex", rng.get("endIndex")) <= 47

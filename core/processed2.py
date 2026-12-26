@@ -90,6 +90,8 @@ def items(raw: pd.DataFrame) -> dict[str, dict]:
                     "box_kg": round(kg / boxes, 4) if boxes else pr._f(f.get("box_kg")),
                     "taken_kg": kg, "taken_pcs": pcs, "stock_type": " / ".join(stock),
                     "loose_pcs": loose, "full_boxes": full,
+                    "stamps": [(_s(m.get("saved_at")), _s(m.get("saved_by"))) for m in ms],       # 26 Dec: who / when
+                    "changes": [(_s(m.get("changed_at")), _s(m.get("changed_by"))) for m in ms],
                     "entry_ids": [_s(m.get("entry_id")) for m in ms if _s(m.get("entry_id"))]}
     return dict(sorted(out.items(), key=lambda kv: (kv[1]["executive"].casefold(), kv[1]["table_no"].zfill(3),
                                                     _s(kv[1].get("parent_sku")))))
