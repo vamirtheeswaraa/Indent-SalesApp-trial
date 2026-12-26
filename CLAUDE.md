@@ -1777,3 +1777,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   `tests/test_vh_waykar.py`. The spec comes from the specification / spec column, fruit and Apple variety from the name, else
   that text; only lines with a qty and of this city; price 1 (the file's RATE is not used). C1 is `=TODAY()`, so the
   delivery date is the one picked on the page.
+
+### 26 Dec 5 PM (user-approved preview, live + trial): uploaded indent files look like Create indent, every city
+
+- `pages_src/file_rows.py` draws the items of VH WAYKAR's file, the Zepto files (Mumbai / Chennai / Delhi) and the Bangalore
+  Zepto template in the look of manual entry: yellow Customer SKU name, Variety, Qty (one box per store), Price and spec
+  (Bangalore: Spec + Remark) boxes, the "what was understood" line under the spec, Delete per row. One table per company in a
+  company file. It replaces the grid (`st.data_editor`). Rules unchanged: a name we do not have stays blank until picked;
+  each row offers only its own ＋ New name + our SKUs; every store is checked before any is saved. Qty can now be changed; an
+  item deleted or at 0 is left out, a store with none left gets no indent. Phone: one card per item with labels. Attach the
+  order (all other customers) already filled the manual item list. Tests `tests/test_file_rows.py`.

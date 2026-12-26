@@ -29,7 +29,7 @@ from core import config, indents, master_add, new_skus, po_reader
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, clean_remark
 from core.sheets import SheetError, get_backend
-from pages_src import common, state
+from pages_src import common, file_rows, state
 
 KEY = "zm_file"            # session: {"hash", "name", "file": StoreFile}
 STORE_COL = re.compile(r"^mh\d+$")
@@ -237,48 +237,23 @@ def match(names: list[str], codes: list[str], ours: list[str], links: dict[str, 
     return out
 
 
-def variety_list(m: Masters, hdr: IndentHeader, items: list[new_skus.Item]) -> list[str]:
-    fruits = list(m.parents(hdr.city, hdr.customer)) + [i.parent for i in items if i.parent]
-    return sorted({v for p in fruits for v in m.varieties_for(p)}, key=str.casefold)
-
-
-def spec_notes(items, specs) -> None:
-    """24 Dec (user): the file's specs that the estimate cannot use as they are, or that the mapping does not have. Only
-    a note: nothing is changed and Submit is not held up."""
-    from core import spec_read
-    out = []
-    for n, (i, t) in enumerate(zip(items, specs), 1):
-        if not str(t or "").strip():
-            continue
-        r = spec_read.read(t, spec_read.mapped_counts(i.parent), i.parent)
-        if r.unclear:
-            out.append(f"#{n} {i.text}: **{', '.join(r.unclear)}** not clear, not used. Add c or g.")
-        if r.unmapped:
-            out.append(f"#{n} {i.text}: **{', '.join(r.unmapped)}** is not in the {i.parent} mapping. Used as typed.")
-    if out:
-        st.caption("Spec in the file:  \n" + "  \n".join(out))
+def _items(n: int) -> str:
+    return f"{n} item{'s' if n != 1 else ''}"
 
 
 def match_notes(items: list[new_skus.Item], specs: int) -> None:
     """One line over the table: what is new, what to check, and where the spec came from."""
-    new = [i.sku for i in items if i.how == "new"]
-    ask = [(n, i) for n, i in enumerate(items, 1) if i.how == "check"]
+    new = list(dict.fromkeys(i.sku for i in items if i.how == "new"))
+    ask = [i for i in items if i.how == "check"]
     if new:
         st.info(f"**{len(new)} new SKU(s)**, added to the SKU list when you press Submit: " + ", ".join(new),
                 icon=":material/fiber_new:")
     if ask:
-        st.warning(f"**{len(ask)} item(s) not in our SKU list (yellow).** In **Our SKU name**, choose **＋ New** to add "
+        st.warning(f"**{len(ask)} item(s) not in our SKU list (blank below).** In **Customer SKU name**, choose **＋ New** to add "
                    "it as a new SKU, or the SKU of ours it is (remembered for the next file).\n\n"
-                   + "\n".join(f"- #{n} **{i.text}** · closest name we have: {i.close}" for n, i in ask))
+                   + "\n".join(f"- {i.no} **{i.text}** · closest name we have: {i.close}" for i in ask))
     st.caption(f"Spec read from the file for {specs} of {len(items)} item(s). You can change it." if specs
                else "The file has no spec / remarks column: type the spec for each item.")
-
-
-def tinted(base: pd.DataFrame, items: list[new_skus.Item]):
-    """Yellow = check, blue = new SKU, red = pick our SKU (only the locked columns can carry a colour)."""
-    colour = {"check": "background-color:#fff3c4", "new": "background-color:#dcebfb", "red": "background-color:#fbdcd9"}
-    return base.style.apply(lambda r: [colour.get(items[r.name].how, "") if c in ("#", "In the file", "Match") else ""
-                                       for c in r.index], axis=1)
 
 
 def save_new(m: Masters, hdr: IndentHeader, rows: list[dict], user) -> Masters | None:
@@ -391,11 +366,12 @@ def render(m: Masters, user) -> None:
                 st.session_state.pop(KEY, None)
                 return
             st.session_state[KEY] = got = {"hash": h, "name": up.name, "file": f}
-        _table(m, user, hdr, got["file"])
+        _table(m, user, hdr, got)
 
 
 @st.fragment
-def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
+def _table(m: Masters, user, hdr: IndentHeader, got: dict) -> None:
+    f: StoreFile = got["file"]
     stores = m.stores_for(hdr.city, hdr.customer)
     cols = list(f.qty)
     where, points = company_points(m, hdr, cols) if f.company else ({c: store_of(c, stores) for c in cols}, [])
@@ -403,9 +379,9 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     from pages_src.indent_actions import _item_map
     items = new_skus.read_items(m, hdr.city, hdr.customer, f.names, f.codes, _item_map(hdr.customer),
                                 f.remarks if f.company else None)
-    st.info(f"{'File with ' + str(len(used)) + ' company(s)' if f.company else 'Zepto file with ' + str(len(used)) + ' store(s)'}: "
+    st.info(f"{'File with ' + str(len(used)) + (' companies' if len(used) != 1 else ' company') if f.company else 'Zepto file with ' + str(len(used)) + (' stores' if len(used) != 1 else ' store')}: "
             + ", ".join(
-        f"{c if f.company else c + ' → ' + (where[c] or 'no store found')} ({sum(1 for q in f.qty[c] if q > 0)} items, {sum(f.qty[c]):g})"
+        f"{c if f.company else c + ' → ' + (where[c] or 'no store found')} ({_items(sum(1 for q in f.qty[c] if q > 0))}, {sum(f.qty[c]):g})"
         for c in used) + ". One indent is made for each.", icon=":material/library_add:")
     missing_store = [c for c in used if not where[c]]
     if f.company:
@@ -416,54 +392,27 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     elif missing_store:
         st.error(f"No Zepto delivery point in {hdr.city} for {', '.join(missing_store)}. "
                  "Add it with ＋ Add store location above first.")
-    var_all = variety_list(m, hdr, items)
+    file_rows.number(items, f.qty, used, f.company)
     match_notes(items, sum(1 for r in f.remarks if r))
-    spec_notes(items, f.remarks)
-    base = pd.DataFrame({
-        "#": [str(i + 1) for i in range(len(f.names))],
-        "In the file": f.names,
-        "Our SKU name ✎": [i.shown or None for i in items],
-        "Match": [i.label for i in items],
-        **{c: [("" if not q else f"{q:g}") if f.company else int(q) if float(q).is_integer() else q for q in f.qty[c]]
-           for c in used},
-        "Variety ✎": [i.variety or None for i in items],
-        "Cux expected quality / variety / spec ✎": list(f.remarks) or [""] * len(f.names),
-    })
-    ek = f"zm_ed_{st.session_state.get('zm_rev', 0)}"
-    # 10 Dec (Akash): a form, so typing a remark does not rerun the page (keystrokes were lost
-    # while it reran). Everything is checked when Submit is pressed.
-    with st.form(f"zm_form_{st.session_state.get('zm_rev', 0)}", border=False):
-        out = st.data_editor(
-            tinted(base, items), hide_index=True, width="stretch", num_rows="fixed", key=ek,
-            height=35 * (len(base) + 1) + 3,   # every line visible, no scrolling inside the table
-            disabled=["#", "In the file", "Match"] + used,
-            column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(
-                               options=new_skus.options(m, hdr.city, hdr.customer, items), required=True),
-                           "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
-                           "Cux expected quality / variety / spec ✎": st.column_config.TextColumn(
-                               max_chars=200, required=True)})
-        st.caption(("" if f.company else "The spec goes to every store's indent. ") + "Choose the SKU where it is blank, and the variety for "
-                   "every apple. Nothing is checked or saved until you press Submit.")
-        n_st = len([c for c in used if where[c]])
-        b = st.columns([1.4, 1, 3])
-        go = b[0].form_submit_button(f"Submit {n_st} indent{'s' if n_st != 1 else ''}", type="primary",
-                                     icon=":material/send:", width="stretch",
-                                     disabled=bool(missing_store or not n_st))
-        clear = b[1].form_submit_button("Clear file", width="stretch")
-    if clear:
+    rows = file_rows.render(m, hdr, items, f.qty, used, f.remarks, got, per_company=f.company)
+    n_st = len([c for c in used if where[c] and any(r and float(r["qty"].get(c) or 0) > 0 for r in rows)])
+    b = st.columns([1, 1, 2])
+    if b[0].button("Clear file", key="zm_clear", width="stretch"):
         st.session_state.pop(KEY, None)
         st.session_state["zm_rev"] = st.session_state.get("zm_rev", 0) + 1
         st.rerun()
-    if not go:
+    if not b[1].button(f"Submit {n_st} indent{'s' if n_st != 1 else ''}", type="primary", key="zm_go",
+                       icon=":material/send:", width="stretch", disabled=bool(missing_store or not n_st)):
         return
     errs, per_store = [], {where[c]: [] for c in used if where[c]}
     added: list[dict] = []
-    for i in range(len(out)):
-        sku = new_skus.picked(_txt(out["Our SKU name ✎"].iloc[i]))      # 13 Dec: a blank cell is NaN, never the text 'nan'
-        rem = clean_remark(_txt(out["Cux expected quality / variety / spec ✎"].iloc[i]))
-        var = _txt(out["Variety ✎"].iloc[i])
+    for i, r in enumerate(rows):
+        if r is None:                            # deleted, or no qty left
+            continue
+        no, sku, var = items[i].no, r["sku"], r["variety"]
+        rem = clean_remark(r["spec"])
         if not sku:
-            errs.append(f"#{i + 1} {items[i].text}: " + ("choose ＋ New, or the SKU of ours it is"
+            errs.append(f"{no} {items[i].text}: " + ("choose ＋ New, or the SKU of ours it is"
                                                          if items[i].own else "pick our SKU"))
             continue
         row = new_skus.new_row(m, hdr.city, hdr.customer, sku, items[i], rem)
@@ -471,21 +420,22 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
             added.append(row)
         parent = row["Parent SKU"] if row else m.parent_of(hdr.city, hdr.customer, sku)
         if not rem:
-            errs.append(f"#{i + 1} {sku}: type the spec")
+            errs.append(f"{no} {sku}: type the spec")
         if not parent:
-            errs.append(f"#{i + 1} {items[i].text}: '{sku}' is another item's new name, choose its own")
+            errs.append(f"{no} {items[i].text}: '{sku}' is another item's new name, choose its own")
             continue
         var = var or new_skus.variety_for(m, hdr.city, hdr.customer, sku, parent)   # only one the name / list fixes
         if m.needs_variety(parent) and not var:
-            errs.append(f"#{i + 1} {sku}: choose the variety")
+            errs.append(f"{no} {sku}: choose the variety")
         for c in used:
-            q = float(f.qty[c][i] or 0)
+            q = float(r["qty"].get(c) or 0)
             if q > 0 and where[c]:
                 per_store[where[c]].append(IndentLine(parent_sku=parent, customer_sku_name=sku,
                                                       variety=var if m.needs_variety(parent) else "",
                                                       lot=row["Lot"] if row
                                                       else m.lot_for(hdr.city, hdr.customer, sku),
-                                                      qty=q, price=1.0, remarks=rem))
+                                                      qty=q, price=r["price"], remarks=rem))
+    per_store = {k: v for k, v in per_store.items() if v}      # a store with every item deleted: no indent
     for store, lines in per_store.items():       # the same SKU twice in one store: add it up
         merged: dict[tuple, IndentLine] = {}
         for x in lines:
@@ -512,7 +462,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
     m = _save_points(m, hdr, points)
     if m is None:
         return
-    learn_picks(hdr.customer, items, [new_skus.picked(_txt(x)) for x in out["Our SKU name ✎"]])
+    learn_picks(hdr.customer, items, [r["sku"] if r else "" for r in rows])
     made, failed = [], []
     with st.spinner("Saving the indents…"):
         for store, lines in per_store.items():
@@ -522,7 +472,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: StoreFile) -> None:
                 failed.append(f"{store}: " + " ".join(bad))
                 continue
             try:
-                made.append(f"**{indents.submit_new(h, lines, user.email)}** {store} ({len(lines)} items)")
+                made.append(f"**{indents.submit_new(h, lines, user.email)}** {store} ({_items(len(lines))})")
             except SheetError as e:   # duplicate, cutoff or sheet error: shown
                 failed.append(f"{store}: {e}")
     if made:

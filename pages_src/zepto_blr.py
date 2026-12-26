@@ -7,18 +7,16 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 
-import pandas as pd
 import streamlit as st
 
 from core import config, indents, new_skus, store_settings, zepto_blr
 from core.masters import Masters
 from core.models import IndentHeader, IndentLine, clean_remark
 from core.sheets import SheetError
-from pages_src import common, state
-from pages_src.zepto_multi import _txt, learn_picks, match_notes, save_new, spec_notes, tinted, variety_list
+from pages_src import common, file_rows, state
+from pages_src.zepto_multi import learn_picks, match_notes, save_new
 
 KEY = "zb_file"            # session: {"hash", "name", "file": BlrFile}
-SPEC, NOTE = "Spec ✎", "Remark ✎"
 
 
 def applies(hdr: IndentHeader) -> bool:
@@ -69,11 +67,12 @@ def render(m: Masters, user) -> None:
                 st.session_state.pop(KEY, None)
                 return
             st.session_state[KEY] = got = {"hash": h, "name": up.name, "file": f}
-        _table(m, user, hdr, got["file"])
+        _table(m, user, hdr, got)
 
 
 @st.fragment
-def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
+def _table(m: Masters, user, hdr: IndentHeader, got: dict) -> None:
+    f: zepto_blr.BlrFile = got["file"]
     facs = config.facilities(hdr.city)
     read_fac = zepto_blr.facility_of(f.title, facs)
     fac = read_fac or hdr.facility
@@ -101,63 +100,36 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
                  "Add it with ＋ Add store location above first.")
     day_differs = bool(f.day and hdr.delivery_date and f.day != hdr.delivery_date)
 
-    var_all = variety_list(m, hdr, items)
+    file_rows.number(items, f.qty, used, False)
     match_notes(items, sum(1 for x in f.spec if x))
-    spec_notes(items, f.spec)
-    base = pd.DataFrame({
-        "#": [str(i + 1) for i in range(len(f.names))],
-        "In the file": f.lines,
-        "Our SKU name ✎": [i.shown or None for i in items],
-        "Match": [i.label for i in items],
-        **{c: [int(q) if float(q).is_integer() else q for q in f.qty[c]] for c in used},
-        "Variety ✎": [i.variety or None for i in items],
-        SPEC: f.spec,
-        NOTE: f.note,
-    })
-    rev = st.session_state.get("zb_rev", 0)
-    with st.form(f"zb_form_{rev}", border=False):      # a form: typing does not rerun the page
-        out = st.data_editor(
-            tinted(base, items), hide_index=True, width="stretch", num_rows="fixed", key=f"zb_ed_{rev}",
-            height=35 * (len(base) + 1) + 3,
-            disabled=["#", "In the file", "Match"] + used,
-            column_config={"Our SKU name ✎": st.column_config.SelectboxColumn(
-                               options=new_skus.options(m, hdr.city, hdr.customer, items), required=True),
-                           "Variety ✎": st.column_config.SelectboxColumn(options=var_all),
-                           SPEC: st.column_config.TextColumn(max_chars=60, help="e.g. 100 count, 36C, 16 mm"),
-                           NOTE: st.column_config.TextColumn(max_chars=130)})
-        no_spec = sum(1 for x in f.spec if not x)
-        st.caption((f"Type the missing spec for {no_spec} item(s) in **Spec** (e.g. 100 count, 36C). "
-                    if no_spec else "")
-                   + "It is saved as 'spec / remark' and goes to every store's indent. "
-                     "Nothing is checked or saved until you press Submit.")
-        ok_day = True
-        if day_differs:
-            ok_day = st.checkbox(f"The file is dated {_nice(f.day)}, but the delivery date chosen above is "
-                                 f"{_nice(hdr.delivery_date)}. Make the indents for {_nice(hdr.delivery_date)}.",
-                                 key=f"zb_day_{rev}")
-        n_st = len([c for c in used if where[c]])
-        b = st.columns([1.4, 1, 3])
-        go = b[0].form_submit_button(f"Submit {n_st} indent{'s' if n_st != 1 else ''}", type="primary",
-                                     icon=":material/send:", width="stretch",
-                                     disabled=bool(missing_store or not n_st))
-        clear = b[1].form_submit_button("Clear file", width="stretch")
-    if clear:
+    rows = file_rows.render(m, hdr, items, f.qty, used, f.spec, got, notes=f.note)
+    st.caption("Saved as 'spec / remark'.")
+    ok_day = True
+    if day_differs:
+        ok_day = st.checkbox(f"The file is dated {_nice(f.day)}, but the delivery date chosen above is "
+                             f"{_nice(hdr.delivery_date)}. Make the indents for {_nice(hdr.delivery_date)}.",
+                             key=f"zb_day_{got['hash'][:8]}")
+    n_st = len([c for c in used if where[c] and any(r and float(r["qty"].get(c) or 0) > 0 for r in rows)])
+    b = st.columns([1, 1, 2])
+    if b[0].button("Clear file", key="zb_clear", width="stretch"):
         _drop()
         st.rerun()
-    if not go:
+    if not b[1].button(f"Submit {n_st} indent{'s' if n_st != 1 else ''}", type="primary", key="zb_go",
+                       icon=":material/send:", width="stretch", disabled=bool(missing_store or not n_st)):
         return
 
     errs, per_store = [], {where[c]: [] for c in used if where[c]}
     added: list[dict] = []
     if not ok_day:
         errs.append(f"tick the date line, or change the delivery date above to {_nice(f.day)}")
-    for i in range(len(out)):
-        sku = new_skus.picked(_txt(out["Our SKU name ✎"].iloc[i]))
-        spec = clean_remark(out[SPEC].iloc[i])
-        rem = clean_remark(zepto_blr.remark(spec, clean_remark(out[NOTE].iloc[i])))
-        var = _txt(out["Variety ✎"].iloc[i])
+    for i, r in enumerate(rows):
+        if r is None:                            # deleted, or no qty left
+            continue
+        no, sku, var = items[i].no, r["sku"], r["variety"]
+        spec = clean_remark(r["spec"])
+        rem = clean_remark(zepto_blr.remark(spec, clean_remark(r["note"])))
         if not sku:
-            errs.append(f"#{i + 1} {items[i].text}: " + ("choose ＋ New, or the SKU of ours it is"
+            errs.append(f"{no} {items[i].text}: " + ("choose ＋ New, or the SKU of ours it is"
                                                          if items[i].own else "pick our SKU"))
             continue
         row = new_skus.new_row(m, hdr.city, hdr.customer, sku, items[i], rem)
@@ -165,22 +137,23 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
             added.append(row)
         parent = row["Parent SKU"] if row else m.parent_of(hdr.city, hdr.customer, sku)
         if not spec:
-            errs.append(f"#{i + 1} {sku}: type the spec")
+            errs.append(f"{no} {sku}: type the spec")
         if not parent:
-            errs.append(f"#{i + 1} {items[i].text}: '{sku}' is another item's new name, choose its own")
+            errs.append(f"{no} {items[i].text}: '{sku}' is another item's new name, choose its own")
             continue
         var = var or new_skus.variety_for(m, hdr.city, hdr.customer, sku, parent)   # only one the name / list fixes
         if m.needs_variety(parent) and not var:
-            errs.append(f"#{i + 1} {sku}: choose the variety")
+            errs.append(f"{no} {sku}: choose the variety")
         for c in used:
-            q = float(f.qty[c][i] or 0)
+            q = float(r["qty"].get(c) or 0)
             if q > 0 and where[c]:
                 per_store[where[c]].append(IndentLine(parent_sku=parent, customer_sku_name=sku,
                                                       variety=var if m.needs_variety(parent) else "",
                                                       lot=row["Lot"] if row
                                                       else m.lot_for(hdr.city, hdr.customer, sku),
-                                                      qty=q, price=1.0, remarks=rem))
+                                                      qty=q, price=r["price"], remarks=rem))
     heads = {}
+    per_store = {k: v for k, v in per_store.items() if v}      # a store with every item deleted: no indent
     for store, lines in per_store.items():       # the same SKU twice in one store: add it up
         merged: dict[tuple, IndentLine] = {}
         for x in lines:
@@ -214,7 +187,7 @@ def _table(m: Masters, user, hdr: IndentHeader, f: zepto_blr.BlrFile) -> None:
     m = save_new(m, hdr, added, user)
     if m is None:
         return
-    learn_picks(hdr.customer, items, [new_skus.picked(_txt(x)) for x in out["Our SKU name ✎"]])
+    learn_picks(hdr.customer, items, [r["sku"] if r else "" for r in rows])
     made, failed = [], []
     with st.spinner("Saving the indents…"):
         for store, lines in per_store.items():

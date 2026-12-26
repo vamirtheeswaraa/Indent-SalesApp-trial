@@ -36,6 +36,7 @@ class Item:
     parent: str = ""     # the fruit of that new SKU
     variety: str = ""
     close: str = ""      # check: the closest SKU of ours, a hint only
+    no: str = ""         # its number on the page ('#3', 'Zepto #3')
 
     @property
     def shown(self) -> str:
