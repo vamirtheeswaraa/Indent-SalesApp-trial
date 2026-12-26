@@ -1758,3 +1758,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - `prod_v3.CUSTOMER_LOTS`: **Avocado 2PC** and **Mandarin 1PC** (Inventory Taken + Production Detail, every city).
   Also ordered in December but not in the list (user asked, not added yet): Mandarin 1Kg / 200gm / 5PC, Orange 3PC / 1Kg,
   Grapes 1Kg, Pear 1PC, Longan 100gm.
+
+### 26 Dec 3:40 PM (user): the Pune ops sheet is synced on LIVE
+
+- The Pune dispatch sync (`ops_pun`, "06aPUN FF Ops - Tracker" `1V1CzECUTN10QIvjZPd0nMf5skUD0SLIhS9kzv2CPk5A`, tab
+  "Auto03-PUN_MTDispatch-Live", gid 339596934, PTP Pune, every entry from 26 Dec) had been pushed to the trial only
+  (which never writes the teams' sheets), so nothing arrived; now it is on live. The tab's own columns hold one plain
+  formula per row. Pune's production sheet: the user will send the link; Coimbatore and Ahmedabad come later.
