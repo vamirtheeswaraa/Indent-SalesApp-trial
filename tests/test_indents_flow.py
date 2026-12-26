@@ -180,7 +180,7 @@ def test_update_blocked_after_cutoff(backend, monkeypatch):
 
 
 def test_delivery_date_window(backend, monkeypatch):
-    # 6 Dec (user, cd89e78): yesterday .. D+2 (was today / tomorrow)
+    # 26 Dec (user): today .. D+2, no backdating (6-25 Dec: yesterday was allowed too)
     morning = datetime.combine(config.now_ist().date(), datetime.min.time(), tzinfo=config.IST) + timedelta(hours=9)
     monkeypatch.setattr(indents.config, "now_ist", lambda: morning)
     monkeypatch.setattr(indents.config, "customer_cutoff_hours", lambda: {})
@@ -191,7 +191,10 @@ def test_delivery_date_window(backend, monkeypatch):
     assert indents.date_allowed((today + timedelta(days=2)).isoformat())
     yesterday = (today - timedelta(days=1)).isoformat()
     two_back = (today - timedelta(days=2)).isoformat()
-    assert indents.date_allowed(yesterday) and indents.date_allowed(today.isoformat())
+    assert not indents.date_allowed(yesterday) and indents.date_allowed(today.isoformat())
+    with pytest.raises(indents.SheetError, match="delivery date must be"):      # a new indent cannot be backdated
+        indents.submit_new(IndentHeader(**{**H.to_dict(), "delivery_date": yesterday}), [HASS], "s@x.com")
+    assert indents.date_allowed(yesterday, keep=yesterday)      # an indent saved for yesterday can still be corrected
     assert not indents.date_allowed(two_back)
     assert indents.date_allowed(two_back, keep=two_back)        # a correction keeps its own date
     assert indents.submit_new(IndentHeader(**{**H.to_dict(), "delivery_date": today.isoformat()}), [HASS], "s@x.com")

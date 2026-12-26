@@ -124,8 +124,9 @@ def delivery_bounds(keep: str | None = None) -> tuple[date, date]:
     """Allowed delivery dates: today (T) and tomorrow (T+1). When correcting an
     indent, its saved date (`keep`) stays allowed even if it has passed."""
     today = config.now_ist().date()
-    # 6 Dec (user): yesterday .. D+2 (secret `delivery_days_back`, default 1; ahead at least 2)
-    back = int(config.get("delivery_days_back", 1) or 0)
+    # 26 Dec (user): no backdating, today .. D+2 (6-25 Dec: yesterday was allowed too; IN-798 was placed at
+    # 12:49 AM for the day before). Secret `delivery_days_back` (default 0) brings past days back.
+    back = int(config.get("delivery_days_back", 0) or 0)
     lo, hi = today - timedelta(days=back), today + timedelta(days=max(2, config.delivery_days_ahead()))
     if keep:
         try:

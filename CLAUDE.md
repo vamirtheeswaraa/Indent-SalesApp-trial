@@ -1728,3 +1728,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - **PTP Pune** facilities: **Waykar** (default) and **Pune Virtual** (`config.facilities` default; with a store step,
   not a direct facility). A `facilities` secret, if set, wins over this default.
+
+### 26 Dec (user, live + trial): a new indent cannot be backdated
+
+- **Delivery date of a new indent = today (until its 11 PM cutoff) .. D+2; yesterday is no longer offered or accepted**
+  (`indents.delivery_bounds`: secret `delivery_days_back` default **0**, was 1 since 6 Dec). Editing an indent
+  already saved for a past day keeps its date (`keep`); the owner's **Change date** is unchanged.
