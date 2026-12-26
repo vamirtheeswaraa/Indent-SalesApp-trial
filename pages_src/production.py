@@ -45,6 +45,8 @@ _FILTER_CSS = """<style>
 [class*="st-key-"][class*="_filters"] .react-aria-ComboBox svg{fill:#fff!important;color:#fff!important}
 [class*="st-key-"][class*="_filters"] div[data-baseweb="select"] > div{background:#1f2328!important;border:0!important;border-radius:12px!important}
 [class*="st-key-"][class*="_filters"] div[data-baseweb="select"] > div *{color:#fff!important}
+[class*="st-key-"][class*="_filters"] [class*="_datebar"]{box-sizing:border-box;height:42px!important;min-height:42px!important}
+[class*="st-key-"][class*="_datebox"] .mt-lbl{position:relative;top:-2px}
 </style>"""
 
 
@@ -82,11 +84,14 @@ def _filtered(user: User, prefix: str, by_facility: bool = True):
     # 6 Dec (user): yesterday / today / tomorrow as buttons. 22 Dec: "All dates" opens a calendar (any day, or all of
     # them; a dot = a day with indents), in place of the "Older date" dropdown
     near = [date.fromordinal(today_d.toordinal() + k).isoformat() for k in (-1, 0, 1)]
-    d = common.day_pills(f"{prefix}_date", [x for x in dates if x in near], default=today, fmt=_day, bar=True,
-                         keep=True, marks={str(k): int(n) for k, n in counts.items()})
-    cities = sorted(current["city"].unique())
     st.markdown(_FILTER_CSS, unsafe_allow_html=True)
-    box = st.container(key=f"{prefix}_filters").columns([1, 1, 2])   # 11 Dec (user): City and Facility as dropdowns
+    # 27 Dec (user): Delivery date, Dispatch City and Facility in ONE row (they wrap on a phone)
+    row = st.container(horizontal=True, vertical_alignment="bottom", gap="small", key=f"{prefix}_filters")
+    with row.container(width="content", key=f"{prefix}_datebox"):
+        d = common.day_pills(f"{prefix}_date", [x for x in dates if x in near], default=today, fmt=_day, bar=True,
+                             keep=True, marks={str(k): int(n) for k, n in counts.items()})
+    cities = sorted(current["city"].unique())
+    box = [row.container(width=250), row.container(width=250)]       # 11 Dec (user): City and Facility as dropdowns
     if not user.sees_all_cities and len(user.cities) == 1:
         city = user.cities[0]               # mapped to one city: no city filter
         box[0].markdown(f"<span class='mt-muted'>City</span><br><b>{city}</b>", unsafe_allow_html=True)
@@ -277,18 +282,30 @@ def _estimate_pdf(title: str, label: str, sections: list) -> bytes:
             s = s.replace(a, b)
         return s.encode("latin-1", "replace").decode("latin-1")
 
-    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    class _Pdf(FPDF):
+        def footer(self):                        # 27 Dec: page numbers (a split lot summary runs over several pages)
+            self.set_y(-7)
+            self.set_font("Helvetica", "", 7.5)
+            self.set_text_color(120, 120, 120)
+            self.cell(0, 4, f"{t(label)}   -   page {self.page_no()} of {{nb}}", align="R")
+    pdf = _Pdf(orientation="L", unit="mm", format="A4")
     pdf.set_margins(8, 8, 8)
     pdf.set_auto_page_break(False)
     pdf.add_page()
-    full, bottom = pdf.w - 16, pdf.h - 9
+    full, bottom = pdf.w - 16, pdf.h - 10
     pdf.set_font("Helvetica", "B", 13)
     pdf.set_text_color(28, 107, 73)
     pdf.cell(0, 7, t(title), align="L", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 8.5)
     pdf.set_text_color(90, 90, 90)
     pdf.cell(0, 4.5, t(label), align="L", new_x="LMARGIN", new_y="NEXT")
-    for head, sub, df in sections:
+    from core import lot_pdf
+    for n_sec, (head, sub, df) in enumerate(sections):
+        if "Total packs" in df.columns:          # 27 Dec (user): the lot summary keeps a readable size and is split
+            lot_pdf.draw(pdf, t, head, sub, df, head.split(" · ")[-1])
+            if n_sec + 1 < len(sections):
+                pdf.add_page()
+            continue
         heads = [t(c) for c in df.columns]
         rows = [[t(v) for v in r] for r in df.itertuples(index=False, name=None)]
         size = 8.0
@@ -401,11 +418,7 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
     one = len(lots) == 1
 
     def pdf():
-        cut = (lambda v: v if len(str(v)) <= 22 else str(v)[:21] + "…")   # Country: fixed width in the PDF too
-        cut40 = (lambda v: v if len(str(v)) <= 40 else str(v)[:39] + "…")   # Remarks
-        lot_secs = [(f"Lot summary · {city}", "by facility, variety, customer lot, spec (all customers together)",
-                     df.assign(**{k: df[k].map(cut40 if k == "Remarks" else cut)
-                                  for k in ("Country", "Remarks") if k in df.columns}))
+        lot_secs = [(f"Lot summary · {city}", "by facility, variety, customer lot, spec (all customers together)", df)
                     for city, df in lots]
         return _estimate_pdf("Production estimate", label,
                              lot_secs + [(h, stamps.get(h, ""), df) for h, df in blocks])
