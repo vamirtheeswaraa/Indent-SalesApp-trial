@@ -32,6 +32,7 @@ SHEETS: dict[str, tuple[str, str]] = {
     "ops_del": ("1cI5VH3TbesdYvlqNDrmog8d6916J58V4SmOz0_vMERI", "05aDEL FF Ops - Tracker (dispatch tab)"),
     "ops_hyd": ("1zkGzZh5JDm-nlg0E7l7YSYg4wUSTMyQRVMpzuia4dY4", "04aHYD FF Ops - Tracker (dispatch tab)"),
     "ops_pun": ("1V1CzECUTN10QIvjZPd0nMf5skUD0SLIhS9kzv2CPk5A", "06aPUN FF Ops - Tracker (dispatch tab)"),
+    "ops_cbe": ("1fSiBEFa-TsdovX4lMik4yM3WChwxe1jyfOu1HoNl2HA", "07aCBE FF Ops - Tracker (dispatch tab)"),
     "prod_blr": ("1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "01BLR_Production Actual Master"),
     "prod_mum": ("1v-NrHYAeGMsNDVeby-lPE5l251KsBuaRX7U7zrQcjak", "02MUM_Production Actual Master"),
     "prod_chn": ("1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "03CHN_Production Actual Master"),
@@ -48,7 +49,8 @@ NEEDS: dict[str, list[str]] = {
     "mapping": ["Combination 1", "Parent"],
 }
 
-_CITY = {"bangalore": "blr", "mumbai": "mum", "chennai": "chn", "delhi": "del", "hyderabad": "hyd", "pune": "pun"}
+_CITY = {"bangalore": "blr", "mumbai": "mum", "chennai": "chn", "delhi": "del", "hyderabad": "hyd", "pune": "pun",
+         "coimbatore": "cbe"}
 _CACHE: dict = {"at": 0.0, "map": {}}
 
 

@@ -108,3 +108,11 @@ def test_pune_has_its_own_ops_sheet():
     assert p["id"] == "1V1CzECUTN10QIvjZPd0nMf5skUD0SLIhS9kzv2CPk5A" and p["gid"] == 339596934
     assert p["from"] == "2026-12-26" and p.get("all_days")
     assert len({x["id"] for x in ds.targets()}) == len(ds.targets())
+
+
+def test_coimbatore_has_its_own_ops_sheet():
+    """26 Dec (user): Coimbatore's FF tracker, only PTP Coimbatore lines, every day from 26 Dec."""
+    from core import dispatch_sync as ds
+    p = {x["cities"][0]: x for x in ds.targets()}["PTP Coimbatore"]
+    assert p["id"] == "1fSiBEFa-TsdovX4lMik4yM3WChwxe1jyfOu1HoNl2HA" and p["gid"] == 339596934
+    assert p["cities"] == ["PTP Coimbatore"] and p["from"] == "2026-12-26" and p.get("all_days")

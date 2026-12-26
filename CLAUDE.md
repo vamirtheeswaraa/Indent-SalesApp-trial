@@ -1817,3 +1817,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Chennai and Hyderabad "Auto" still cannot be written**: the lock copied from Mumbai's file has neither the app's
   account nor the user's (server log: "protected cell or object"). Only the file's owner can add them (Data -> Protect
   sheets and ranges -> Auto). Until then the tab keeps the copied Mumbai row (9 Dec, R Cold NG PH, Jitendra).
+
+### 26 Dec 6 PM (user, live + trial): Coimbatore ops sheet; every new city follows Mumbai
+
+- **Rule (user): every new city replicates Mumbai** (sheets, layout, formulas).
+- **Coimbatore dispatch sync** like the other cities: ops sheet "07aCBE FF Ops - Tracker"
+  `1fSiBEFa-TsdovX4lMik4yM3WChwxe1jyfOu1HoNl2HA`, tab gid 339596934 (renamed "Auto03-CBE_MTDispatch-Live"; it came over
+  as a copy of Chennai's, cleared 26 Dec), PTP Coimbatore only, every entry from **26 Dec** (`all_days`). Secrets
+  `dispatch_sheet_*_coimbatore`, `dispatch_sync_from_coimbatore`. Register name `ops_cbe`. Needs the service account as Editor.
+- The tab is Mumbai's look + the Facility column (C; Sulur / CBE Bulk). Its own columns hold Mumbai's formulas, one plain
+  formula per row (blank until the row has a date), never an ARRAYFORMULA (`_carry_formulas` would break it). The trial never writes it.
