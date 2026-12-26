@@ -422,8 +422,8 @@ def _ckey(v) -> str:
 
 def city_customers(city: str) -> list[str]:
     """25 Dec (user): the customers offered on Create indent in a city that has none in the sheet yet (Pune:
-    Swiggy, Zomato, Zepto, Reliance; no Namdhari / Firstclub). Secret `city_customers` {word of the city: [..]}."""
-    got = _by_city_word("city_customers", {"Pune": ["Swiggy", "Zomato", "Zepto", "Reliance"]}, city)
+    Swiggy, Zomato, Zepto, Reliance; no Namdhari / Firstclub; VH WAYKAR added 26 Dec). Secret `city_customers` {word of the city: [..]}."""
+    got = _by_city_word("city_customers", {"Pune": ["Swiggy", "Zomato", "Zepto", "Reliance", "VH WAYKAR"]}, city)
     return [str(c).strip() for c in (got or []) if str(c).strip()]
 
 

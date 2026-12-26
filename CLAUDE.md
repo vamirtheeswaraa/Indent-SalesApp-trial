@@ -1765,3 +1765,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   "Auto03-PUN_MTDispatch-Live", gid 339596934, PTP Pune, every entry from 26 Dec) had been pushed to the trial only
   (which never writes the teams' sheets), so nothing arrived; now it is on live. The tab's own columns hold one plain
   formula per row. Pune's production sheet: the user will send the link; Coimbatore and Ahmedabad come later.
+
+### 26 Dec 4:15 PM (user, live + trial): customer VH WAYKAR (Pune)
+
+- **VH WAYKAR** (spelled so by the user) is a customer of PTP Pune (`config.city_customers`), placed at facility Waykar; its
+  delivery points are added by the team with ＋ Add store location.
+- **Its order file is NOT readable yet** ("1. NINJA INDENT.xlsx", tab INDENT; heads LOCATION | COMPANY NAME | PRODUCT NAME |
+  SPECIFICATIONS / ORIGIN | UOM | INDENT QTY | RATE; date in C1; tabs RATES / INDENT (2) are not orders). The names, packs, qty
+  and total read right today; missing: the spec column head, the end company (Swiggy / Blinkit / Zepto / Amazon: the same
+  product comes under several), Apple variety from the spec text, the date, and the customer check (it names Swiggy, Zepto).
+  Waiting for the user: one indent per company (delivery point = company) or one indent for all.

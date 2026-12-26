@@ -52,5 +52,5 @@ def test_sl_veggies_only_its_customer_25_dec():
 
 def test_pune_customers_25_dec():
     from core import config
-    assert config.city_customers("PTP Pune") == ["Swiggy", "Zomato", "Zepto", "Reliance"]
+    assert config.city_customers("PTP Pune") == ["Swiggy", "Zomato", "Zepto", "Reliance", "VH WAYKAR"]
     assert config.city_customers("PTP Bangalore") == []
