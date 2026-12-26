@@ -55,3 +55,11 @@ def test_pune_customers_25_dec():
     from core import config
     assert config.city_customers("PTP Pune") == ["Swiggy", "Zomato", "Zepto", "Reliance", "VH WAYKAR"]
     assert config.city_customers("PTP Bangalore") == []
+
+
+def test_chennai_starts_on_packhouse():
+    # 26 Dec (user): Packhouse is picked first on Create indent in Chennai; the list order and
+    # what an old blank-facility row counts as stay as they were
+    assert config.default_facility("PTP Chennai") == "PTP_Packhouse"
+    assert config.facilities("PTP Chennai")[0] == "PTP_Kern" and config.facility_of("PTP Chennai") == "PTP_Kern"
+    assert config.default_facility("PTP Pune") == "Waykar" and config.default_facility("PTP Nowhere") == ""

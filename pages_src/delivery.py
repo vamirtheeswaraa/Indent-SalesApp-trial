@@ -197,7 +197,7 @@ def _facility(city: str) -> str:
     if not facs:
         return ""
     cur = state.header().facility
-    return cur if cur in facs else facs[0]
+    return cur if cur in facs else config.default_facility(city)
 
 
 def _same(a, b) -> bool:
@@ -480,7 +480,7 @@ def render(m: Masters) -> bool:
             facs = config.facilities(hdr.city)
             if facs:
                 if hdr.facility not in facs:
-                    state.set_header_field("facility", facs[0])
+                    state.set_header_field("facility", config.default_facility(hdr.city))
                     hdr = state.header()
                 k = _k("facility")
                 st.pills("Dispatch Facility", facs, default=hdr.facility, key=k, on_change=_on_pick,

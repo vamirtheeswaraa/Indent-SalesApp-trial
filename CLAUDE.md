@@ -1794,3 +1794,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   **PTP Trichy** (`config.customer_cities`; PTP Trichy stays hidden as a dispatch city). A secret, if set, wins.
 - Customers **Reliance** and **Swiggy** added to the Customer List tab with placeholder delivery points "Reliance -
   Coimbatore" / "Swiggy - Coimbatore"; no SKU names yet. Flipkart: 2Pc apples (RD, Gala) and 250gm mandarin added.
+
+### 26 Dec 5:15 PM (user, live + trial): Chennai starts on Packhouse
+
+- Create indent in **PTP Chennai** opens with **PTP_Packhouse** picked (`config.default_facility`, secret
+  `default_facility` {city word: name}; other cities = their first facility). The pill order (Kern, Packhouse) and
+  what an old row with a blank facility counts as (`facility_of` = Kern) are unchanged.

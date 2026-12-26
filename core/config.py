@@ -490,6 +490,27 @@ def facilities(city: str) -> list[str]:
     return []
 
 
+def default_facility(city: str) -> str:
+    """26 Dec (user): the facility picked first on Create indent. Secret `default_facility`
+    {word of the city: name}, default Chennai = PTP_Packhouse; else the city's first one. The
+    order of `facilities` is unchanged, so old rows with a blank facility still count as before."""
+    facs = facilities(city)
+    if not facs:
+        return ""
+    v = get("default_facility", {"Chennai": "PTP_Packhouse"})
+    try:
+        items = dict(v).items()
+    except (TypeError, ValueError):
+        items = []
+    c = _ckey(city)
+    for word, name in items:
+        if c and _ckey(word) in c:
+            for f in facs:
+                if _ckey(f) == _ckey(name):
+                    return f
+    return facs[0]
+
+
 def direct_facilities() -> set[str]:
     """Facilities with no store step: facility -> customer -> items (the facility is the delivery
     point). Secret `direct_facilities`, default Spar and Fusion Huskur."""
