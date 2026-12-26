@@ -168,6 +168,72 @@ def dropdowns(sheet_id: int, cols: list[Col], coloured: bool = True) -> list[dic
     return out
 
 
+# 26 Dec (user: "now it's looking plain ... all the different data can have different colors"): a name the app
+# writes that is not in a column's dropdown yet (a new brand, origin, variety ...) used to show plain, with a
+# warning mark. It is now added to the list with a colour of its own; the colours already there are kept.
+PALETTE = [("#ffcfc9", "#b10202"), ("#d4edbc", "#11734b"), ("#bfe1f6", "#0a53a8"), ("#e6cff2", "#5a3286"),
+           ("#ffe5a0", "#473821"), ("#ffc8aa", "#753800"), ("#c6dbe1", "#215a6c"), ("#b10202", "#ffcfc9"),
+           ("#11734b", "#d4edbc"), ("#0a53a8", "#bfe0f6"), ("#5a3286", "#e5cff2"), ("#753800", "#ffc8aa"),
+           ("#215a6c", "#c6dbe1"), ("#473821", "#ffe5a0")]
+_CHIPS: dict = {}          # (spreadsheet id, tab id) -> {column: [the list's values, as Google keeps them]}
+
+
+def chip_of(value: str) -> dict:
+    """One dropdown value with its colour: the same name gets the same colour in every city and tab (capital
+    letters and extra spaces do not matter)."""
+    import zlib
+    bg, fg = PALETTE[(zlib.crc32(" ".join(str(value).split()).casefold().encode())) % len(PALETTE)]
+    return {"userEnteredValue": str(value),
+            "dropdownStyle": {"backgroundColorStyle": _style(bg), "foregroundColorStyle": _style(fg)}}
+
+
+def grown(existing: list, values) -> list | None:
+    """The list with the names it lacks added at its end (None = nothing to add). What is there stays as it is."""
+    have = {str(v.get("userEnteredValue")) for v in existing or []}
+    new = [v for v in dict.fromkeys(str(x).strip() for x in values if str(x if x is not None else "").strip())
+           if v not in have]
+    return [*(existing or []), *(chip_of(v) for v in new)] if new else None
+
+
+def _lists(ss, ws, columns: list[int]) -> dict:
+    """The dropdown lists the tab has now (read once per restart; row 2 stands for its column)."""
+    last = _a1(max(columns))
+    meta = ss.fetch_sheet_metadata(params={
+        "ranges": f"'{ws.title}'!A2:{last}2", "fields": "sheets.data.rowData.values.dataValidation"})
+    cells = (((((meta.get("sheets") or [{}])[0].get("data") or [{}])[0].get("rowData") or [{}])[0]).get("values")
+             or [])
+    out = {}
+    for i in columns:
+        rule = (cells[i] if i < len(cells) else {}).get("dataValidation") or {}
+        cond = rule.get("condition") or {}
+        out[i] = list(cond.get("values") or []) if cond.get("type") in ("ONE_OF_LIST", None) else None
+    return out
+
+
+def grow_chips(ss, ws, columns: list[int], rows: list, base: dict | None = None) -> int:
+    """Add the names just written to the dropdowns of `columns` (0-based). `base` = the lists when the app itself
+    made them (no read). A column whose dropdown is not a plain list (e.g. a range) is left alone. Returns how many
+    columns were changed; never touches a cell's value."""
+    key = (getattr(ss, "id", ""), ws.id)
+    if key not in _CHIPS:
+        _CHIPS[key] = base if base is not None else _lists(ss, ws, columns)
+    known, out, new = _CHIPS[key], [], {}
+    for i in columns:
+        if known.get(i) is None:
+            continue
+        more = grown(known[i], (r[i] for r in rows if i < len(r)))
+        if more:
+            new[i] = more
+            out.append({"setDataValidation": {
+                "range": {"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": i, "endColumnIndex": i + 1},
+                "rule": {"condition": {"type": "ONE_OF_LIST", "values": more}, "strict": False,
+                         "showCustomUi": True, "customUiMode": "CHIP"}}})
+    if out:
+        _send(ss, out)
+        known.update(new)
+    return len(out)
+
+
 def lock(sheet_id: int, editors: list[str]) -> list[dict]:
     return [{"addProtectedRange": {"protectedRange": {
         "range": {"sheetId": sheet_id}, "description": LOCK_NOTE, "warningOnly": False,
@@ -181,32 +247,78 @@ def _app_email(ss) -> str:
         return ""
 
 
+STAMP = "MT Indent look 2"      # 26 Dec: kept as the note of A1; a tab without it gets its look again
+
+
+def _send(ss, requests: list, waits=(2, 4, 8)) -> None:
+    """One batchUpdate that waits and asks again on 'too many requests' (26 Dec: a 429 in the middle of the look
+    left Chennai's "Auto Returns" without its dropdown chips). Any other refusal is raised at once."""
+    import time
+    for i in range(len(waits) + 1):
+        try:
+            ss.batch_update({"requests": requests})
+            return
+        except Exception as e:  # noqa: BLE001
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code != 429 or i == len(waits):
+                raise
+            time.sleep(waits[i])
+
+
+def stamped(ws) -> bool:
+    """True when the tab got its whole look from this version of the app."""
+    try:
+        return str(ws.get_note("A1") or "").strip() == STAMP
+    except Exception:  # noqa: BLE001 - cannot tell: do it again
+        return False
+
+
+def number_formats(sheet_id: int, cols: list[Col], rows: int = 0) -> list[dict]:
+    """The date / time / percent formats of the body (`rows` = how many rows from row 2; 0 = to the end)."""
+    body = {"sheetId": sheet_id, "startRowIndex": 1, **({"endRowIndex": 1 + rows} if rows else {})}
+    return [{"repeatCell": {"range": {**body, "startColumnIndex": i, "endColumnIndex": i + 1},
+                            "cell": {"userEnteredFormat": {"numberFormat": _FORMAT[c.kind]}},
+                            "fields": "userEnteredFormat.numberFormat"}}
+            for i, c in enumerate(cols) if c.kind in _FORMAT]
+
+
 def apply(ss, ws, cols: list[Col], status_col: str = "") -> str:
     """Heads, look, dropdowns and lock of one tab. The look is one all-or-nothing request; the dropdowns and the
-    lock are tried apart, so a refusal of one is reported and never stops the rows from being written."""
+    lock are tried apart, so a refusal of one is reported and never stops the rows from being written.
+    26 Dec: every request waits on a 429, and the tab is stamped (note of A1) only when all of it went through,
+    so a tab left half done is done again the next time."""
     from core import config
     n = len(cols)
     if ws.col_count < n:
         ws.add_cols(n - ws.col_count)
     meta = next((s for s in ss.fetch_sheet_metadata().get("sheets", [])
                  if s.get("properties", {}).get("sheetId") == ws.id), {})
-    ss.batch_update({"requests": look(ws.id, cols, len(meta.get("conditionalFormats") or []), status_col)})
+    _send(ss, look(ws.id, cols, len(meta.get("conditionalFormats") or []), status_col))
     ws.update(f"A1:{_a1(n - 1)}1", [[c.name for c in cols]], value_input_option="RAW")
-    notes = []
+    notes, whole = [], True
     chips = dropdowns(ws.id, cols)
     if chips:
         try:
-            ss.batch_update({"requests": chips})
+            _send(ss, chips)
         except Exception as e:  # noqa: BLE001 - no coloured chips there: plain dropdowns
             notes.append(f"plain dropdowns ({type(e).__name__}: {str(e)[:120]})")
-            ss.batch_update({"requests": dropdowns(ws.id, cols, coloured=False)})
+            try:
+                _send(ss, dropdowns(ws.id, cols, coloured=False))
+            except Exception as e2:  # noqa: BLE001 - no dropdowns this time: the rows are still written
+                whole = False
+                notes.append(f"NO dropdowns ({type(e2).__name__}: {str(e2)[:120]})")
     if not any(not p.get("warningOnly") and set(p.get("range") or {}) <= {"sheetId"}
                for p in meta.get("protectedRanges") or []):
         who = [e for e in dict.fromkeys([_app_email(ss), config.owner_email()]) if e]
         try:
-            ss.batch_update({"requests": lock(ws.id, who)})
+            _send(ss, lock(ws.id, who))
         except Exception as e:  # noqa: BLE001
             notes.append(f"NOT locked ({type(e).__name__}: {str(e)[:120]})")
+    if whole:
+        try:
+            ws.update_note("A1", STAMP)
+        except Exception as e:  # noqa: BLE001 - not stamped: the look is put on again next time
+            notes.append(f"not stamped ({type(e).__name__})")
     note = "; ".join(notes) or "ok"
     print(f"[auto_style] {ws.title}: {note}", flush=True)
     return note

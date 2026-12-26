@@ -1800,3 +1800,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Create indent in **PTP Chennai** opens with **PTP_Packhouse** picked (`config.default_facility`, secret
   `default_facility` {city word: name}; other cities = their first facility). The pill order (Kern, Packhouse) and
   what an old row with a blank facility counts as (`facility_of` = Kern) are unchanged.
+
+### 26 Dec 6 PM (user): production tabs colourful in every city; "Auto Returns" look repaired
+
+- **A name the app writes that is not in a column's dropdown yet gets a coloured chip of its own** (user: "now it's
+  looking plain"): Bangalore "Auto New" had ~130 rows with a brand outside the hand-made list (Good farmer, Fruitceo ...),
+  shown plain with a warning mark. After every write `auto_style.grow_chips` adds the missing names to the dropdowns of
+  Production Facility, Parent SKU, Origin, Variety, Brand, Classification and Cux Lot Unit (`auto_sheet.CHIP_COLS`) on
+  "Auto New" / "Auto" of every city, and to the chip columns of "Auto Returns". Colours already there are kept as
+  they are; a new name's colour comes from its name (`chip_of`, `PALETTE` = the Mumbai colours), so it is the same in
+  every city. The lists are read once per restart; a request goes out only when a name is new.
+- **"Auto Returns" was half styled in Chennai** (no chips: a 429 in the middle) and lines not processed yet lost the
+  percent / time format of their cells (a blank written RAW as ""; later 0.5 / 46382.7 showed). Now: the look is
+  stamped (note of A1, `auto_style.STAMP`) only when all of it went through and is put on again otherwise; its
+  requests wait on a 429; blanks are left out (None) and the number formats are put back with every write.
+- **Chennai and Hyderabad "Auto" still cannot be written**: the lock copied from Mumbai's file has neither the app's
+  account nor the user's (server log: "protected cell or object"). Only the file's owner can add them (Data -> Protect
+  sheets and ranges -> Auto). Until then the tab keeps the copied Mumbai row (9 Dec, R Cold NG PH, Jitendra).

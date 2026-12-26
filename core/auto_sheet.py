@@ -228,6 +228,9 @@ NEW_HEAD = [
     "GT Stocks\nin Kgs\nL=(F1xA)+F2+(F3*X)", "Dump in Kgs\nM = G1 + (G2 x X)",
     "Lotting gain vs loss\n\n+ means loss\n- means gain", "Category Efficiency%\n( K / J)",
     "Non MT Stock %\n( L / J )", "Dump %\n\n( M / J )", "Sum 0 Check", "Operations team Comments"]
+# 26 Dec: the dropdown columns of the production tabs: Production Facility, Parent SKU Name, Origin, Variety, Brand,
+# Production prod Classification, Cux Lot Unit
+CHIP_COLS = [1, 3, 4, 5, 6, 12, 16]
 NEW_COLS = len(NEW_HEAD)          # 43: A .. AQ
 NEW_LAST = "AQ"
 NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E", "tab": "Auto New"},
@@ -452,6 +455,12 @@ def publish_new(backend=None, cities=None) -> str:
                 if data:
                     ws.update(f"A2:{last}{len(data) + 1}", data if wide else [x[:NEW_COLS] for x in data],
                               value_input_option="USER_ENTERED")
+                    try:      # 26 Dec (user): a new brand / origin / variety gets a coloured chip of its own
+                        from core import auto_style
+                        auto_style.grow_chips(ws.spreadsheet, ws, CHIP_COLS, data)
+                    except Exception as e:  # noqa: BLE001 - the rows are in; only the new colours are missing
+                        print(f"[auto_sheet] {ws.title}: chips not grown ({type(e).__name__}: {str(e)[:150]})",
+                              flush=True)
 
             # 17 Dec: the tab's handle is kept (was 2 tab-list reads per city per publish), see core/handles.py
             handles.run(("auto_new", id(use), t["id"], t["tab"]),
@@ -477,8 +486,8 @@ def _returns_tab(ss, word: str):
         if type(e).__name__ != "WorksheetNotFound":
             raise
         ws = ss.add_worksheet(prod_v3.RETURNS_TAB, rows=1000, cols=len(cols))
-    if [str(h) for h in ws.row_values(1)] != [c.name for c in cols]:
-        auto_style.apply(ss, ws, cols, status_col="Status")
+    if [str(h) for h in ws.row_values(1)] != [c.name for c in cols] or not auto_style.stamped(ws):
+        auto_style.apply(ss, ws, cols, status_col="Status")      # 26 Dec: also a tab left half done by a 429
     return ws
 
 
@@ -497,8 +506,24 @@ def publish_returns(backend, client, sheet: str, word: str) -> int:
             ws.add_rows(need - ws.row_count + 500)
             auto_style.apply(ws.spreadsheet, ws, prod_v3.returns_cols(word), status_col="Status")
         ws.batch_clear([f"A2:{last}{max(ws.row_count, need)}"])
-        # RAW: text stays as typed (a comment starting with "=" is never a formula); dates are numbers already
-        ws.update(f"A2:{last}{len(data) + 1}", data, value_input_option="RAW")
+        # RAW: text stays as typed (a comment starting with "=" is never a formula); dates are numbers already.
+        # 26 Dec: a blank is left out (None), not written as "": a "" written RAW took the percent / time format
+        # off its cell, so a later number showed as 0.5 / 46382.7. The formats are put back with every write too.
+        cells = [[None if v == "" else v for v in row] for row in data]
+        ws.update(f"A2:{last}{len(data) + 1}", cells, value_input_option="RAW")
+        try:
+            ws.spreadsheet.batch_update({"requests": auto_style.number_formats(
+                ws.id, prod_v3.returns_cols(word), len(data))})
+        except Exception as e:  # noqa: BLE001 - the rows are in; only their number look is missing
+            print(f"[auto_sheet] {prod_v3.RETURNS_TAB}: formats not put back ({type(e).__name__})", flush=True)
+        try:
+            cols = prod_v3.returns_cols(word)
+            mine = {i: [auto_style.chip_of(v) | {"dropdownStyle": {
+                "backgroundColorStyle": auto_style._style(bg), "foregroundColorStyle": auto_style._style(fg)}}
+                for v, (bg, fg) in c.chips.items()] for i, c in enumerate(cols) if c.chips}
+            auto_style.grow_chips(ws.spreadsheet, ws, list(mine), data, base=mine)
+        except Exception as e:  # noqa: BLE001
+            print(f"[auto_sheet] {prod_v3.RETURNS_TAB}: chips not grown ({type(e).__name__})", flush=True)
 
     handles.run(("auto_ret", id(client), sheet, prod_v3.RETURNS_TAB),
                 lambda: _returns_tab(client.open_by_key(sheet), word), apply)

@@ -50,7 +50,13 @@ class WorksheetNotFound(Exception):
 class _WS:
     def __init__(self, ss, rows, cols):
         self.spreadsheet, self.row_count, self.col_count, self.id, self.title = ss, rows, cols, 7, "Auto Returns"
-        self.head, self.wrote = [], None
+        self.head, self.wrote, self.note = [], None, ""
+
+    def get_note(self, cell):
+        return self.note
+
+    def update_note(self, cell, text):
+        self.note = text
 
     def row_values(self, n):
         return self.head
@@ -73,7 +79,7 @@ class _WS:
 
 class _SS:
     def __init__(self, ws=None, chips_ok=True):
-        self.ws, self.sent, self.chips_ok, self.meta = ws, [], chips_ok, {}
+        self.ws, self.sent, self.chips_ok, self.meta, self.cells, self.id = ws, [], chips_ok, {}, [], "f"
 
     def worksheet(self, name):
         if self.ws is None:
@@ -84,12 +90,16 @@ class _SS:
         self.ws = _WS(self, rows, cols)
         return self.ws
 
-    def fetch_sheet_metadata(self):
+    def fetch_sheet_metadata(self, params=None):
+        if params:
+            return {"sheets": [{"data": [{"rowData": [{"values": self.cells}]}]}]}
         return {"sheets": [{"properties": {"sheetId": 7}, **self.meta}]}
 
     def batch_update(self, body):
         if not self.chips_ok and "dropdownStyle" in str(body):
             raise ValueError("unknown field")
+        if self.chips_ok == "never" and "setDataValidation" in str(body):
+            raise ValueError("too many requests")
         self.sent += body["requests"]
 
 
@@ -116,7 +126,26 @@ def test_new_tab_is_styled_and_locked_once(tmp_path, monkeypatch):
     n = len(ss.sent)
     handles.drop()
     auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
-    assert len(ss.sent) == n                                       # heads are today's: the look is not sent again
+    fmt = len(sty.number_formats(7, v3.returns_cols("Bangalore")))
+    assert len(ss.sent) == n + fmt                                 # heads + stamp are today's: only the formats again
+
+
+def test_half_done_tab_is_done_again_and_blanks_keep_their_format_26_dec(tmp_path, monkeypatch):
+    # Chennai, 26 Dec: a 429 in the middle left "Auto Returns" without dropdown chips, and "" written RAW took the
+    # percent / time format off the cells of a line not processed yet
+    backend, *_ = _lines(tmp_path, monkeypatch)
+    handles.drop()
+    ss = _SS(chips_ok="never")
+    auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
+    assert ss.ws.note == "" and "setDataValidation" not in _kinds(ss) and len(ss.ws.wrote) == 2   # rows still in
+    ss.chips_ok = True
+    handles.drop()
+    auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
+    assert ss.ws.note == sty.STAMP and _kinds(ss).count("setDataValidation") == 5
+    row = dict(zip(v3.RETURNS_HEAD, ss.ws.wrote[0]))
+    assert row["Sum 0 Check"] is None and row["Last updated at"] is None and row["Operations team Comments"] is None
+    last = ss.sent[-len(sty.number_formats(7, v3.returns_cols("Bangalore"))):]
+    assert all(r["repeatCell"]["range"]["endRowIndex"] == 3 for r in last)                       # the 2 rows written
 
 
 def test_old_tab_is_restyled_keeps_its_lock_and_falls_back_to_plain_dropdowns(tmp_path, monkeypatch):
@@ -139,3 +168,22 @@ def test_page_styles_each_start_their_own_line():
     from pages_src import prod_v3 as page
     src = inspect.getsource(page)
     assert not re.search(r"CSS \+ \w*\.?CSS", src) and src.count('"\\n".join((old.CSS') == 2
+
+
+def test_new_names_get_a_coloured_chip_and_old_colours_stay_26_dec():
+    # Bangalore "Auto New", 26 Dec: 130 rows had a brand that was not in the dropdown (Good farmer, Fruitceo ...)
+    old = {"userEnteredValue": "Beta", "dropdownStyle": {"backgroundColorStyle": {"rgbColor": {"red": 1}}}}
+    ss = _SS()
+    ws = _WS(ss, 1000, 47)
+    ss.cells = [{}, {"dataValidation": {"condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": "=X!A:A"}]}}},
+                {"dataValidation": {"condition": {"type": "ONE_OF_LIST", "values": [old]}}}]
+    sty._CHIPS.clear()
+    rows = [["d", "Kern", "Beta"], ["d", "Kern", "Good farmer"], ["d", "", "Fruitceo"], ["d", "", ""]]
+    assert sty.grow_chips(ss, ws, [1, 2], rows) == 1               # column 1 is a range dropdown: left alone
+    rule = ss.sent[-1]["setDataValidation"]["rule"]
+    vals = rule["condition"]["values"]
+    assert vals[0] == old and [v["userEnteredValue"] for v in vals] == ["Beta", "Good farmer", "Fruitceo"]
+    assert rule["customUiMode"] == "CHIP" and rule["strict"] is False and all("dropdownStyle" in v for v in vals)
+    n = len(ss.sent)
+    assert sty.grow_chips(ss, ws, [1, 2], rows) == 0 and len(ss.sent) == n      # nothing new: nothing sent, no read
+    assert sty.chip_of("Good Farmer")["dropdownStyle"] == sty.chip_of("good  farmer")["dropdownStyle"]
