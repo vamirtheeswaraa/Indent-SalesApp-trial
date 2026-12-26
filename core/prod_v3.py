@@ -97,7 +97,7 @@ CUSTOMER_LOTS = {
     "Apple": ["1PC", "2PC", "3PC", "4PC", "5PC", "6PC", "500gm", "1Kg"],
     "Avocado": ["1PC", "2PC", "5PC", "4Kg"],
     "Dragon Fruit": ["1PC"], "Grapefruit": ["1PC"], "Lemon": ["1PC"], "Pear": ["2PC"],
-    "Grapes": ["200gm", "250gm"], "Longan": ["110gm", "200gm", "250gm"], "Litchi": ["200gm", "250gm"],
+    "Grapes": ["200gm", "250gm"], "Longan": ["100gm", "110gm", "200gm", "250gm"], "Litchi": ["200gm", "250gm"],
     "Kiwi": ["1PC", "2PC", "3PC", "6PC"],
     "Mandarin": ["1PC", "2PC", "3PC", "250gm", "500gm"],
     "Orange": ["1PC", "2PC", "4PC"],

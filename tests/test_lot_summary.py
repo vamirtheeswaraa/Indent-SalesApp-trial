@@ -100,4 +100,4 @@ def test_point_column_and_note_27_dec():
 
 def test_longan_110gm_pack_27_dec():
     from core import prod_v3
-    assert "110gm" in prod_v3.CUSTOMER_LOTS["Longan"]
+    assert prod_v3.CUSTOMER_LOTS["Longan"][:2] == ["100gm", "110gm"]

@@ -1892,4 +1892,4 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   day is handed to the entry pages (`o2_day`), a range never moves them.
 - **Lot summary** (Production sheet, PDF, Excel): one column per **customer + delivery point** ("Swiggy" over "WH1",
   `lot_summary.point_col`, equal widths) and **Remarks** last (`note_of`: the words after the spec, each once).
-- Longan customer pack **110gm** (`prod_v3.CUSTOMER_LOTS`).
+- Longan customer packs **100gm, 110gm** (`prod_v3.CUSTOMER_LOTS`).
