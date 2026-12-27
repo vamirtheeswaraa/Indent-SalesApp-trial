@@ -81,3 +81,15 @@ def test_batching_indent_and_po_qty():
     assert len(merged) == 7
     assert len(merge_sheet(merged, rows[:1], "2026-11-25", {"PTP Bangalore"})) == 2
     assert len(merge_sheet(merged, [], "2026-11-26", {"PTP Bangalore"})) == 7
+
+
+def test_a_table_per_delivery_point():
+    """27 Dec (user): Amazon LH1 and LH2 are not clubbed after the Lot summary."""
+    row = {"indent_id": "IN-1", "city": "PTP Delhi", "customer": "Amazon", "store": "Amazon LHG1", "parent_sku": "Avocado",
+           "customer_sku_name": "1Pc - Avocado", "variety": "", "lot": "Pcs", "qty": 100, "remarks": "22C"}
+    lines = pd.DataFrame([row, {**row, "indent_id": "IN-2", "store": "Amazon LHG2", "qty": 50}])
+    assert list(preprod.demand(lines, by_variety=True)["need"]) == [150]              # clubbed, as other pages use it
+    dem = preprod.demand(lines, by_variety=True, by_point=True)
+    assert dict(zip(dem["group"], dem["need"])) == {"Amazon · LHG1": 100, "Amazon · LHG2": 50}
+    assert [h for h, _ in preprod.estimate_rows(dem, lambda r: {})] == ["Amazon · LHG1 · PTP Delhi",
+                                                                       "Amazon · LHG2 · PTP Delhi"]

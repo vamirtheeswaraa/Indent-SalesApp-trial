@@ -404,7 +404,7 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
     except SheetError as e:
         common.sheet_error(e)
         return
-    dem = preprod.demand(lines, by_variety=True)
+    dem = preprod.demand(lines, by_variety=True, by_point=True)      # 27 Dec (user): a table per delivery point
     if dem.empty:
         st.info("No items with a quantity for this date.")
         return
@@ -425,11 +425,11 @@ def _estimate_new(lines: pd.DataFrame, m, label: str) -> None:
 
     def excel():
         sheets = {("Lot summary" if one else f"Lots {str(city).replace('PTP ', '')}")[:31]: df for city, df in lots}
-        sheets.update({f"{i + 1} {h.split(' · ')[0]}"[:31]: df for i, (h, df) in enumerate(blocks)})
+        sheets.update({f"{i + 1} {' '.join(h.split(' · ')[:-1])}"[:31]: df for i, (h, df) in enumerate(blocks)})
         return _estimate_xlsx(sheets)
 
-    st.caption("**Lot summary** = all customers together, by facility. The customer sheets = each customer's own "
-               "items. The PDF and the Excel carry the lot summary and every customer.")
+    st.caption("**Lot summary** = all customers together, by facility. Below it: one table per customer and delivery "
+               "point. The PDF and the Excel carry the lot summary and every customer.")
     c = st.columns([1, 1, 4])
     c[0].download_button("PDF", pdf, file_name=f"production_estimate_{label}.pdf", mime="application/pdf",
                          icon=":material/picture_as_pdf:", width="stretch", key="est_pdf", on_click="ignore")

@@ -151,10 +151,12 @@ def per_box(spec_item: str, unit: str, box_kg: float | None) -> float | None:
 
 # ------------------------------------------------------------------ demand
 
-def demand(lines: pd.DataFrame, by_variety: bool = False) -> pd.DataFrame:
+def demand(lines: pd.DataFrame, by_variety: bool = False, by_point: bool = False) -> pd.DataFrame:
     """Indent lines (current version, one date) -> one row per city + customer group + SKU name:
     city, group, customer, customer_sku_name, parent_sku, variety, qty, unit, per, need, indents.
-    `by_variety` (estimates, 24 Nov): the same SKU with two varieties (WH1 Gala, WH2 Queen) -> two rows."""
+    `by_variety` (estimates, 24 Nov): the same SKU with two varieties (WH1 Gala, WH2 Queen) -> two rows.
+    `by_point` (27 Dec, user: "I don't want it clubbed"): one group per delivery point, "Amazon · LH1", "Amazon · LH2"."""
+    from core.lot_summary import point_col
     from core.production_calc import customer_group
     cols = ["city", "group", "customer", "customer_sku_name", "parent_sku", "variety", "qty", "unit", "per",
             "need", "indents", "remarks"]
@@ -165,7 +167,8 @@ def demand(lines: pd.DataFrame, by_variety: bool = False) -> pd.DataFrame:
     df = df[df["qty"] > 0]
     if df.empty:
         return pd.DataFrame(columns=cols)
-    df["group"] = [customer_group(c, s) for c, s in zip(df["customer"], df["store"])]
+    df["group"] = [point_col(_c(c), _c(s)).replace("\n", " · ") if by_point else customer_group(c, s)
+                   for c, s in zip(df["customer"], df["store"])]
     df["_name"] = df["customer_sku_name"].map(_c)
     df["_key"] = df["_name"].str.casefold()
     if by_variety and "variety" in df.columns:
