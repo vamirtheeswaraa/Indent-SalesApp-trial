@@ -1904,3 +1904,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **27 Dec 1:20 PM (user-approved preview, TRIAL only until the user says so; goes live with the day's other changes)**: Production
   estimate, the tables after the Lot summary: **one per customer + delivery point**, never clubbed ("Amazon · LHG1 · PTP Delhi",
   "Amazon · LHG2 · PTP Delhi"); page, PDF and Excel (`preprod.demand(by_point=True)`). Boxes are rounded up per point.
+
+
+### 27 Dec afternoon (user-approved clickable preview, TRIAL only; live on the user's word): Create indent item list
+
+- **Bug fixed**: on a phone the item list was drawn twice (cards + a hidden laptop table); after Edit / Delete the hidden boxes
+  put the old numbers back: a typed qty and spec went to 0 / blank, and Delete moved quantities onto the next item. Seen as "Rajan's
+  orders lose items" (Delhi: 13 of 100 new orders had items added again within 20 min; all other cities 3 of 544).
+- **One list for laptop and phone** (`items._lines_rows`; on a phone each row is a card by CSS): Qty, Price, variety and spec are
+  typed on the item itself; no Edit window, Delete at once. `state.set_lines(structural=True)` always makes new boxes (`it_rev`),
+  so file reads, "Set 0", PO fix and deleting a saved item can't be overwritten by an old box either. Only typing in a box passes False.
+- **Every item needs a quantity or is deleted (user: "reality check every day")**: a new indent opens with the last order's items at 0
+  as before; Submit stays off while one is at 0 (`items.qty_missing`). A deleted item is not in the next day's list; Add item brings it back.
+- **0 in an Excel = not ordered**: it never comes in, and last-order items the attached file does not have leave the list.
+- **Empty boxes**: qty 0 and price 1 are only the grey hint, so the number is typed straight in; a tap on a filled box marks
+  the number (`items._select_on_tap`). Price has no .00.
+- **Add item** also offers names that wait at 0 ("All added" no longer blocks them) and fills that line.
+- Tests `tests/test_indent_qty.py`; `ui_check.py` `check_create_indent` (laptop + phone). A button with `help` has a hidden twin in the page.

@@ -155,6 +155,8 @@ def _apply(m: Masters, read: order_reader.OrderRead, price: float) -> None:
         n_ok += not flag
         n_check += flag == "check"
         n_new += flag == "new"
+    if base is None and taken:      # 27 Dec (user): not in the file = not ordered today; last order's items at 0 go
+        order = [n for n in order if n.casefold() in taken or float(current[n.casefold()].qty) > 0]
     state.set_lines([current[n.casefold()] for n in order if n.casefold() in current], structural=True)
     s[FLAGS], s[NEW], s[PENDING], s[SAME] = fl, new, red, same
     s[DIFF] = diff

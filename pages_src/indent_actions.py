@@ -26,7 +26,7 @@ PAGE = "cur_page"        # the page of this run (set by app.py)
 
 
 def ask(action: str, indent_id: str) -> None:
-    for k in ("pending_edit", "pending_remove", "pending_action", "review_open", "home_open", "mi_line"):
+    for k in ("pending_action", "review_open", "home_open", "mi_line"):
         st.session_state.pop(k, None)   # only one dialog at a time
     if action == "po":
         _clear_po_state(indent_id)      # 10 Dec: the PO window always opens empty (nothing kept from a cancel)

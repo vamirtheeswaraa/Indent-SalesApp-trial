@@ -66,7 +66,8 @@ def lines() -> list[IndentLine]:
 
 
 def set_lines(new_lines: list[IndentLine], structural: bool) -> None:
-    """structural=True for add/remove (resets the table). The draft is saved by
+    """structural=True for any change not typed in the item boxes (add / delete / file / PO fix): the boxes are made
+    anew, so an old box can never put its old number back (27 Dec). The draft is saved by
     the once-a-minute autosave, not at once, so adding an item stays fast."""
     get()["lines"] = [line.to_dict() for line in new_lines]
     if structural:
@@ -76,11 +77,12 @@ def set_lines(new_lines: list[IndentLine], structural: bool) -> None:
 
 def bump_editor() -> None:
     st.session_state["editor_rev"] = st.session_state.get("editor_rev", 0) + 1
+    st.session_state["it_rev"] = st.session_state.get("it_rev", 0) + 1
 
 
 def reset_widgets() -> None:
     for k in list(st.session_state.keys()):
-        if isinstance(k, str) and k.startswith(WIDGET_PREFIXES):
+        if isinstance(k, str) and k.startswith(WIDGET_PREFIXES) and k != "it_rev":
             del st.session_state[k]
     bump_editor()
 

@@ -9,6 +9,7 @@ What it checks:
   up, Save + Submit side by side, the day table on a laptop / cards on a phone, the open lot fits a phone.
 - Upload PO window (10 Dec, every city): yellow qty boxes, Add PO / Add and freeze / Cancel; the colour table
   shows on the first PO; a blank item stops Add and freeze; Esc drops what was typed (reopens empty).
+- Create indent (27 Dec): typed quantities stay, Delete takes one item, a 0 stops Submit, Add item fills a waiting name.
 
 Screenshots of every page go to ui_shots/ (kept with the run on GitHub).
 Run: python ui_tests/ui_check.py [base_url]   (default http://localhost:8501)
@@ -249,6 +250,77 @@ def check_po_window(page: Page, size: str) -> None:
     settle(page)
 
 
+def item_boxes(page: Page) -> list[tuple[str, str, str]]:
+    """(qty, price, spec) of every item row on Create indent; an empty box shows its grey hint only."""
+    n = page.locator('.st-key-it_rows input[type="number"]')
+    t = page.locator('.st-key-it_rows input[type="text"]')
+    return [(n.nth(2 * i).input_value(), n.nth(2 * i + 1).input_value(), t.nth(i).input_value())
+            for i in range(t.count())]
+
+
+def check_create_indent(page: Page, size: str) -> None:
+    """27 Dec: what is typed on an item stays (on a phone an old hidden list put 0 back), Delete takes only that item,
+    an item at 0 stops Submit, Add item fills a name that waits at 0."""
+    tag = f"{size} · Create indent"
+
+    def put(kind: str, i: int, text: str) -> None:
+        box = page.locator(f'.st-key-it_rows input[type="{kind}"]').nth(i)
+        box.click()
+        page.wait_for_timeout(120)              # the tap marks the old number
+        page.keyboard.type(text)
+        page.keyboard.press("Tab")
+        settle(page, 0.5)
+
+    def choose(label: str, text: str) -> None:
+        box = page.locator('.st-key-it_add [data-testid="stSelectbox"]').filter(has_text=label).first.locator("input")
+        box.click()
+        page.wait_for_timeout(300)
+        if not page.locator('[role="option"]').count():
+            box.press("ArrowDown")
+        page.locator('[role="option"]').filter(has_text=text).first.click()
+        settle(page, 0.5)
+
+    page.locator('button[data-variant="segmented_control"]').nth(1).click()          # tomorrow: IN-001 is the last order
+    settle(page, 0.4)
+    for t in ("PTP Bangalore", "Zepto", "Yalachanayakanapura"):
+        btn = page.locator(f'button[data-variant="pills"]:has-text("{t}")').first
+        if btn.get_attribute("aria-checked") != "true":
+            btn.click()
+            settle(page, 0.5)
+    check(item_boxes(page) == [("", "", "")] * 3, f"{tag}: the last order's items, empty ({item_boxes(page)})")
+    put("number", 0, "200")
+    put("number", 1, "85")
+    put("text", 0, "24c")
+    put("number", 2, "75")
+    put("text", 1, "22c")
+    check(item_boxes(page) == [("200", "85", "24c"), ("75", "", "22c"), ("", "", "")],
+          f"{tag}: what is typed stays ({item_boxes(page)})")
+    put("number", 0, "210")
+    check(item_boxes(page)[0][0] == "210", f"{tag}: typing again replaces the number ({item_boxes(page)[0][0]})")
+    sub = page.get_by_role("button", name="Submit indent")
+    check(sub.is_disabled() and page.get_by_text("Type the quantity or delete").count() >= 1,
+          f"{tag}: an item at 0 stops Submit")
+    page.screenshot(path=str(SHOTS / f"{size}_create_indent_items.png"), full_page=True)
+    page.locator('.st-key-it_rows button:has-text("Delete")').first.click()
+    settle(page, 0.6)
+    check(item_boxes(page) == [("75", "", "22c"), ("", "", "")], f"{tag}: Delete takes only that item ({item_boxes(page)})")
+    choose("Parent SKU", "Avocado")
+    choose("Customer SKU name", "Mini")
+    page.locator('.st-key-it_add input[type="number"]').first.fill("40")
+    page.locator('.st-key-it_add input[type="text"]').last.fill("26c")
+    page.keyboard.press("Tab")
+    settle(page, 0.5)
+    page.get_by_role("button", name="Add to list").click()
+    settle(page, 0.8)
+    check(item_boxes(page) == [("75", "", "22c"), ("40", "", "26c")],
+          f"{tag}: Add item fills the name that waited at 0 ({item_boxes(page)})")
+    check(sub.is_enabled(), f"{tag}: Submit opens when every item has a quantity and a spec")
+    page.get_by_role("button", name="Clear form").click()
+    settle(page, 0.5)
+    page.locator('[role="dialog"] button:has-text("Yes")').click()
+    settle(page, 0.8)
+
+
 def main() -> int:
     SHOTS.mkdir(exist_ok=True)
     exe = os.environ.get("CHROME_PATH") or None
@@ -291,6 +363,8 @@ def main() -> int:
                     check_detail(page, size)
                 elif name.lower().strip() == "upload po":
                     check_po_window(page, size)
+                elif name.lower().strip() == "create indent":
+                    check_create_indent(page, size)
         browser.close()
     print(f"\n{len(passed)} passed, {len(problems)} failed.")
     for p_ in problems:

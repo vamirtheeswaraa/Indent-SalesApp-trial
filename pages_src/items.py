@@ -60,7 +60,7 @@ def _add_line(m: Masters) -> None:
     variety = s.get(_ak("variety")) or ""
     lot = m.lot_for(hdr.city, hdr.customer, sku) if sku else ""
     qty = to_number(s.get(_ak("qty")))
-    price = to_number(s.get(_ak("price")))
+    price = 1.0 if s.get(_ak("price")) is None else to_number(s.get(_ak("price")))
     errors = []
     if not parent:
         errors.append("Choose a parent SKU.")
@@ -79,7 +79,7 @@ def _add_line(m: Masters) -> None:
         errors.append("Price must be greater than 0.")
     current = state.lines()
     rv = (m.variety_from_name(parent, sku) or variety) if (parent and m.needs_variety(parent)) else ""
-    if sku and any(x.customer_sku_name.casefold() == sku.casefold()
+    if sku and any(x.customer_sku_name.casefold() == sku.casefold() and to_number(x.qty) > 0
                    and (x.variety or "").casefold() == (rv or "").casefold() for x in current):
         errors.append(f"'{sku}'" + (f" ({rv})" if rv else "") + " is already in this indent.")
     if errors:
@@ -88,11 +88,18 @@ def _add_line(m: Masters) -> None:
     if remark_required() and not clean_remark(s.get(_ak("remarks"))):      # 6 Dec (user): required on every item
         s["add_errors"] = [f"Type the {REMARK_LABEL} for this item."]
         return
-    current.append(IndentLine(parent_sku=parent, customer_sku_name=sku,
+    new = IndentLine(parent_sku=parent, customer_sku_name=sku,
                               variety=(m.variety_from_name(parent, sku) or variety)
                               if m.needs_variety(parent) else "",
                               lot=lot, qty=qty, price=price,
-                              remarks=clean_remark(s.get(_ak("remarks")))))
+                              remarks=clean_remark(s.get(_ak("remarks"))))
+    at = next((i for i, x in enumerate(current) if x.customer_sku_name.casefold() == sku.casefold()
+               and to_number(x.qty) <= 0
+               and (state.get()["mode"] == "new" or (x.variety or "").casefold() == new.variety.casefold())), None)
+    if at is None:
+        current.append(new)
+    else:
+        current[at] = new
     state.set_lines(current, structural=True)
     s["a_rev"] = _arev() + 1  # fresh, empty add-line widgets
     s.pop("add_errors", None)
@@ -103,11 +110,11 @@ def _add_form(m: Masters) -> None:
     """Part of the item-area fragment (24 Nov): choosing parent / SKU / qty / price and adding an
     item rerun only the item area, never the whole page."""
     hdr = state.header()
-    used = {x.customer_sku_name.casefold() for x in state.lines()}
+    used = {x.customer_sku_name.casefold() for x in state.lines() if to_number(x.qty) > 0}
     parents = m.parents(hdr.city, hdr.customer)
     s = st.session_state
 
-    with st.container(border=True):
+    with st.container(border=True, key="it_add"):
         st.markdown("**Add item**")
         c = st.columns([1.1, 2.3, 1.0, 0.7, 0.9, 0.7, 0.8, 1.7])
         parent = c[0].selectbox("Parent SKU", parents, index=None, key=_ak("parent"),
@@ -135,7 +142,7 @@ def _add_form(m: Masters) -> None:
                         help="Pack size written in the customer SKU name")
         c[5].number_input("Qty", min_value=0, value=None, step=1, format="%d", key=_ak("qty"),
                           placeholder="0", help="Whole numbers only")
-        c[6].number_input("Price", min_value=0.0, value=1.0, step=1.0, key=_ak("price"))
+        c[6].number_input("Price", min_value=0.0, value=None, step=1.0, format="%g", placeholder="1", key=_ak("price"))
         c[7].text_input(REMARK_LABEL + (" *" if remark_required() else ""), key=_ak("remarks"), max_chars=200,
                         placeholder="Required" if remark_required() else "Optional",
                         help="What is required for this item")     # 30 Nov: right after Price
@@ -181,45 +188,20 @@ def _lines_table(m: Masters) -> None:
     total = sum(x.amount for x in lines)
     value = (f" · order value <span style='color:#1c6b49'><b>₹{total:,.2f}</b></span>"
              if config.show_amounts() else "")
-    filled = sum(to_number(x.qty) > 0 for x in lines)
-    zeros = (f" · {filled} of {len(lines)} filled · lines left at 0 are not saved"
-             if state.get()["mode"] == "new" and filled < len(lines) else "")
+    left = len(qty_missing())
+    zeros = f" · {left} still at 0: type the quantity or delete" if left else ""
     st.markdown(f"**Items in this indent**{value} <span class='mt-muted'>· {len(lines)} items · qty "
                 f"{fmt_num(sum(to_number(x.qty) for x in lines))}{zeros}</span>", unsafe_allow_html=True)
     _fill_fixed_varieties(m)
     lines = state.lines()
     _variety_banner(m)
     has_variety = any(m.needs_variety(x.parent_sku) or x.variety for x in lines)
-    with st.container(key="mtdesk_items"):
-        _lines_desktop(m, lines, has_variety)
-    with st.container(key="mtmob_items"):
-        _lines_phone(m, lines)
+    _lines_rows(m, lines, has_variety)
 
 
-def _lines_phone(m: Masters, lines) -> None:
-    for i, x in enumerate(lines):
-        with st.container(border=True, key=f"mtcard_it_{i}"):
-            needs = m.needs_variety(x.parent_sku)
-            var = x.variety or ("<span style='color:#b42318'>choose variety</span>" if needs else "")
-            size = lot_size(x.customer_sku_name)
-            st.markdown(
-                f"<div class='mt-card-head'><span class='mt-num'>{i + 1}</span><b>{escape(x.customer_sku_name)}</b></div>"
-                f"<div class='mt-muted'>{escape(x.parent_sku)}{' · ' + var if var else ''}"
-                f"{' · ' + escape(size) if size else ''}</div>"
-                f"<div>Qty <b>{fmt_num(x.qty)}</b> {escape(x.lot)} · Price {x.price:g}</div>"
-                + (f"<div class='mt-muted'>Remarks: {escape(x.remarks)}</div>" if x.remarks else ""),
-                unsafe_allow_html=True)
-            c = st.columns(2)
-            if c[0].button("Edit", icon=":material/edit:", key=f"it_me_{i}_{x.customer_sku_name}",
-                           width="stretch"):
-                st.session_state["pending_edit"] = x.customer_sku_name
-            if c[1].button("Delete", icon=":material/delete:", key=f"it_md_{i}_{x.customer_sku_name}",
-                             width="stretch"):
-                st.session_state["pending_remove"] = [x.customer_sku_name]
-
-
-def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
-    """The item list as one table: qty, price and (Apple) variety are typed in the
+def _lines_rows(m: Masters, lines, has_variety: bool) -> None:
+    """The item list, one row of boxes per item (27 Dec: the same boxes on a phone, as a card per item; a second,
+    hidden list for the phone put old quantities back). Qty, price and (Apple) variety are typed in the
     row; the bin removes a line (saved items cannot be removed: set qty 0).
     Lines read from an attached file are flagged: 🟡 check, 🆕 new item."""
     from pages_src import attach
@@ -249,21 +231,37 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
                 ".st-key-it_rows [data-testid='stTextInput'] input{background:#FFF8DC!important}"
                 ".st-key-it_rows [class*='st-key-it_del_'] button{background:#FDECEC!important;"
                 "border-color:#E8A0A0!important;color:#A32D2D!important}</style>", unsafe_allow_html=True)
+    st.markdown("""<style>.it-sub{display:none}
+@media (max-width:640px){
+.st-key-it_rows .st-key-it_head{display:none!important}
+.st-key-it_rows [class*='st-key-it_row_']{border:1px solid #d9e2dd;border-radius:14px;padding:.75rem .8rem .8rem}
+.st-key-it_rows [class*='st-key-it_row_'] [data-testid='stHorizontalBlock']{flex-wrap:wrap!important;gap:.55rem .6rem!important}
+.st-key-it_rows [class*='st-key-it_row_'] [data-testid='stColumn']{flex:1 1 100%!important;min-width:100%!important;width:100%!important}
+.st-key-it_rows [data-testid='stColumn']:has([class*='st-key-it_q_']),
+.st-key-it_rows [data-testid='stColumn']:has([class*='st-key-it_p_']){flex:1 1 0!important;min-width:0!important;width:auto!important}
+.st-key-it_rows [data-testid='stColumn']:has(.it-hide){display:none!important}
+.st-key-it_rows label[data-testid='stWidgetLabel']{display:flex!important;visibility:visible!important;height:auto!important}
+.st-key-it_rows [data-testid='stNumberInput'] input{font-size:1.15rem;font-weight:600}
+.it-no{display:inline!important}.it-name{font-weight:600;font-size:1.02rem}.it-sub{display:block;color:#5d6b64;font-size:.86rem;margin:.1rem 0 .55rem}
+.st-key-it_rows .sr-ok,.st-key-it_rows .sr-warn{padding-bottom:.75rem!important}}
+.it-no{display:none}</style>""", unsafe_allow_html=True)
     show_var = "Variety" in cols
     w = [0.4, 1.2, 3.2] + ([1.3] if show_var else []) + [0.8, 1.0, 1.0, 2.4, 1.0]
     heads = ["#", "Parent SKU", "Customer SKU name"] + (["Variety"] if show_var else []) + \
         ["Lot size", "Qty ✏️", "Price ✏️", REMARK_LABEL + (" (required)" if remark_required() else ""), "Delete"]
     recs = []
     with st.container(key="it_rows"):
-        for col, h in zip(st.columns(w), heads):
-            col.caption(f"**{h}**")
+        with st.container(key="it_head"):
+            for col, h in zip(st.columns(w), heads):
+                col.caption(f"**{h}**")
         for i, x in enumerate(lines):
-            c = st.columns(w, vertical_alignment="center")
+            c = st.container(key=f"it_row_{i}").columns(w, vertical_alignment="center")
             flag = attach.FLAG_LABEL.get(fl.get(x.customer_sku_name, {}).get("flag", ""), "")
             saved = state.is_saved_line(x.customer_sku_name)
-            c[0].markdown(f"<div>{i + 1}</div>", unsafe_allow_html=True)
-            c[1].markdown(f"<div>{escape(str(x.parent_sku))}</div>", unsafe_allow_html=True)
-            c[2].markdown(f"<div>{escape((flag + ' ' if flag else '') + str(x.customer_sku_name))}</div>",
+            c[0].markdown(f"<div class='it-hide'>{i + 1}</div>", unsafe_allow_html=True)
+            c[1].markdown(f"<div class='it-hide'>{escape(str(x.parent_sku))}</div>", unsafe_allow_html=True)
+            c[2].markdown(f"<div class='it-name'><span class='it-no'>{i + 1}. </span>{escape((flag + ' ' if flag else '') + str(x.customer_sku_name))}</div>"
+                          f"<div class='it-sub'>{escape(str(x.parent_sku))} · {escape(str(lot_size(x.customer_sku_name) or x.lot or ''))}</div>",
                           unsafe_allow_html=True)
             j, rec = 3, {"Customer SKU name": x.customer_sku_name}
             if show_var:
@@ -272,16 +270,18 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
                     rec["Variety"] = c[j].selectbox("Variety", vo, index=vo.index(x.variety) if x.variety in vo else 0,
                                                     key=f"it_v_{rev}_{i}", label_visibility="collapsed")
                 else:
-                    c[j].markdown("<div>—</div>", unsafe_allow_html=True)
+                    c[j].markdown("<div class='it-hide'>—</div>", unsafe_allow_html=True)
                     rec["Variety"] = "—"
                 j += 1
-            c[j].markdown(f"<div>{escape(str(lot_size(x.customer_sku_name) or x.lot or ''))}</div>",
+            c[j].markdown(f"<div class='it-hide'>{escape(str(lot_size(x.customer_sku_name) or x.lot or ''))}</div>",
                           unsafe_allow_html=True)
-            rec["Qty"] = c[j + 1].number_input("Qty", min_value=0, value=int(float(x.qty)), step=1, format="%d",
+            # 27 Dec (user): a 0 / the price 1 is only the grey hint of an empty box, so the number is typed straight in
+            rec["Qty"] = c[j + 1].number_input("Qty", min_value=0, value=int(float(x.qty)) or None, step=1, format="%d",
+                                               placeholder="0",
                                                key=f"it_q_{rev}_{i}", label_visibility="collapsed")
-            rec["Price"] = c[j + 2].number_input("Price", min_value=0.0, value=float(x.price), step=1.0,
-                                                 format="%.2f", key=f"it_p_{rev}_{i}", label_visibility="collapsed")
-            rec["Remarks"] = c[j + 3].text_input("Remarks", value=x.remarks or "", max_chars=200,
+            rec["Price"] = c[j + 2].number_input("Price", min_value=0.0, step=1.0, format="%g", placeholder="1",
+                                                 value=None if float(x.price) == 1 else float(x.price), key=f"it_p_{rev}_{i}", label_visibility="collapsed")
+            rec["Remarks"] = c[j + 3].text_input(REMARK_LABEL, value=x.remarks or "", max_chars=200,
                                                  placeholder="Required" if remark_required() else "Optional",
                                                  key=f"it_r_{rev}_{i}",
                                                  label_visibility="collapsed")
@@ -289,19 +289,19 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
             rec["Remove"] = c[j + 4].button("🗑 Delete", key=f"it_del_{rev}_{i}", width="stretch",
                                             help=SAVED_HELP if saved else None)
             recs.append(rec)
-    new_lines, errors, changed, renamed = [], [], False, []
+    new_lines, errors, changed, renamed, fresh = [], [], False, [], False
     for x, r in zip(lines, recs):
         if r.get("Remove"):
             if state.is_saved_line(x.customer_sku_name):     # 8 Dec (user): delete a saved item = qty 0, history kept
                 new_lines.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=x.customer_sku_name,
                                             variety=x.variety, lot=x.lot, qty=0.0, price=x.price,
                                             remarks=x.remarks))
-            changed = True
+            changed = fresh = True
             continue
         qty = r.get("Qty")
-        qty = float(x.qty) if qty is None or qty != qty else float(qty)
+        qty = 0.0 if qty is None or qty != qty else float(qty)
         price = r.get("Price")
-        price = float(x.price) if price is None or price != price or price <= 0 else float(price)
+        price = 1.0 if price is None or price != price or price <= 0 else float(price)
         variety = x.variety
         if "Variety" in r and m.needs_variety(x.parent_sku):
             fixed = m.new_tab_variety(hdr.city, hdr.customer, x.customer_sku_name) or \
@@ -354,58 +354,9 @@ def _lines_desktop(m: Masters, lines, has_variety: bool) -> None:
                 x.variety = v
                 changed = True
     if changed or errors:
-        state.set_lines(new_lines, structural=True)
-        if errors or [y.customer_sku_name for y in new_lines] != [y.customer_sku_name for y in lines]:
-            s["it_rev"] = rev + 1      # rows changed: new boxes; a typed value keeps its box (and the cursor)
-        st.rerun()
-
-
-@st.dialog("Edit item", dismissible=False)
-def _edit_item(m: Masters) -> None:
-    name = st.session_state.get("pending_edit")
-    lines = state.lines()
-    line = next((x for x in lines if x.customer_sku_name == name), None)
-    if line is None:
-        st.session_state.pop("pending_edit", None)
-        st.rerun()
-    size = lot_size(name)
-    st.markdown(f"**{name}**  \n<span class='mt-muted'>{line.parent_sku} · lot {line.lot}"
-                f"{' · ' + size if size else ''}</span>", unsafe_allow_html=True)
-    varieties = m.varieties_for(line.parent_sku)
-    fixed = m.variety_from_name(line.parent_sku, name)
-    saved = state.is_saved_line(name)
-    variety = ""
-    if fixed:
-        variety = st.selectbox("Variety", [fixed], index=0, disabled=True,
-                               help="Taken from the customer SKU name; cannot be changed")
-    elif saved and line.variety:
-        variety = st.selectbox("Variety", [line.variety], index=0, disabled=True,
-                               help="On a saved indent only qty and price can be changed")
-    elif varieties:
-        variety = st.selectbox("Variety", varieties,
-                               index=varieties.index(line.variety) if line.variety in varieties else None,
-                               placeholder="Choose")
-    c = st.columns(2)
-    low = 0 if saved else 1
-    qty = c[0].number_input("Qty", min_value=low, step=1, format="%d",
-                            value=max(low, int(line.qty)) if float(line.qty).is_integer() else low,
-                            help="Set 0 when there is no indent for this item (saved items stay on the indent)"
-                            if saved else "Whole numbers only")
-    price = c[1].number_input("Price", min_value=0.01, step=1.0,
-                              value=float(line.price) if line.price > 0 else 1.0)
-    remarks = st.text_input(REMARK_LABEL + (" *" if remark_required() else ""), value=line.remarks, max_chars=200,
-                            placeholder="Required" if remark_required() else "Optional")
-    read_back(st, remarks, line.parent_sku)
-    new = IndentLine(parent_sku=line.parent_sku, customer_sku_name=name, variety=variety or "",
-                     lot=line.lot, qty=float(qty), price=float(price), remarks=clean_remark(remarks))
-    b = st.columns(2)
-    if b[0].button("Save", icon=":material/check:", type="primary", width="stretch",
-                   disabled=bool(varieties) and not variety):
-        state.set_lines([new if x.customer_sku_name == name else x for x in lines], structural=True)
-        st.session_state.pop("pending_edit", None)
-        st.rerun()
-    if b[1].button("Cancel", width="stretch"):
-        st.session_state.pop("pending_edit", None)
+        # rows changed: new boxes; a value typed in a box keeps its box (and the cursor)
+        state.set_lines(new_lines, structural=bool(
+            fresh or errors or [y.customer_sku_name for y in new_lines] != [y.customer_sku_name for y in lines]))
         st.rerun()
 
 
@@ -431,7 +382,7 @@ def _po_fix_banner() -> None:
                    for x in state.lines()]
             state.set_lines(new, structural=True)
             st.rerun()
-        st.caption("Or use **Edit** on each item. If the PO has an item that is not on the indent, "
+        st.caption("Or type the quantity on each item. If the PO has an item that is not on the indent, "
                    "add it with **Add item**.")
 
 
@@ -454,30 +405,6 @@ def _lines_frame(lines: list[IndentLine]) -> pd.DataFrame:
     if not df.empty and not df["Remarks"].astype(bool).any():
         df = df.drop(columns=["Remarks"])
     return df
-
-
-@st.dialog("Remove item?", dismissible=False)
-def _confirm_remove() -> None:
-    names = st.session_state.get("pending_remove", [])
-    st.write("This will remove from the indent:")
-    for n in names:
-        st.markdown(f"- **{n}**")
-    c = st.columns(2)
-    if c[0].button("Yes, remove", icon=":material/delete:", type="primary", width="stretch"):
-        gone, keep = set(names), []
-        for x in state.lines():          # 8 Dec (user): a saved item is not dropped, its qty goes to 0
-            if x.customer_sku_name not in gone:
-                keep.append(x)
-            elif state.is_saved_line(x.customer_sku_name):
-                keep.append(IndentLine(parent_sku=x.parent_sku, customer_sku_name=x.customer_sku_name,
-                                       variety=x.variety, lot=x.lot, qty=0.0, price=x.price,
-                                       remarks=x.remarks))
-        state.set_lines(keep, structural=True)
-        st.session_state.pop("pending_remove", None)
-        st.rerun()
-    if c[1].button("Cancel", width="stretch"):
-        st.session_state.pop("pending_remove", None)
-        st.rerun()
 
 
 @st.dialog("Are you sure?", dismissible=False)
@@ -521,7 +448,7 @@ def _review(m: Masters, user: User) -> None:
                  column_config={"Qty": st.column_config.NumberColumn(format="%d"),
                                 "Price": st.column_config.NumberColumn(format="%g")})
     st.markdown(f"**{len(lines)} item(s) · qty {fmt_num(sum(to_number(x.qty) for x in lines))}**"
-                + (" · lines at 0 are not saved" if state.get()["mode"] == "new" else ""))
+                )
     if edit:
         base = state.base_snapshot()
         if base:
@@ -765,7 +692,7 @@ def _before_check(m: Masters) -> Masters:
 
 def _prefill(m: Masters) -> None:
     """21 Nov: a new indent starts from this store's last order: the same item names,
-    qty 0, price 1. Lines left at 0 are not saved. Only when the list is empty (or
+    qty 0, price 1; each one gets a quantity or is deleted (27 Dec). Only when the list is empty (or
     holds nothing but zeros from another store's prefill)."""
     ind, hdr = state.get(), state.header()
     if ind["mode"] != "new" or ind.get("po_fix") or not (hdr.city and hdr.customer and hdr.store):
@@ -798,11 +725,20 @@ def to_save(lines: list[IndentLine]) -> list[IndentLine]:
     return [x for x in lines if to_number(x.qty) > 0]
 
 
+def qty_missing() -> list[str]:
+    """27 Dec (user): on a new indent every item needs a quantity; what is not ordered is deleted by hand, a daily
+    reality check. (An Excel is different: its 0 = not ordered, never comes in.)"""
+    if state.get()["mode"] != "new":
+        return []
+    return [x.customer_sku_name for x in state.lines() if to_number(x.qty) <= 0]
+
+
 def _check(m: Masters) -> list[str]:
     _fill_fixed_varieties(m)
     lines = to_save(state.lines())
-    if state.get()["mode"] == "new" and state.lines() and not lines:
-        return ["Enter a quantity for at least one item."]
+    zero = qty_missing()
+    if zero:
+        return [f"Type the quantity or delete: {', '.join(zero)}."]
     errors = indents.validate(state.header(), lines, m, check_date=not state.po_fix(),
                               keep_date=state.keep_date(), zero_ok=state.saved_names())
     u = st.session_state.get("user") or {}
@@ -867,6 +803,24 @@ def _update(m: Masters, user: User) -> None:
     st.rerun()
 
 
+_TAP = None
+_TAP_JS = """export default function () {
+  const tap = e => { const t = e.target;
+    if (t.matches && t.matches('.st-key-it_rows input[type=number],.st-key-it_add input[type=number]'))
+      setTimeout(() => { if (document.activeElement === t) t.select(); }, 60); };
+  document.addEventListener('focusin', tap);
+  return () => document.removeEventListener('focusin', tap);
+}"""
+
+
+def _select_on_tap() -> None:
+    """27 Dec (user): a tap on a Qty / Price box marks its number, so typing replaces it (nothing to delete first)."""
+    global _TAP
+    if _TAP is None:
+        _TAP = st.components.v2.component("mt_select_on_tap", html="<span></span>", js=_TAP_JS, isolate_styles=False)
+    _TAP(key="it_tap", height=1)
+
+
 def render(m: Masters, user: User) -> None:
     """24 Nov: the whole item area is a fragment, so typing a qty, picking a variety or editing a line
     reruns only this part, not the page (day / customer / store above stay as they are)."""
@@ -892,6 +846,7 @@ def _items_area(m: Masters, user: User) -> None:
                + (f" · {fmt_slot(hdr.expected_time)}" if hdr.expected_time else " · choose the delivery time above"))
 
     _prefill(m)
+    _select_on_tap()
     from pages_src import attach
     if not m.has_sku_mapping(hdr.city, hdr.customer):
         st.info(f"No SKU names yet for {hdr.customer} in {hdr.city}. Attach their order (Excel or PDF): "
@@ -947,11 +902,14 @@ def _items_area(m: Masters, user: User) -> None:
         miss = variety_missing(m)
         if miss:
             c[2].caption(f"🔴 Choose the variety for {len(miss)} item(s) first.")
-        rmiss = remarks_missing()
-        if rmiss and not miss:
+        zero, rmiss = qty_missing(), remarks_missing()
+        if zero and not miss:
+            c[2].caption(f"🔴 Type the quantity or delete {len(zero)} item(s) still at 0: " + ", ".join(zero[:4])
+                         + (" …" if len(zero) > 4 else ""))
+        elif rmiss and not miss:
             c[2].caption(f"🔴 Type the {REMARK_LABEL} for {len(rmiss)} item(s) first: " + ", ".join(rmiss[:4]))
         if c[1].button("Submit indent", type="primary", width="stretch",
-                       disabled=not state.lines() or bool(miss) or bool(rmiss)):
+                       disabled=not state.lines() or bool(miss) or bool(rmiss) or bool(zero)):
             m = _before_check(m)
             errors = _check(m)
             if errors:
@@ -967,11 +925,7 @@ def _items_area(m: Masters, user: User) -> None:
 def dialogs_only(m: Masters, user: User) -> None:
     """Open whichever item dialog is pending (only one dialog at a time)."""
     s = st.session_state
-    if s.get("pending_edit"):
-        _edit_item(m)
-    elif s.get("pending_remove"):
-        _confirm_remove()
-    elif s.get("pending_action"):
+    if s.get("pending_action"):
         _confirm_action()
     elif s.get("review_open"):
         _review(m, user)
