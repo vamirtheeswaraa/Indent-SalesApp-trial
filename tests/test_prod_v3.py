@@ -209,3 +209,10 @@ def test_china_mandarin_box_is_100_pieces_26_dec(monkeypatch):
     monkeypatch.setattr(store_settings, "_read", lambda b, t: pd.DataFrame(rows))
     got = v3.read_lines(None).set_index("entry_id")["pcs_per_box"].to_dict()
     assert got == {"a": "100", "b": "90", "c": "", "d": ""}
+
+
+def test_apple_750gm_pack_27_dec():
+    packs = v3.customer_packs(None, "PTP Bangalore", "Apple")
+    assert packs[packs.index("500gm"):] == ["500gm", "750gm", "1Kg"]
+    kind, size = v3.pack_info("750gm")[:2]
+    assert kind == v3.pack_info("500gm")[0] and abs(size - 0.75) < 1e-9 and abs(v3.pack_info("500gm")[1] - 0.5) < 1e-9

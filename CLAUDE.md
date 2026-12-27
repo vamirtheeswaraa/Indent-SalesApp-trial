@@ -1923,3 +1923,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - Tests `tests/test_indent_qty.py`; `ui_check.py` `check_create_indent` (laptop + phone). A button with `help` has a hidden twin in the page.
 - **27 Dec 1:46 PM (user)**: Chrome showed "Xavier" (its own saved entry) under Qty: `items._TAP_JS` also switches the browser's
   suggestions off on every item box (`autocomplete=off`; Streamlit gives number boxes none and reuses box ids).
+
+### 27 Dec 7:45 PM (user): Apple customer pack 750gm
+
+- `prod_v3.CUSTOMER_LOTS`: **Apple 750gm** (Inventory Taken: MT Ready Leftover, Returns; Production Detail: MT / converted packs), every city.

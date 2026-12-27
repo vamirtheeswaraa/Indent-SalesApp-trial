@@ -94,7 +94,7 @@ def punnet_fruit(parent) -> bool:
 # 25 Dec (user): the customer lots each fruit really uses, as in the production sheets ("Manual" tabs, Cux Lot +
 # unit; full-box weights left out). A fruit listed here gets only these; others fall back to its SKU names.
 CUSTOMER_LOTS = {
-    "Apple": ["1PC", "2PC", "3PC", "4PC", "5PC", "6PC", "500gm", "1Kg"],
+    "Apple": ["1PC", "2PC", "3PC", "4PC", "5PC", "6PC", "500gm", "750gm", "1Kg"],
     "Avocado": ["1PC", "2PC", "5PC", "4Kg"],
     "Dragon Fruit": ["1PC"], "Grapefruit": ["1PC"], "Lemon": ["1PC"], "Pear": ["2PC"],
     "Grapes": ["200gm", "250gm"], "Longan": ["100gm", "110gm", "200gm", "250gm"], "Litchi": ["200gm", "250gm"],
