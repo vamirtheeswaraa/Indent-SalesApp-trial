@@ -1901,12 +1901,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   The customer tables follow on the next page, as before.
   What the short names mean is written under the title. A new customer's code: `CODES`. Page numbers on the PDF.
 - **Production sheet and Batching sheet: Delivery date, Dispatch City, Facility in one row** (`production._filtered`; wraps on a phone).
-- **27 Dec 1:20 PM (user-approved preview, TRIAL only until the user says so; goes live with the day's other changes)**: Production
+- **27 Dec 1:20 PM (user-approved preview, live since 27 Dec evening)**: Production
   estimate, the tables after the Lot summary: **one per customer + delivery point**, never clubbed ("Amazon · LHG1 · PTP Delhi",
   "Amazon · LHG2 · PTP Delhi"); page, PDF and Excel (`preprod.demand(by_point=True)`). Boxes are rounded up per point.
 
 
-### 27 Dec afternoon (user-approved clickable preview, TRIAL only; live on the user's word): Create indent item list
+### 27 Dec afternoon (user-approved clickable preview, live + trial since 27 Dec evening): Create indent item list
 
 - **Bug fixed**: on a phone the item list was drawn twice (cards + a hidden laptop table); after Edit / Delete the hidden boxes
   put the old numbers back: a typed qty and spec went to 0 / blank, and Delete moved quantities onto the next item. Seen as "Rajan's
