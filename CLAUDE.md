@@ -1921,3 +1921,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the number (`items._select_on_tap`). Price has no .00.
 - **Add item** also offers names that wait at 0 ("All added" no longer blocks them) and fills that line.
 - Tests `tests/test_indent_qty.py`; `ui_check.py` `check_create_indent` (laptop + phone). A button with `help` has a hidden twin in the page.
+- **27 Dec 1:46 PM (user)**: Chrome showed "Xavier" (its own saved entry) under Qty: `items._TAP_JS` also switches the browser's
+  suggestions off on every item box (`autocomplete=off`; Streamlit gives number boxes none and reuses box ids).

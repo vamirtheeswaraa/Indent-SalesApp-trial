@@ -809,7 +809,12 @@ _TAP_JS = """export default function () {
     if (t.matches && t.matches('.st-key-it_rows input[type=number],.st-key-it_add input[type=number]'))
       setTimeout(() => { if (document.activeElement === t) t.select(); }, 60); };
   document.addEventListener('focusin', tap);
-  return () => document.removeEventListener('focusin', tap);
+  /* 27 Dec (user): the browser offered a word typed elsewhere ('Xavier') under Qty: no browser suggestions here */
+  const off = () => document.querySelectorAll('.st-key-it_rows input,.st-key-it_add input').forEach(i => {
+    if (i.autocomplete !== 'off') i.autocomplete = 'off'; });
+  const seen = new MutationObserver(off);
+  off(); seen.observe(document.body, { childList: true, subtree: true });
+  return () => { document.removeEventListener('focusin', tap); seen.disconnect(); };
 }"""
 
 
