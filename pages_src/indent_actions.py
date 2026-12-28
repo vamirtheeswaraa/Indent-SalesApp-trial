@@ -560,6 +560,21 @@ def _po_plan(snap, po) -> tuple[dict, list[dict], int]:
     def parent_of(name: str) -> str:
         return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
     got = match_lines(snap.lines, po.lines, _candidates(snap), _item_map(h.customer), parent_of)
+    # a PO name linked to another of our SKUs (Amazon's "2PC - Fresh Daily Apple ...") goes on this indent's free
+    # item of the same fruit and lot when there is one (to check, as a guess); otherwise it stays a new line
+    taken = {e["at"] for e in got if e["at"] is not None}
+    for e in got:
+        if e["at"] is not None:
+            continue
+        unit = _unit(e["name"])
+        free = [k for k in e["cand"] if k not in taken
+                and (not unit or not _norm(snap.lines[k].lot) or _norm(snap.lines[k].lot) == unit)]
+        if free:
+            words = set(re.findall(r"[a-z]+", _norm(e["name"])))
+            e["at"] = max(free, key=lambda k: (len(words & set(re.findall(r"[a-z]+", _norm(snap.lines[k].customer_sku_name)))),
+                                               -abs(float(snap.lines[k].qty or 0) - e["qty"])))
+            e["how"] = "guess"
+            taken.add(e["at"])
     qty: dict[str, float] = {}
     check = 0
     for e in got:
@@ -615,7 +630,6 @@ def _multi_overview(cur, pos: list, indent_id: str) -> dict:
             elif dup:
                 r["why"] = "PO already added"
             else:
-                _strip(snap)
                 r["qty"], r["rows"], r["check"] = _po_plan(snap, po)
         rows.append(r)
     st.markdown(MULTI_CSS, unsafe_allow_html=True)
