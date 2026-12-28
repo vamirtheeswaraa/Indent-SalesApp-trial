@@ -73,6 +73,13 @@ CSS = """<style>
 .st-key-pa_card [class*="st-key-pa_nwrow_"] button:not([data-testid="stSelectbox"] button), .st-key-v3_add button {
  height:40px !important; min-height:40px !important; border-radius:10px !important;}
 @media (max-width: 640px) {
+ /* 28 Dec (user): the three types side by side on a phone too, as on a laptop */
+ .st-key-v3_type [role="radiogroup"], .st-key-v3_type [data-testid="stButtonGroup"] > div {flex-wrap:nowrap !important; width:100% !important;}
+ .st-key-v3_type, .st-key-v3_type [data-testid="stButtonGroup"] {width:100% !important;}
+ .st-key-v3_type button[data-variant="segmented_control"] {flex:1 1 auto !important; min-width:0 !important; padding:4px 5px !important;
+  height:auto !important; min-height:44px !important;}
+ .st-key-v3_type button[data-variant="segmented_control"] p {font-size:12.5px !important; line-height:1.2 !important; white-space:normal !important;
+  text-align:center;}
  .st-key-pa_card .pa-sec {margin-top:14px !important;}
  .st-key-pa_card .pa-todo {display:block; border-radius:12px;}
  .st-key-v3_top [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important;}
