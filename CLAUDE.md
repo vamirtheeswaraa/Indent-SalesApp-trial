@@ -1928,12 +1928,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - `prod_v3.CUSTOMER_LOTS`: **Apple 750gm** (Inventory Taken: MT Ready Leftover, Returns; Production Detail: MT / converted packs), every city.
 
-### 28 Dec (user, TRIAL only until the user says so): Bulk download removed
+### 28 Dec (user, live + trial since 28 Dec night): Bulk download removed
 
 - The "Bulk download (owner)" box is gone from **All indents** and **Upload PO** (nobody used it); `pages_src/bulk_download.py`
   and its test are deleted. Nothing else on the two pages changes.
 
-### 28 Dec (user-approved preview, TRIAL only until the user says so): Inventory Taken list in the Production sheet look
+### 28 Dec (user-approved preview, live + trial since 28 Dec night): Inventory Taken list in the Production sheet look
 
 - **Inventory Taken (Pre Prod)**, the day's list (`prod_v3._saved`, `SAVED_CSS`): no more `st.data_editor`; one row of cells per line with the
   Production sheet's green head. The only box to type in is yellow (**Returned full boxes**, vendor lots only, never more than taken);
@@ -1941,7 +1941,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   because the line is already saved. Phone: one card per line. What is written to PreProd_V3 is unchanged (`v3.change_lines`).
 - **28 Dec 2 PM**: its Save button has its own key `v3_save` (it shared `v3_add` with an open fruit's Add button: error, no Save).
 
-### 28 Dec (user-approved phone preview, TRIAL only until the user says so): customer name on Returns
+### 28 Dec (user-approved phone preview, live + trial since 28 Dec night): customer name on Returns
 
 - **Inventory Taken, Returns: step 3 "Customer name"** (`prod_v3._customer_box`), required (`v3.errors`): a dropdown that can be typed in to
   search, with the city's customers as on Create indent (`m.customers`, `facility_customers`). **No new customer can be typed there**
@@ -1951,7 +1951,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the comments, so A-S do not move; the app restyles the tab itself). Lines saved before have none.
 - Previews for this user: the real app page (a test copy), for a phone as a clickable page; build only after the go-ahead.
 
-### 28 Dec 4 PM (user, TRIAL only until the user says so): Production Detail: box + kg + pcs, whole lot back, day's table
+### 28 Dec 4 PM (user, live + trial since 28 Dec night): Production Detail: box + kg + pcs, whole lot back, day's table
 
 - **Vendor lot**: Back to vendor lot and GT Stock are each typed as **boxes, loose kg, loose pcs** (`left_pcs`, `gt_box` are new in the saved
   detail; they fill the sheet columns E3 / F1 that already exist). Dump stays kg / pcs (the sheet has no box column for it).
@@ -1959,7 +1959,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   the error is only for MORE than taken. "Auto New": the four % cells of such a lot are blank (else #DIV/0!); other rows keep Mumbai's formulas.
 - **Table under the cards** (`_process_table`, `table_row`): what is saved on every line of the day, Production-sheet look; phone = one card per line.
 
-### 28 Dec 5 PM (user-approved clickable preview, TRIAL only until the user says so): Production Summary look; who on each entry page
+### 28 Dec 5 PM (user-approved clickable preview, live + trial since 28 Dec night): Production Summary look; who on each entry page
 
 - **Production Summary, all three tabs** (`processed2._sheet_html`): Production-sheet green head, Excel-like cells (lines on every side, 32 px rows, grey
   row numbers), names in the same chip colours, the % as a coloured pill, "(K / J)" small under the head. Tracker / Returns: first columns frozen
@@ -1975,7 +1975,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **28 Dec 5:15 PM (user)**: the Efficiency column of Production Detail's table (and its phone cards) has the % colours of Production Summary
   (`processed2._pct_band`, `PILL_FG`). Page only.
 
-### 28 Dec 10:35 PM (user-approved clickable preview, TRIAL only until the user says so): delivery point on Returns; Production Summary per type
+### 28 Dec 10:35 PM (user-approved clickable preview, live + trial since 28 Dec night): delivery point on Returns; Production Summary per type
 
 - **Inventory Taken, Returns, step 3 = Customer + Customer delivery point** (`prod_v3._customer_box`, `_points`): the customer's stores of the Customer
   List + a facility's own; other facilities' names left out, stand-in names ("Swiggy - Mumbai") too unless it is all the customer has; nothing new can be typed. A must when the
