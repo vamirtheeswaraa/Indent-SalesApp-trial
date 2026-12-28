@@ -426,18 +426,25 @@ def mt_kg(line: dict, pack: str, v) -> float | None:
 
 
 def calc_vendor(line: dict, d: dict) -> dict:
-    """Vendor lot. d = {'rows': [{'pack', 'n'}], 'left_box', 'left_kg', 'gt_kg', 'gt_pcs', 'dump_kg', 'dump_pcs'}."""
+    """Vendor lot. d = {'rows': [{'pack', 'n'}], 'left_box', 'left_kg', 'left_pcs', 'gt_box', 'gt_kg', 'gt_pcs',
+    'dump_kg', 'dump_pcs'}. 28 Dec (user): back to vendor lot and GT are each boxes + kg + pcs. 'back' = '' | 'all'
+    (everything went back: nothing used, no percentages) | 'over' (more went back than was taken)."""
     a, pcs = num(line.get("box_kg")), num(line.get("pcs_per_box"))
     net = net_boxes(line)
     used = net * a
     per = a / pcs if a and pcs else 0.0
     mt = sum(mt_kg(line, r.get("pack"), r.get("n")) or 0.0 for r in d.get("rows") or [] if _t(r.get("pack")))
-    left = num(d.get("left_box")) * a + num(d.get("left_kg"))
-    gt = num(d.get("gt_kg")) + num(d.get("gt_pcs")) * per
+    left = num(d.get("left_box")) * a + num(d.get("left_kg")) + num(d.get("left_pcs")) * per
+    gt = num(d.get("gt_box")) * a + num(d.get("gt_kg")) + num(d.get("gt_pcs")) * per
     dump = num(d.get("dump_kg")) + num(d.get("dump_pcs")) * per
     base = used - left
+    back = ""
+    if left > 0 and abs(base) < 0.005:
+        base, back = 0.0, "all"
+    elif left > 0 and base < 0:
+        back = "over"
     out = mt + gt + dump
-    return {"unit": "kg", "net": net, "used": used, "left": left, "base": base, "mt": mt, "gt": gt, "dump": dump,
+    return {"unit": "kg", "back": back, "net": net, "used": used, "left": left, "base": base, "mt": mt, "gt": gt, "dump": dump,
             "out": out, "sum": out / base if base > 0 and out else None, "eff": mt / base if base > 0 and out else None}
 
 
@@ -458,6 +465,10 @@ def submit_block(c: dict, comment: str, line: dict | None = None) -> str:
     """'' when the line can be submitted, else why not."""
     if line is not None and _t(line.get("stock_type")) == VENDOR and c.get("used", 1) <= 0:
         return ""                                    # every box went back full: nothing to process
+    if c.get("back") == "over":
+        return "Back to vendor lot is more than what was taken."
+    if c.get("back") == "all":                       # 28 Dec (user): the whole lot back in its boxes is a fine entry
+        return "Everything went back to vendor lot, so MT, GT and Dump must be 0." if c["out"] > 0 else ""
     s = state(c)
     if s == "empty":
         return "Enter the numbers first."

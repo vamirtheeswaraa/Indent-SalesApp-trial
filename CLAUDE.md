@@ -1950,3 +1950,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Production Detail card title, Production Summary Returns tab, and **Customer Name** in every city's "Auto Returns" (column T, after
   the comments, so A-S do not move; the app restyles the tab itself). Lines saved before have none.
 - Previews for this user: the real app page (a test copy), for a phone as a clickable page; build only after the go-ahead.
+
+### 28 Dec 4 PM (user, TRIAL only until the user says so): Production Detail: box + kg + pcs, whole lot back, day's table
+
+- **Vendor lot**: Back to vendor lot and GT Stock are each typed as **boxes, loose kg, loose pcs** (`left_pcs`, `gt_box` are new in the saved
+  detail; they fill the sheet columns E3 / F1 that already exist). Dump stays kg / pcs (the sheet has no box column for it).
+- **The whole lot may go back** (1 box taken, 1 box back): saved / submitted, "nothing used", no efficiency (`calc_vendor` `back` = all / over);
+  the error is only for MORE than taken. "Auto New": the four % cells of such a lot are blank (else #DIV/0!); other rows keep Mumbai's formulas.
+- **Table under the cards** (`_process_table`, `table_row`): what is saved on every line of the day, Production-sheet look; phone = one card per line.

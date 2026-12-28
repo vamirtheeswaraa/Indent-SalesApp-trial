@@ -556,6 +556,7 @@ def _process_body(user: User, m, lines, saved: dict, old_lots=None, old_saved=No
         _earlier_process(earlier, day)
         return
     _process_cards(user, m, rows, saved)
+    _process_table(rows, day, fac)
     _earlier_process(earlier, day)
 
 
@@ -615,6 +616,128 @@ def _process_cards(user: User, m, rows: list[dict], saved: dict) -> None:
                 _sum_and_buttons(r, e, eid, user)
 
 
+TABLE_CSS = """<style>
+.v3t-w {border:1px solid #cfd8c4; border-radius:12px; overflow-x:auto; background:#fff; box-shadow:0 1px 3px rgba(31,107,74,.10);}
+.v3t {border-collapse:collapse; width:100%; font-size:.88rem; color:#1f1f1f; margin:0 !important;}
+.v3t th, .v3t td {border:0 !important; border-left:1px solid #e9ece4 !important; padding:7px 8px !important; text-align:center;
+ vertical-align:middle; line-height:1.25;}
+.v3t th:first-child, .v3t td:first-child {border-left:0 !important;} .v3t tr > .g {border-left:2px solid #cfd8c4 !important;}
+.v3t thead th {background:#EAF3DE; color:#27500A !important; font-weight:600;} .v3t thead tr:nth-child(2) th {font-size:.8rem;
+ border-top:1px solid #cfd8c4 !important;}
+.v3t tbody tr {border-top:1px solid #e9ece4;} .v3t tbody tr:hover {background:#FAFCF7;}
+.v3t .nw {white-space:nowrap;} .v3t .l {text-align:left;} .v3t .z {color:#a9ada5;} .v3t b {font-weight:700;} .v3t small {color:#5f6b64; font-size:.8rem; display:block;}
+.v3t .v3-tag {margin:0; white-space:nowrap;}
+.v3t-p {display:none;}
+@media (max-width:640px) {
+ [class*="st-key-p2add_"] {margin-top:12px;}
+ .v3t-w {display:none;} .v3t-p {display:block;}
+ .v3t-c {border:1px solid #cfd8c4; border-radius:14px; background:#fff; margin-bottom:.7rem; overflow:hidden; color:#1f1f1f;}
+ .v3t-c .hd {background:#EAF3DE; padding:.55rem .8rem; display:flex; justify-content:space-between; gap:8px; align-items:center;}
+ .v3t-c .hd small {display:block; color:#4d6340; font-size:.8rem;}
+ .v3t-c .ln {display:flex; justify-content:space-between; gap:12px; padding:.4rem .8rem; border-top:1px solid #e9ece4; font-size:.9rem;}
+ .v3t-c .ln span:first-child {color:#6b756f; white-space:nowrap;} .v3t-c .ln span:last-child {text-align:right; font-weight:600;}
+ .v3t-c .v3-tag {margin:0; white-space:nowrap;}
+}
+</style>"""
+STATUS_COL = {"Not started": "background:#F1F5F9;color:#475569", "In process": "background:#FAEEDA;color:#633806",
+              "Submitted": "background:#EAF3DE;color:#27500A"}
+
+
+def table_row(r: dict, e: dict) -> dict:
+    """One line of the day's Production Detail table, from what is SAVED on it ('' = nothing there)."""
+    d, stock = e.get("detail") or {}, v3._t(r.get("stock_type"))
+    vendor, c = stock == v3.VENDOR, v3.calc(r, d)
+    unit = {"pcs": "pcs", "kg": "kg"}.get(c["unit"], v3.UNIT_WORD.get(c["unit"], c["unit"]))
+
+    def n(v):
+        return f"{v3.num(v):,.4g}" if v3.num(v) else ""
+    out = {f: n(d.get(f)) for f in ("left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg", "dump_pcs")}
+    if vendor:
+        mt = [f"{v3._t(x.get('pack'))} × {n(x.get('n'))}" for x in d.get("rows") or [] if v3._t(x.get("pack")) and n(x.get("n"))]
+        taken, small = f"{c['net']:g} box{'es' if c['net'] != 1 else ''}", f"{c['used']:,.4g} kg"
+        if v3.box_pack(r.get("parent_sku")) == "1Tray":
+            taken = f"{c['net']:g} tray{'s' if c['net'] != 1 else ''}"
+        item = " · ".join(x for x in (v3._t(r.get("origin")), v3._t(r.get("variety")), v3._t(r.get("size")),
+                                      v3._t(r.get("brand"))) if x)
+        mt_sum = f"{c['mt']:,.1f} kg" if mt else ""
+    else:
+        pack = v3._t(r.get("cux_pack"))
+        mt = [f"{pack} × {n(d.get('same'))}"] if n(d.get("same")) else []
+        mt += [f"→ {v3._t(x.get('pack'))} × {n(x.get('n'))}" for x in d.get("conv") or []
+               if v3._t(x.get("pack")) and n(x.get("n"))]
+        taken, small = f"{n(r.get('cux_packs')) or 0} × {pack}", f"{c['base']:,.4g} {unit}"
+        item = " · ".join(x for x in (f"{pack} packs", v3._t(r.get("customer"))) if x)
+        mt_sum = f"{c['same'] + c['conv']:,.4g} {unit}" if mt else ""
+        f = "_kg" if c["unit"] == "kg" else "_pcs"       # packs, punnets and pieces go under Pcs, with their own word
+        word = "" if c["unit"] in ("kg", "pcs") else f" {unit}"
+        out["gt" + f] = n(d.get("gt")) and n(d.get("gt")) + word
+        out["dump" + f] = n(d.get("dump")) and n(d.get("dump")) + word
+    st_ = {"submitted": "Submitted", "draft": "In process"}.get(e.get("status"), "Not started")
+    out.update(stock=stock, fruit=v3._t(r.get("parent_sku")), item=item, table=v3._t(r.get("table_no")),
+               who=v3._t(r.get("executive")), taken=taken, taken_sub=small, mt=mt, mt_sum=mt_sum, status=st_,
+               eff=v3.pct(c["eff"]) if c["eff"] is not None else "", sum=v3.pct(c["sum"]) if c["sum"] is not None else "",
+               state=v3.state(c), all_back=c.get("back") == "all", comment=v3._t(e.get("comment")))
+    return out
+
+
+def _process_table(rows: list[dict], day, fac: str) -> None:
+    """28 Dec (user): what was entered, one row per line, in the Production sheet look (a phone gets one card per line)."""
+    try:
+        saved = v3.latest(v3.read_process())
+    except SheetError as e:
+        st.caption(f"The table could not be loaded: {e}")
+        return
+    order = {t: i for i, t in enumerate(v3.TYPES)}
+    rows = sorted(rows, key=lambda r: (order.get(v3._t(r.get("stock_type")), 9), v3._t(r.get("table_no")).zfill(3)))
+    data = [table_row(r, saved.get(v3._t(r.get("entry_id"))) or {}) for r in rows]
+    done = sum(1 for x in data if x["status"] == "Submitted")
+
+    def td(v, css=""):
+        return f"<td class='{css}{'' if v else ' z'}'>{v if str(v).startswith('<') else escape(str(v)) or '–'}</td>"
+    body, cards = [], []
+    for i, x in enumerate(data, start=1):
+        tag, stt = _tag(x["stock"]), f"<span class='v3-tag' style='{STATUS_COL[x['status']]}'>{x['status']}</span>"
+        chk = (f"<span class='v3-tag' style='background:{SUM_COL[x['state']][0]};color:{SUM_COL[x['state']][1]}'>{x['sum']}</span>"
+               if x["sum"] else "")
+        mt = "<br>".join(escape(m) for m in x["mt"])
+        eff = "All went back" if x["all_back"] else x["eff"]
+        body.append(f"<tr><td class='z'>{i}</td><td>{tag}</td><td class='l'><b>{escape(x['fruit'])}</b><small>"
+                    f"{escape(x['item'])}</small></td><td>{escape(x['table'])}<small>{escape(x['who'])}</small></td>"
+                    f"<td class='g nw'><b>{escape(x['taken'])}</b><small>{escape(x['taken_sub'])}</small></td>"
+                    + (f"<td class='g nw'>{mt}<small>{escape(x['mt_sum'])}</small></td>" if mt else "<td class='g z'>–</td>")
+                    + "".join(td(x[f], "g" if f in ("left_box", "gt_box", "dump_kg") else "") for f in
+                              ("left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg", "dump_pcs"))
+                    + td(eff, "g") + td(chk) + f"<td>{stt}</td>" + td(x["comment"], "l") + "</tr>")
+
+        def trio(a):
+            bits = []
+            for f, w in ((f"{a}_box", "box"), (f"{a}_kg", "kg"), (f"{a}_pcs", "pcs")):
+                v = x.get(f)
+                if v:
+                    bits.append(f"{v} {w}" if v.replace(",", "").replace(".", "").isdigit() else v)
+            return " + ".join(bits)
+        lines = [("Taken", f"{escape(x['taken'])} · {escape(x['taken_sub'])}"),
+                 ("MT Ready", f"{mt} <br>= {escape(x['mt_sum'])}" if mt else ""), ("Back to vendor lot", escape(trio("left"))),
+                 ("GT Stock", escape(trio("gt"))), ("Dump", escape(trio("dump"))), ("Efficiency", eff),
+                 ("Sum check", chk), ("Comment", escape(x["comment"]))]
+        cards.append(f"<div class='v3t-c'><div class='hd'><div><b>{i}. {escape(x['fruit'])}</b> {tag}<small>"
+                     f"{escape(x['item'])}</small><small>Table {escape(x['table'])} · {escape(x['who'])}</small></div>{stt}</div>"
+                     + "".join(f"<div class='ln'><span>{a}</span><span>{b}</span></div>" for a, b in lines if b) + "</div>")
+    head = ("<thead><tr>" + "".join(f"<th rowspan='2'{c}>{h}</th>" for h, c in (
+        ("#", ""), ("Type", ""), ("Item", " class='l'"), ("Table", ""), ("Taken", " class='g'"), ("MT Ready", " class='g'")))
+        + "<th colspan='3' class='g'>Back to vendor lot</th><th colspan='3' class='g'>GT Stock</th>"
+          "<th colspan='2' class='g'>Dump</th><th rowspan='2' class='g'>Efficiency</th><th rowspan='2'>Sum check</th>"
+          "<th rowspan='2'>Status</th><th rowspan='2'>Comment</th></tr><tr>"
+        + "".join(f"<th{c}>{h}</th>" for h, c in (("Box", " class='g'"), ("Kg", ""), ("Pcs", ""), ("Box", " class='g'"),
+                                                 ("Kg", ""), ("Pcs", ""), ("Kg", " class='g'"), ("Pcs", ""))) + "</tr></thead>")
+    st.markdown("\n".join((TABLE_CSS,)), unsafe_allow_html=True)
+    st.markdown(f"#### {day.strftime('%d/%b/%y')} - Production Detail · {done} of {len(data)} submitted"
+                f"{' · ' + fac if fac else ''}")
+    st.caption("What is saved on each lot. It changes after Save or Submit.")
+    st.markdown(f"<div class='v3t-w'><table class='v3t'>{head}<tbody>{''.join(body)}</tbody></table></div>"
+                f"<div class='v3t-p'>{''.join(cards)}</div>", unsafe_allow_html=True)
+
+
 def _title(r: dict) -> str:
     t = f"Table {v3._t(r.get('table_no'))}"
     if v3._t(r.get("stock_type")) == v3.VENDOR:
@@ -628,7 +751,7 @@ def _meta(r: dict) -> str:
     who = " · ".join(x for x in (v3._t(r.get("executive")), v3._t(r.get("facility"))) if x)
     if v3._t(r.get("stock_type")) == v3.VENDOR:
         rb = v3.num(r.get("returned_boxes"))
-        net = f"{v3.net_boxes(r):g} boxes" + (f" ({v3.num(r.get('boxes_moved')):g} taken − {rb:g} returned full)"
+        net = f"{v3.net_boxes(r):g} box{'' if v3.net_boxes(r) == 1 else 'es'}" + (f" ({v3.num(r.get('boxes_moved')):g} taken − {rb:g} returned full)"
                                               if rb else "")
         pcs = v3.num(r.get("pcs_per_box"))
         return " · ".join(x for x in (who, v3._t(r.get("origin")), v3._t(r.get("brand")),
@@ -820,20 +943,26 @@ def _vendor_body(r: dict, e: dict, eid: str, m, user: User) -> None:
             _chip("2 · For the whole table (once)", "#475569")
             st.markdown("<div class='p2-sub' style='color:#1E3A8A'>Back to vendor lot · graded and boxed again</div>",
                         unsafe_allow_html=True)
-            c = st.columns(3)
-            with c[0]:
-                d["left_box"] = _num_in(f"{bw.title()}s ({a:g} kg)", f"v3p_{eid}_lb", d.get("left_box"), whole=True)
-            with c[1]:
-                d["left_kg"] = _num_in("Loose kg", f"v3p_{eid}_lk", d.get("left_kg"))
-            for title, colr, kgk, pck in (("GT Stock", "#9F1239", "gt_kg", "gt_pcs"),
-                                          ("Dump", "#5B21B6", "dump_kg", "dump_pcs")):
-                st.markdown(f"<div class='p2-sub' style='color:{colr}'>{title}</div>", unsafe_allow_html=True)
+            # 28 Dec (user): box + kg + pcs for back to vendor lot and GT; the same three places on every row
+            many = f"{_many(bw).title()} ({a:g} kg)"
+            for title, colr, bk, kgk, pck in ((None, "", "left_box", "left_kg", "left_pcs"),
+                                              ("GT Stock", "#9F1239", "gt_box", "gt_kg", "gt_pcs"),
+                                              ("Dump", "#5B21B6", "", "dump_kg", "dump_pcs")):
+                if title:
+                    st.markdown(f"<div class='p2-sub' style='color:{colr}'>{title}</div>", unsafe_allow_html=True)
                 c = st.columns(3)
-                with c[0]:
-                    d[kgk] = _num_in("Kg", f"v3p_{eid}_{kgk}", d.get(kgk))
+                if bk:
+                    with c[0]:
+                        d[bk] = _num_in(many, f"v3p_{eid}_{bk}", d.get(bk), whole=True)
+                else:
+                    _lock(c[0], _many(bw).title(), "Kg / pcs")
+                with c[1]:
+                    d[kgk] = _num_in("Loose kg" if bk else "Kg", f"v3p_{eid}_{kgk}", d.get(kgk))
                 if pcs:
-                    with c[1]:
-                        d[pck] = _num_in("Pcs", f"v3p_{eid}_{pck}", d.get(pck), whole=True)
+                    with c[2]:
+                        d[pck] = _num_in("Loose pcs" if bk else "Pcs", f"v3p_{eid}_{pck}", d.get(pck), whole=True)
+                else:
+                    _lock(c[2], "Loose pcs" if bk else "Pcs", "Kg only")
 
 
 def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
@@ -847,7 +976,13 @@ def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
         st.markdown(f"<div class='p2-note' style='background:#EEF5FB;color:#0C447C'>All "
                     f"{v3.num(r.get('boxes_moved')):g} boxes were returned full · nothing to process on this lot."
                     "</div>", unsafe_allow_html=True)
-    elif vendor and c["base"] <= 0 and c["left"] > 0:
+    elif vendor and c["back"] == "all":
+        ok = not c["out"]
+        st.markdown(f"<div class='p2-note' style='background:{'#EAF3DE;color:#27500A' if ok else '#FCEBEB;color:#791F1F'}'>"
+                    f"Everything went back to vendor lot ({c['left']:,.1f} of {c['used']:,.1f} kg) · nothing used"
+                    f"{', so there is no efficiency.' if ok else '. MT, GT and Dump must be 0.'}</div>",
+                    unsafe_allow_html=True)
+    elif vendor and c["back"] == "over":
         st.markdown(f"<div class='p2-note' style='background:#FCEBEB;color:#791F1F'>Back to vendor lot "
                     f"({c['left']:,.1f} kg) is more than the {c['used']:,.1f} kg taken to the table. Check the boxes."
                     "</div>", unsafe_allow_html=True)
@@ -886,15 +1021,15 @@ def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
     if s == "over":
         st.toast("Not saved: over 102%.", icon="⚠️")
         return
-    if vendor and c["base"] <= 0 < c["left"]:
-        st.toast("Back to vendor lot is more than what was taken.", icon="⚠️")
+    if vendor and c["used"] > 0 and c["back"] and v3.submit_block(c, e["comment"], r):
+        st.toast(v3.submit_block(c, e["comment"], r), icon="⚠️")
         return
     if sub:
         why = v3.submit_block(c, e["comment"], r)
         if why:
             st.toast(why, icon="⚠️")
             return
-    elif s == "empty" and not (vendor and c["used"] <= 0):
+    elif s == "empty" and not (vendor and (c["used"] <= 0 or c["back"] == "all")):
         st.toast("Nothing entered yet.", icon="⚠️")
         return
     status = "submitted" if sub else "draft"

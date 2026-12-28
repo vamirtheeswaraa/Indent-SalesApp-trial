@@ -388,6 +388,8 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
                               _n(ln.get("mt_packs")), _blank_or(ln.get("mt_loose_kg"))]
             if i == 0:     # 14 Dec (user): the formulas on every lot, processed or not, as in Manual
                 row[31:42] = _new_formulas(r, len(lines))
+                if s is not None and p2.total(it, s["lines"], tbl)["used_kg"] <= 0.005:
+                    row[38:42] = [""] * 4         # 28 Dec: the whole lot went back: no percentages, not #DIV/0!
             if s is not None and i == 0:          # the table's left-over / GT / dump
                 row[22:30] = [_blank_or(tbl.get(f)) for f in p2.TABLE_FIELDS]
                 row[42] = s.get("comment", "")

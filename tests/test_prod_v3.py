@@ -233,3 +233,44 @@ def test_a_return_needs_its_customer_and_it_reaches_the_sheet_28_dec(tmp_path, m
     rows = [dict(zip(v3.RETURNS_HEAD, r)) for r in v3.returns_rows(backend, "Bangalore")]
     assert sorted(r["Customer Name"] for r in rows) == ["", "Swiggy"]
     assert v3.RETURNS_HEAD.index("Customer Name") == 19          # after the comments: the team's columns A-S do not move
+
+
+def test_box_kg_pcs_for_back_to_lot_and_gt_28_dec():
+    line = {"stock_type": v3.VENDOR, "box_kg": 17.5, "pcs_per_box": 110, "boxes_moved": 3}
+    c = v3.calc(line, {"left_box": 1, "left_pcs": 11, "gt_box": 1, "gt_kg": 2, "gt_pcs": 22})
+    assert abs(c["left"] - 19.25) < 1e-9 and abs(c["gt"] - 23) < 1e-9 and c["back"] == ""
+
+
+def test_the_whole_lot_can_go_back_28_dec():
+    line = {"stock_type": v3.VENDOR, "box_kg": 17.5, "pcs_per_box": 110, "boxes_moved": 1}
+    for d in ({"left_box": 1}, {"left_kg": 17.5}, {"left_pcs": 110}):
+        c = v3.calc(line, d)
+        assert c["back"] == "all" and c["sum"] is None and v3.submit_block(c, "", line) == ""
+    c = v3.calc(line, {"left_box": 1, "gt_pcs": 5})
+    assert "must be 0" in v3.submit_block(c, "", line)
+    c = v3.calc(line, {"left_box": 2})
+    assert c["back"] == "over" and "more than" in v3.submit_block(c, "", line)
+    c = v3.calc(line, {"gt_box": 1})                 # a full box to GT: all accounted for, nothing for MT
+    assert c["sum"] == 1 and c["eff"] == 0 and v3.submit_block(c, "", line) == ""
+
+
+def test_boxes_reach_the_city_sheet_and_no_div0_28_dec():
+    from core import auto_sheet
+    import pandas as pd
+    base = {"stock_type": v3.VENDOR, "production_date": "2026-12-28", "city": "PTP Bangalore", "parent_sku": "Apple",
+            "origin": "NZ", "variety": "Queen", "size": "110C", "box_kg": 17.5, "pcs_per_box": 110, "saved_at": "2026-12-28T10:00"}
+    a, b = dict(base, entry_id="a", table_no="1", boxes_moved=1), dict(base, entry_id="b", table_no="2", boxes_moved=2)
+    saved = [r for x, d in ((a, {"left_box": 1}), (b, {"left_pcs": 11, "gt_box": 1, "gt_pcs": 4}))
+             for r in v3._process_as_old(x, {"detail": d, "status": "submitted"})]
+    r1, r2 = auto_sheet.new_rows(pd.DataFrame([v3._vendor_as_old(a), v3._vendor_as_old(b)]), pd.DataFrame(saved), "Bangalore")
+    assert r1[22] == 1 and r1[38:42] == [""] * 4
+    assert r2[24] == 11 and r2[25] == 1 and r2[27] == 4 and r2[38] == "=AI3/AH3"
+
+
+def test_production_detail_table_row_28_dec():
+    from pages_src import prod_v3 as page
+    line = {"stock_type": v3.VENDOR, "parent_sku": "Apple", "box_kg": 17.5, "pcs_per_box": 110, "boxes_moved": 2}
+    x = page.table_row(line, {"detail": {"rows": [{"pack": "2PC", "n": 50}], "gt_box": 1}, "status": "submitted"})
+    assert x["mt"] == ["2PC × 50"] and x["gt_box"] == "1" and x["left_box"] == "" and x["status"] == "Submitted"
+    x = page.table_row({"stock_type": v3.RETURNS, "parent_sku": "Apple", "customer": "Swiggy", "cux_pack": "2PC", "cux_packs": 10}, {})
+    assert "Swiggy" in x["item"] and x["status"] == "Not started" and x["sum"] == ""
