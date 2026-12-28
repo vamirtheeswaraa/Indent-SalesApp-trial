@@ -1978,8 +1978,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ### 28 Dec 10:35 PM (user-approved clickable preview, TRIAL only until the user says so): delivery point on Returns; Production Summary per type
 
 - **Inventory Taken, Returns, step 3 = Customer + Customer delivery point** (`prod_v3._customer_box`, `_points`): the customer's stores of the Customer
-  List + a facility's own; stand-in names ("Swiggy - Mumbai") and other facilities' names left out; nothing new can be typed. A must when the
-  customer has any (`v3.errors(..., points)`). PreProd_V3 column **customer_point** (last); "Auto Returns" column **Customer Delivery Point** (U, before
+  List + a facility's own; other facilities' names left out, stand-in names ("Swiggy - Mumbai") too unless it is all the customer has; nothing new can be typed. A must when the
+  customer has any (`v3.errors(..., points)`); **a customer with only one gets it by itself** (box filled and locked; 10:33 PM, user). PreProd_V3 column **customer_point** (last); "Auto Returns" column **Customer Delivery Point** (U, before
   the four who / when columns). Shown as `v3.cust_label` on Production Detail.
 - **"Returned full boxes" and "Net boxes" are gone from the day's list** (user): full boxes that go back are MT Left over on Production Detail. Lines saved
   before with returned_boxes keep them in the maths ("10 − 2 returned"). There is no Save changes on that list any more (only Delete).
@@ -1988,3 +1988,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Returns tab, Customer level** (`v3.customer_returns`, `processed2._by_customer`): one table per customer, a row per delivery point + fruit + pack: came
   back, graded (MT + GT + Dump), graded %, MT % of graded. Page only.
 - NOT added (user: "leave it for now"): Apple customer pack 250gm.
+- **Create indent too (10:34 PM, user)**: a customer with only one delivery point gets it by itself (`delivery.render`); several are picked by hand, as before.
+  Not for a company-file customer (VH WAYKAR) nor on a saved indent. ＋ Add store location still adds another.

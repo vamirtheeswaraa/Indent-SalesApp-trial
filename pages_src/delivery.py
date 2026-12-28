@@ -527,6 +527,11 @@ def render(m: Masters) -> bool:
                     pick = next((f for f in fixed if _same(f, hdr.store)), "")
                     if pick and not any(_same(x, pick) for x in sheet):     # saved to the Customer List on Submit
                         st.session_state[NEW_PARTY] = {"city": hdr.city, "customer": hdr.customer, "store": pick}
+                # 28 Dec (user): a customer with only one delivery point gets it by itself; several = picked by hand
+                if (len(stores) == 1 and not hdr.store and ind["mode"] != "edit"
+                        and not config.company_file_customer(hdr.customer)):
+                    state.set_header_field("store", stores[0])
+                    hdr = state.header()
                 placed = _placed_map(hdr.delivery_date, hdr.city, hdr.customer)
                 mine = ind["indent_id"] if ind["mode"] == "edit" else ""
 

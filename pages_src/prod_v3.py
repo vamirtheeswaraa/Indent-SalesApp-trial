@@ -218,13 +218,13 @@ def _head(parent: str, what: str, city: str, fac: str, day, colour: str = "") ->
 
 def _points(city: str, fac: str, customer: str, m) -> list[str]:
     """The customer's delivery points, as on Create indent (Customer List + a facility's own); another facility's
-    name or a stand-in like 'Swiggy - Mumbai' is not one."""
+    name is not one; a stand-in like 'Swiggy - Mumbai' only when the customer has no real one (KPN - Chennai)."""
     from pages_src import delivery
     own = config.facility_stores(fac) if customer in config.facility_customers(fac) else []
     facs = {" ".join(x.split()).casefold() for x in config.facilities(city)}
-    out = {" ".join(x.split()).casefold(): x.strip() for x in reversed(own + m.stores_for(city, customer))}.values()
-    return sorted((x for x in out if (x in own or " ".join(x.split()).casefold() not in facs)
-                   and not delivery._placeholder(x, customer, city)), key=str.casefold)
+    names = {" ".join(x.split()).casefold(): x.strip() for x in reversed(own + m.stores_for(city, customer))}.values()
+    out = sorted((x for x in names if x in own or " ".join(x.split()).casefold() not in facs), key=str.casefold)
+    return [x for x in out if not delivery._placeholder(x, customer, city)] or out
 
 
 def _customer_box(city: str, fac: str, m) -> tuple[str, str, list[str]]:
@@ -247,8 +247,10 @@ def _customer_box(city: str, fac: str, m) -> tuple[str, str, list[str]]:
     points = _points(city, fac, cust, m) if cust else []
     hint = ("Pick the customer first" if not cust else "Choose or type to search" if points
             else "No delivery point saved for this customer")
-    point = pick(c[1], "Customer delivery point", points, f"v3e_point_{pa.pkey(city)}_{pa.pkey(cust)}", hint,
-                 disabled=not points)
+    pk = f"v3e_point_{pa.pkey(city)}_{pa.pkey(cust)}"
+    if len(points) == 1:                           # 28 Dec (user): only one delivery point = filled in by itself
+        s[pk] = points[0]
+    point = pick(c[1], "Customer delivery point", points, pk, hint, disabled=len(points) < 2)
     return cust, point, points
 
 
@@ -405,6 +407,7 @@ def _add_foot(entry: dict, facs, k: str, user: User, clear: list[str], points=No
 
 
 SAVED_CSS = """<style>
+[class*="st-key-v3e_point"] input:disabled:not(:placeholder-shown) {-webkit-text-fill-color:#1f1f1f !important; color:#1f1f1f !important; opacity:1 !important;}
 .st-key-v3s {border:1px solid #cfd8c4; border-radius:12px; overflow:hidden; gap:0 !important; background:#fff;
  box-shadow:0 1px 3px rgba(31,107,74,.10);}
 .st-key-v3s [data-testid="stHorizontalBlock"] {gap:0 !important; align-items:stretch !important;}

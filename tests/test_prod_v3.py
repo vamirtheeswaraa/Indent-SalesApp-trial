@@ -317,8 +317,9 @@ def test_delivery_points_offered_for_a_return_28_dec():
 
     class M:
         def stores_for(self, city, customer):
-            return {"Swiggy": ["Swiggy_WH_Dahisar", "swiggy_WH_Dahisar", "Swiggy - Mumbai"], "SL Veggies": ["More"]}.get(customer, [])
+            return {"Swiggy": ["Swiggy_WH_Dahisar", "swiggy_WH_Dahisar", "Swiggy - Mumbai"], "SL Veggies": ["More"], "KPN": ["KPN - Mumbai"]}.get(customer, [])
     assert page._points("PTP Mumbai", "", "Swiggy", M()) == ["Swiggy_WH_Dahisar"]      # once, and no stand-in name
+    assert page._points("PTP Mumbai", "", "KPN", M()) == ["KPN - Mumbai"]              # the only one it has
     assert page._points("PTP Hyderabad", "SL Veggies", "SL Veggies", M()) == ["More", "Ratnadeep", "SL Veggies"]
 
 
@@ -353,3 +354,26 @@ def test_returns_by_customer_28_dec():
         ("Avocado", 100, 200, 110, 120, 0.6, "In process")
     assert out[0]["tot"]["pcs"]["back"] == 200 and out[0]["tot"]["kg"]["graded"] == 10          # never pieces + kilos
     assert out[1]["items"][0]["graded"] == 0
+
+
+def test_the_only_delivery_point_is_filled_in_28_dec():
+    from streamlit.testing.v1 import AppTest
+
+    def app():
+        import streamlit as st
+        from pages_src import prod_v3 as page
+
+        class M:
+            def customers(self, city):
+                return ["KPN", "Swiggy"]
+
+            def stores_for(self, city, customer):
+                return {"Swiggy": ["Swiggy WH1", "Swiggy WH2"], "KPN": ["KPN store"]}.get(customer, [])
+        st.session_state["out"] = page._customer_box("PTP Bangalore", "", M())
+    at = AppTest.from_function(app).run()
+    assert at.session_state["out"] == ("", "", [])
+    at.selectbox[0].set_value("KPN").run()
+    assert at.session_state["out"][:2] == ("KPN", "KPN store") and at.selectbox[1].disabled
+    at.selectbox[0].set_value("Swiggy").run()
+    assert at.session_state["out"][:2] == ("Swiggy", "") and not at.selectbox[1].disabled      # several = the person picks
+    assert not at.exception
