@@ -1939,3 +1939,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Production sheet's green head. The only box to type in is yellow (**Returned full boxes**, vendor lots only, never more than taken);
   net boxes and kg follow at once, **Save changes** writes them. **Delete** = a red button per row, asked once (Yes, delete / Keep)
   because the line is already saved. Phone: one card per line. What is written to PreProd_V3 is unchanged (`v3.change_lines`).
+- **28 Dec 2 PM**: its Save button has its own key `v3_save` (it shared `v3_add` with an open fruit's Add button: error, no Save).
+
+### 28 Dec (user-approved phone preview, TRIAL only until the user says so): customer name on Returns
+
+- **Inventory Taken, Returns: step 3 "Customer name"** (`prod_v3._customer_box`), required (`v3.errors`): a dropdown that can be typed in to
+  search, with the city's customers as on Create indent (`m.customers`, `facility_customers`). **No new customer can be typed there**
+  (user): one added to the city's Customer List shows by itself. The choice stays for the next fruit. Not asked for MT Ready Leftover.
+- PreProd_V3 column **customer** (last). Shown: day's list column **Customer** ("–" unless a return; on a phone only on returns),
+  Production Detail card title, Production Summary Returns tab, and **Customer Name** in every city's "Auto Returns" (column T, after
+  the comments, so A-S do not move; the app restyles the tab itself). Lines saved before have none.
+- Previews for this user: the real app page (a test copy), for a phone as a clickable page; build only after the go-ahead.

@@ -226,6 +226,8 @@ def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
         if pkey(e.get("parent_sku")) in PIECE_ONLY and not num(e.get("pcs_per_box")):
             miss.append("Pcs/box")
     else:
+        if _t(e.get("stock_type")) == RETURNS and not _t(e.get("customer")):
+            miss.append("Customer name")           # 28 Dec (user)
         if not _t(e.get("cux_pack")):
             miss.append("Customer pack")
         elif pack_info(e.get("cux_pack"))[0] == "box":
@@ -563,13 +565,13 @@ def returns_cols(city_word: str = "") -> list:
             c("GT Stock", sty.GT, 75), c("Dump", sty.DUMP, 75), c("Sum 0 Check", sty.CALC, 77, "pct"),
             c("MT Efficiency %", sty.BLACK, 91, "pct", bands=True), c("Status", width=95, chips=sty.STATUS),
             c("Prod -Exec name", width=111), c("Prod - Table #", width=85),
-            c("Operations team Comments", width=161), *sty.WHO]
+            c("Operations team Comments", width=161), c("Customer Name", width=111), *sty.WHO]
 
 
 RETURNS_HEAD = ["Production Date", "City", "Production Facility", "Production prod Classification", "Parent SKU Name",
                 "Cux Lot", "Qty\n(Cux lots)", "Unit", "Came back /\nleft over", "Back to MT\n(same pack)",
                 "Converted to\nother packs", "GT Stock", "Dump", "Sum 0 Check", "MT Efficiency %", "Status",
-                "Prod -Exec name", "Prod - Table #", "Operations team Comments", "Entered at", "Entered by",
+                "Prod -Exec name", "Prod - Table #", "Operations team Comments", "Customer Name", "Entered at", "Entered by",
                 "Last updated at", "Last updated by"]
 
 
@@ -606,6 +608,6 @@ def returns_rows(backend=None, city_word: str = "") -> list[list]:
                     round(c["sum"], 4) if c["sum"] is not None else "",
                     round(c["eff"], 4) if c["eff"] is not None else "", status,
                     _t(r.get("executive")), int(table) if table.isdigit() else table, s.get("comment") or "",
-                    sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
+                    _t(r.get("customer")), sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
                     sty.serial(upd[0]), who.name_of(upd[1])])
     return out

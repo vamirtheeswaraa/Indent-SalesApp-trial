@@ -22,7 +22,7 @@ from pages_src import prod_actual as old
 
 TABLES = [str(i) for i in range(1, 11)]
 TYPE_HINT = {
-    v3.RETURNS: "Customer packs that came back (all customers together). Regrading is entered later in "
+    v3.RETURNS: "Customer packs that came back. Add each customer on its own line. Regrading is entered later in "
                 "Production Detail.",
     v3.LEFTOVER: "MT Ready packs made earlier and not sent: e.g. 100 made, 70 went, the 30 left over come back here. "
                  "Same pack, no conversion.",
@@ -209,6 +209,19 @@ def _head(parent: str, what: str, city: str, fac: str, day, colour: str = "") ->
                 f"{day.strftime('%d/%m/%Y')}</span></div>", unsafe_allow_html=True)
 
 
+def _customer_box(city: str, fac: str, m) -> str:
+    """28 Dec (user): whose return it is: a dropdown of the city's customers that can be typed in to search. No new name
+    here: the list is the one of Create indent, so a customer added to the city shows by itself. The choice stays for
+    the next fruit, as one customer often sends back several."""
+    key = f"v3e_cust_{pa.pkey(city)}"
+    opts = config.facility_customers(fac) or m.customers(city)
+    if st.session_state.get(key) not in opts:
+        st.session_state.pop(key, None)
+    c = st.columns([2, 1, 1])
+    return c[0].selectbox("Customer", sorted(opts, key=str.casefold), index=None, key=key,
+                          placeholder="Choose or type to search") or ""
+
+
 def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
     k = f"v3p_{pa.pkey(parent)}_{'r' if stock == v3.RETURNS else 'm'}"
     packs = v3.customer_packs(m.sku, city, parent)
@@ -217,13 +230,17 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
     with st.container(key="pa_card"):
         _head(parent, stock, city, fac, day, "background:#FDF2F4;color:#9F1239" if stock == v3.RETURNS
               else "background:#F5F3FF;color:#5B21B6")
-        st.markdown(old._sec(3, "Customer pack"), unsafe_allow_html=True)
+        ret, cust = stock == v3.RETURNS, ""
+        if ret:                                # 28 Dec (user): whose return it is, first
+            st.markdown(old._sec(3, "Customer name"), unsafe_allow_html=True)
+            cust = _customer_box(city, fac, m)
+        st.markdown(old._sec(3 + ret, "Customer pack"), unsafe_allow_html=True)
         if not packs:
             st.info(f"No customer SKUs for {parent} in {city}, so there are no packs to choose.")
             return
         pack = st.pills("Customer pack", packs, key=f"{k}_pack", label_visibility="collapsed")
         u, q = v3.pack_info(pack) if pack else ("", 0)
-        st.markdown(old._sec(4, "How many came back" if stock == v3.RETURNS else "How many are left over"),
+        st.markdown(old._sec(4 + ret, "How many came back" if stock == v3.RETURNS else "How many are left over"),
                     unsafe_allow_html=True)
         by = "packs"
         n = lots = lot_kg = per_lot = None
@@ -255,13 +272,13 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
             tot = (n or 0) * (q or 1)
             c[2].markdown(f"<div class='v3-l'>= {v3.UNIT_WORD[u]}</div><div class='v3-ro'>"
                           f"{f'{tot:,.4g} {v3.UNIT_WORD[u]}' if tot else '–'}</div>", unsafe_allow_html=True)
-        st.markdown(old._sec(5, "Assign to grading executive"), unsafe_allow_html=True)
+        st.markdown(old._sec(5 + ret, "Assign to grading executive"), unsafe_allow_html=True)
         c = st.columns([2, 1, 1])
         with c[0]:
             person = _people(city, exec_tab, f"pa_ex_{pa.pkey(city)}", k)
         table = c[1].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
         entry = {"production_date": day.isoformat(), "city": city, "facility": fac, "stock_type": stock,
-                 "parent_sku": parent, "cux_pack": pack or "", "count_by": by,
+                 "parent_sku": parent, "customer": cust, "cux_pack": pack or "", "count_by": by,
                  "cux_packs": n or "", "boxes_moved": lots or "", "box_kg": lot_kg or "",
                  "pcs_per_box": (per_lot or "") if (by == "vendor_lots" and u != "kg") or u == "box" else "",
                  "executive": person, "table_no": table or ""}
@@ -394,8 +411,10 @@ SAVED_CSS = """<style>
  .st-key-v3s [data-testid="stColumn"]:nth-child(1) {display:none;}
  .st-key-v3s [data-testid="stColumn"]:nth-child(2) {flex-basis:32% !important; width:32% !important;}
  .st-key-v3s [data-testid="stColumn"]:nth-child(3) {flex-basis:68% !important; width:68% !important;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(9) {flex-basis:62% !important; width:62% !important;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:38% !important; width:38% !important; justify-content:flex-end;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(4) {flex-basis:100% !important; width:100% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:62% !important; width:62% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(11) {flex-basis:38% !important; width:38% !important; justify-content:flex-end;}
+ .st-key-v3s [data-testid="stColumn"]:has(.v3s-c.nc) {display:none;}
  .v3s-l {display:block; font-size:.74rem; color:#6b756f; margin-bottom:2px;}
  .st-key-v3s [data-testid="stNumberInputContainer"] {margin-right:.6rem;}
 }
@@ -417,8 +436,8 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
                 "untouched. Net boxes and kg follow.</div>", unsafe_allow_html=True)
     s = st.session_state
     nonce, ask = s.get("v3e_saved_n", 0), s.get("v3e_ask", "")
-    w = [.4, 1.05, 2.5, 1.7, .8, 1.15, .75, 1.5, 1.35, 1.1]
-    heads = ["#", "Type", "Item", "Facility", "Boxes taken", "Returned full boxes ✏️", "Net boxes", "Qty",
+    w = [.4, 1.05, 1.1, 2.3, 1.7, .75, 1.1, .7, 1.45, 1.25, 1.1]
+    heads = ["#", "Type", "Customer", "Item", "Facility", "Boxes taken", "Returned full boxes ✏️", "Net boxes", "Qty",
              "Executive · table", "Delete"]
     changes: dict[str, dict] = {}
     bad: list[int] = []
@@ -437,40 +456,42 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
             c = st.container(key=f"v3s_row_{'ask_' if eid == ask else ''}{i}").columns(w, vertical_alignment="center")
             cell(c[0], i, "m")
             cell(c[1], _tag(stock))
+            cust = v3._t(r.get("customer")) if stock == v3.RETURNS else ""      # 28 Dec (user): only a return has one
+            cell(c[2], escape(cust) or "–", "b" if cust else "m nc", "Customer")
             what = " · ".join(x for x in (v3._t(r.get("origin")), v3._t(r.get("variety")), v3._t(r.get("size")),
                                           v3._t(r.get("brand"))) if x) if vendor else f"{v3._t(r.get('cux_pack'))} packs"
-            cell(c[2], escape(v3._t(r.get("parent_sku"))), "b", "", escape(what))
-            cell(c[3], escape(v3._t(r.get("facility"))), "", "Facility")
+            cell(c[3], escape(v3._t(r.get("parent_sku"))), "b", "", escape(what))
+            cell(c[4], escape(v3._t(r.get("facility"))), "", "Facility")
             if vendor:
                 taken, had = v3.num(r.get("boxes_moved")), v3.num(r.get("returned_boxes"))
-                cell(c[4], f"{taken:g}", "b", "Boxes taken")
-                c[5].markdown("<div class='v3s-l'>Returned full ✏️</div>", unsafe_allow_html=True)
+                cell(c[5], f"{taken:g}", "b", "Boxes taken")
+                c[6].markdown("<div class='v3s-l'>Returned full ✏️</div>", unsafe_allow_html=True)
                 k = f"v3s_rb_{nonce}_{eid}_{had:g}"      # a value saved by someone else = a fresh box, never an old one
                 if k not in s:
                     s[k] = int(had) or None              # set here (not value=) so that emptying the box means 0
-                back = c[5].number_input("Returned full boxes", min_value=0, step=1,
+                back = c[6].number_input("Returned full boxes", min_value=0, step=1,
                                          placeholder="0", value=None, key=k, label_visibility="collapsed") or 0
                 if back > taken:
                     bad.append(i)
-                    c[5].markdown(f"<div class='v3s-c s r'>Only {taken:g} taken</div>", unsafe_allow_html=True)
+                    c[6].markdown(f"<div class='v3s-c s r'>Only {taken:g} taken</div>", unsafe_allow_html=True)
                     back = had
                 net = taken - back
                 if back != had:
                     changes[eid] = {"returned_boxes": back}
-                cell(c[6], f"{net:g}", "n" if back else "b", "Net boxes")
-                cell(c[7], f"{net * v3.num(r.get('box_kg')):,.4g} kg", "n" if back else "", "Qty")
+                cell(c[7], f"{net:g}", "n" if back else "b", "Net boxes")
+                cell(c[8], f"{net * v3.num(r.get('box_kg')):,.4g} kg", "n" if back else "", "Qty")
             else:
-                cell(c[4], "–", "m", "Boxes taken")
-                cell(c[5], "–", "m", "Returned full")
-                cell(c[6], "–", "m", "Net boxes")
-                cell(c[7], escape(v3.describe(r).split(" · ", 2)[-1]), "", "Qty")
-            cell(c[8], escape(v3._t(r.get("executive"))), "", "Executive · table", f"Table {escape(v3._t(r.get('table_no')))}")
+                cell(c[5], "–", "m", "Boxes taken")
+                cell(c[6], "–", "m", "Returned full")
+                cell(c[7], "–", "m", "Net boxes")
+                cell(c[8], escape(v3.describe(r).split(" · ", 2)[-1]), "", "Qty")
+            cell(c[9], escape(v3._t(r.get("executive"))), "", "Executive · table", f"Table {escape(v3._t(r.get('table_no')))}")
             if eid != ask:
-                if c[9].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
+                if c[10].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
                     s["v3e_ask"] = eid
                     st.rerun(scope="fragment")
             else:
-                if c[9].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
+                if c[10].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
                     try:
                         v3.change_lines(get_backend(), {eid: {"deleted": "yes"}}, user.email)
                     except SheetError as e:
@@ -479,7 +500,7 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
                     s["v3e_added"] = [x for x in s.get("v3e_added", []) if x["entry_id"] != eid]
                     s["v3e_ask"] = ""
                     st.rerun()
-                if c[9].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
+                if c[10].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
                     s["v3e_ask"] = ""
                     st.rerun(scope="fragment")
     if bad:
@@ -595,7 +616,8 @@ def _title(r: dict) -> str:
     if v3._t(r.get("stock_type")) == v3.VENDOR:
         return " · ".join(x for x in (v3._t(r.get("parent_sku")), v3._t(r.get("variety")), v3._t(r.get("size")), t)
                           if x)
-    return f"{v3._t(r.get('parent_sku'))} · {v3._t(r.get('cux_pack'))} packs · {t}"
+    return " · ".join(x for x in (v3._t(r.get("parent_sku")), v3._t(r.get("customer")),
+                                  f"{v3._t(r.get('cux_pack'))} packs", t) if x)
 
 
 def _meta(r: dict) -> str:

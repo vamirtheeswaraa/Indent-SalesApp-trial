@@ -70,7 +70,7 @@ def test_submit_rules():
 
 def test_errors():
     e = {"stock_type": v3.RETURNS, "parent_sku": "Mandarin", "cux_pack": "1Kg", "count_by": "vendor_lots"}
-    assert v3.errors(e, ["PTP_Spar"]) == ["Dispatch Facility", "No. of vendor lots", "Vendor lot kg",
+    assert v3.errors(e, ["PTP_Spar"]) == ["Dispatch Facility", "Customer name", "No. of vendor lots", "Vendor lot kg",
                                          "Executive name", "Table number"]
     v = {"stock_type": v3.VENDOR, "parent_sku": "Apple", "facility": "X", "boxes_moved": 2, "origin": "NZ",
          "size": "90C", "box_kg": 18, "executive": "A", "table_no": "1"}
@@ -119,7 +119,8 @@ def test_avocado_2pc_and_mandarin_1pc_26_dec():
 
 def test_any_pack_in_vendor_lots_25_dec():
     line = {"stock_type": v3.RETURNS, "parent_sku": "Apple", "cux_pack": "2PC", "count_by": "vendor_lots",
-            "boxes_moved": 3, "pcs_per_box": 90, "executive": "A", "table_no": "1", "facility": "F"}
+            "boxes_moved": 3, "pcs_per_box": 90, "executive": "A", "table_no": "1", "facility": "F",
+            "customer": "Swiggy"}
     assert v3.line_base(line) == (270.0, "pcs")
     assert v3.errors(line, ["F"]) == []
     assert v3.TYPES == [v3.VENDOR, v3.LEFTOVER, v3.RETURNS]
@@ -216,3 +217,19 @@ def test_apple_750gm_pack_27_dec():
     assert packs[packs.index("500gm"):] == ["500gm", "750gm", "1Kg"]
     kind, size = v3.pack_info("750gm")[:2]
     assert kind == v3.pack_info("500gm")[0] and abs(size - 0.75) < 1e-9 and abs(v3.pack_info("500gm")[1] - 0.5) < 1e-9
+
+
+def test_a_return_needs_its_customer_and_it_reaches_the_sheet_28_dec(tmp_path, monkeypatch):
+    from core import indents, sheets
+    line = {"production_date": "2026-12-28", "city": "PTP Bangalore", "facility": "F", "parent_sku": "Kiwi", "cux_pack": "3PC",
+            "cux_packs": 40, "count_by": "packs", "executive": "A", "table_no": "1"}
+    assert v3.errors({**line, "stock_type": v3.RETURNS}, ["F"]) == ["Customer name"]
+    assert v3.errors({**line, "stock_type": v3.LEFTOVER}, ["F"]) == []          # only a return has a customer
+    backend = sheets.LocalBackend(tmp_path)
+    backend.ensure_tabs()
+    monkeypatch.setattr(indents, "get_backend", lambda: backend)
+    v3.add_line(backend, {**line, "stock_type": v3.RETURNS, "customer": "Swiggy"}, "a@x.com")
+    v3.add_line(backend, {**line, "stock_type": v3.LEFTOVER}, "a@x.com")
+    rows = [dict(zip(v3.RETURNS_HEAD, r)) for r in v3.returns_rows(backend, "Bangalore")]
+    assert sorted(r["Customer Name"] for r in rows) == ["", "Swiggy"]
+    assert v3.RETURNS_HEAD.index("Customer Name") == 19          # after the comments: the team's columns A-S do not move

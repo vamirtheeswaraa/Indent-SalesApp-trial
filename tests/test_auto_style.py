@@ -165,7 +165,7 @@ def test_old_tab_is_restyled_keeps_its_lock_and_falls_back_to_plain_dropdowns(tm
     ss.meta = {"conditionalFormats": [{}, {}], "protectedRanges": [{"range": {"sheetId": 7}}]}
     auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
     k = _kinds(ss)
-    assert ss.ws.col_count == 23 and "addProtectedRange" not in k and k.count("deleteConditionalFormatRule") == 2
+    assert ss.ws.col_count == 24 and "addProtectedRange" not in k and k.count("deleteConditionalFormatRule") == 2
     assert k.count("setDataValidation") == 5 and ss.ws.wrote
 
 
