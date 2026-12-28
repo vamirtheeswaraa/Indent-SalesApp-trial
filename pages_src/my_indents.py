@@ -85,8 +85,6 @@ def _page(user: User) -> None:
     })
     if user.is_owner or user.city_scoped:
         show["Created by"] = view["created_by"].values
-    from pages_src import bulk_download
-    bulk_download.render(user, df, list(view["indent_id"]), "mi_bulk")
     open_id = st.session_state.get("mi_open")
     if open_id and open_id in set(summ["indent_id"]):
         c = st.columns([5, 1], vertical_alignment="center")

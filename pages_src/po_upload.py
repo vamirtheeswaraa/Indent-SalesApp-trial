@@ -364,8 +364,6 @@ def _page(user: User, new: bool = False) -> None:
                       rows[rows["_w"] == 1].sort_values(["_d", "customer", "store"],
                                                         ascending=[False, True, True])])
 
-    from pages_src import bulk_download
-    bulk_download.render(user, df, list(rows["indent_id"]), "po_bulk", po)
     recs = list(rows.itertuples())
     groups = [("Waiting for PO", [r for r in recs if r.status in WAITING_FOR_PO]),
               ("PO done", [r for r in recs if r.status not in WAITING_FOR_PO])]

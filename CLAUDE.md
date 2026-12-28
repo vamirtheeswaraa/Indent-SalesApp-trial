@@ -359,7 +359,7 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
 
 ### Owner tools
 
-- **Bulk download** (owners only) on All indents and Upload PO: tick "Select all" or pick indents. It downloads one Excel with two sheets: **Indents** (one row each, including the PO number) and **Lines** (every item).
+- **Bulk download** (REMOVED 28 Dec, user: nobody uses it; was owners only) on All indents and Upload PO: tick "Select all" or pick indents. It downloads one Excel with two sheets: **Indents** (one row each, including the PO number) and **Lines** (every item).
 - **Add SKUs** (Access tab, owners; 18 Nov): paste SKU names (order style or ours) for a city + customer →
   preview table (editable Parent SKU / our name; ✓ already in master by exact name / 🆕 will be added / 🔴 pick an
   existing Parent SKU) → "Add to the sheet" writes
@@ -1927,3 +1927,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ### 27 Dec 7:45 PM (user): Apple customer pack 750gm
 
 - `prod_v3.CUSTOMER_LOTS`: **Apple 750gm** (Inventory Taken: MT Ready Leftover, Returns; Production Detail: MT / converted packs), every city.
+
+### 28 Dec (user, TRIAL only until the user says so): Bulk download removed
+
+- The "Bulk download (owner)" box is gone from **All indents** and **Upload PO** (nobody used it); `pages_src/bulk_download.py`
+  and its test are deleted. Nothing else on the two pages changes.
