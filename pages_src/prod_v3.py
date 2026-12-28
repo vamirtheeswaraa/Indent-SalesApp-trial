@@ -215,11 +215,15 @@ def _customer_box(city: str, fac: str, m) -> str:
     the next fruit, as one customer often sends back several."""
     key = f"v3e_cust_{pa.pkey(city)}"
     opts = config.facility_customers(fac) or m.customers(city)
-    if st.session_state.get(key) not in opts:
-        st.session_state.pop(key, None)
+    s, last = st.session_state, f"{key}_last"      # the box is gone while no fruit is open, and its value with it
+    if key not in s and s.get(last):
+        s[key] = s[last]
+    if s.get(key) not in opts:
+        s.pop(key, None)
     c = st.columns([2, 1, 1])
-    return c[0].selectbox("Customer", sorted(opts, key=str.casefold), index=None, key=key,
-                          placeholder="Choose or type to search") or ""
+    s[last] = c[0].selectbox("Customer", sorted(opts, key=str.casefold), index=None, key=key,
+                             placeholder="Choose or type to search") or ""
+    return s[last]
 
 
 def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
