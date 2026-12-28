@@ -1970,3 +1970,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   The Comment column shows only on a day that has a comment. Sheets still get Entered / Last updated.
 - `border-collapse: separate` needs `!important`: Streamlit's own table CSS sets collapse, and then frozen cells lose their borders.
 - **Phone**: the three types on Inventory Taken (Unused Vendor Lot / MT Ready Leftover / Returns) sit in ONE row, as on a laptop (28 Dec 4:40 PM, user).
+- **28 Dec 5 PM (user): "Back to vendor lot" is called "MT Left over"** on Production Detail (entry card, messages, table, phone card): it is the sheet's "Left
+  over MT Ready" E1 / E2 / E3 (`left_box`, `left_kg`, `left_pcs`; names in the code and the sheets unchanged). Not the same as the TYPE "MT Ready Leftover".

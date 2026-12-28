@@ -490,9 +490,9 @@ def submit_block(c: dict, comment: str, line: dict | None = None) -> str:
     if line is not None and _t(line.get("stock_type")) == VENDOR and c.get("used", 1) <= 0:
         return ""                                    # every box went back full: nothing to process
     if c.get("back") == "over":
-        return "Back to vendor lot is more than what was taken."
+        return "MT Left over is more than what was taken."
     if c.get("back") == "all":                       # 28 Dec (user): the whole lot back in its boxes is a fine entry
-        return "Everything went back to vendor lot, so MT, GT and Dump must be 0." if c["out"] > 0 else ""
+        return "Everything is MT Left over, so MT, GT and Dump must be 0." if c["out"] > 0 else ""
     s = state(c)
     if s == "empty":
         return "Enter the numbers first."

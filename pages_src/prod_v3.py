@@ -716,7 +716,7 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
         chk = (f"<span class='v3-tag' style='background:{SUM_COL[x['state']][0]};color:{SUM_COL[x['state']][1]}'>{x['sum']}</span>"
                if x["sum"] else "")
         mt = "<br>".join(escape(m) for m in x["mt"])
-        eff = "All went back" if x["all_back"] else x["eff"]
+        eff = "All left over" if x["all_back"] else x["eff"]
         body.append(f"<tr><td class='z'>{i}</td><td>{tag}</td><td class='l'><b>{escape(x['fruit'])}</b><small>"
                     f"{escape(x['item'])}</small></td><td>{escape(x['table'])}<small>{escape(x['who'])}</small></td>"
                     f"<td class='g nw'><b>{escape(x['taken'])}</b><small>{escape(x['taken_sub'])}</small></td>"
@@ -736,7 +736,7 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
                     bits.append(f"{v} {w}" if v.replace(",", "").replace(".", "").isdigit() else v)
             return " + ".join(bits)
         lines = [("Taken", f"{escape(x['taken'])} · {escape(x['taken_sub'])}"),
-                 ("MT Ready", f"{mt} <br>= {escape(x['mt_sum'])}" if mt else ""), ("Back to vendor lot", escape(trio("left"))),
+                 ("MT Ready", f"{mt} <br>= {escape(x['mt_sum'])}" if mt else ""), ("MT Left over", escape(trio("left"))),
                  ("GT Stock", escape(trio("gt"))), ("Dump", escape(trio("dump"))), ("Efficiency", eff),
                  ("Sum check", chk),
                  ("Entered by", (f"{escape(x['by'])}, {escape(x['at'])}" if x["at"] else "")
@@ -746,7 +746,7 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
                      + "".join(f"<div class='ln'><span>{a}</span><span>{b}</span></div>" for a, b in lines if b) + "</div>")
     head = ("<thead><tr>" + "".join(f"<th rowspan='2'{c}>{h}</th>" for h, c in (
         ("#", ""), ("Type", ""), ("Item", " class='l'"), ("Table", ""), ("Taken", " class='g'"), ("MT Ready", " class='g'")))
-        + "<th colspan='3' class='g'>Back to vendor lot</th><th colspan='3' class='g'>GT Stock</th>"
+        + "<th colspan='3' class='g'>MT Left over</th><th colspan='3' class='g'>GT Stock</th>"
           "<th colspan='2' class='g'>Dump</th><th rowspan='2' class='g'>Efficiency</th><th rowspan='2'>Sum check</th>"
           "<th rowspan='2'>Status</th><th rowspan='2' class='l'>Entered by</th>" + ("<th rowspan='2'>Comment</th>" if notes else "") + "</tr><tr>"
         + "".join(f"<th{c}>{h}</th>" for h, c in (("Box", " class='g'"), ("Kg", ""), ("Pcs", ""), ("Box", " class='g'"),
@@ -962,7 +962,7 @@ def _vendor_body(r: dict, e: dict, eid: str, m, user: User) -> None:
                     st.rerun(scope="fragment")
         with st.container(key=f"p2tb_{eid}"):
             _chip("2 · For the whole table (once)", "#475569")
-            st.markdown("<div class='p2-sub' style='color:#1E3A8A'>Back to vendor lot · graded and boxed again</div>",
+            st.markdown("<div class='p2-sub' style='color:#1E3A8A'>MT Left over · graded and boxed again</div>",
                         unsafe_allow_html=True)
             # 28 Dec (user): box + kg + pcs for back to vendor lot and GT; the same three places on every row
             many = f"{_many(bw).title()} ({a:g} kg)"
@@ -1000,18 +1000,18 @@ def _sum_and_buttons(r: dict, e: dict, eid: str, user: User) -> None:
     elif vendor and c["back"] == "all":
         ok = not c["out"]
         st.markdown(f"<div class='p2-note' style='background:{'#EAF3DE;color:#27500A' if ok else '#FCEBEB;color:#791F1F'}'>"
-                    f"Everything went back to vendor lot ({c['left']:,.1f} of {c['used']:,.1f} kg) · nothing used"
+                    f"Everything is MT Left over ({c['left']:,.1f} of {c['used']:,.1f} kg) · nothing used"
                     f"{', so there is no efficiency.' if ok else '. MT, GT and Dump must be 0.'}</div>",
                     unsafe_allow_html=True)
     elif vendor and c["back"] == "over":
-        st.markdown(f"<div class='p2-note' style='background:#FCEBEB;color:#791F1F'>Back to vendor lot "
+        st.markdown(f"<div class='p2-note' style='background:#FCEBEB;color:#791F1F'>MT Left over "
                     f"({c['left']:,.1f} kg) is more than the {c['used']:,.1f} kg taken to the table. Check the boxes."
                     "</div>", unsafe_allow_html=True)
     else:
         bg, fg = SUM_COL[s]
         if vendor:
             head, unit = "(MT + GT + Dump) ÷ used", "kg"
-            parts = (f"MT {c['mt']:,.1f} · GT {c['gt']:,.1f} · Dump {c['dump']:,.1f} · back to vendor lot "
+            parts = (f"MT {c['mt']:,.1f} · GT {c['gt']:,.1f} · Dump {c['dump']:,.1f} · MT Left over "
                      f"{c['left']:,.1f} kg")
         else:
             ret = v3._t(r.get("stock_type")) == v3.RETURNS
