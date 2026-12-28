@@ -92,7 +92,10 @@ def _prefill(indent_id: str) -> dict:
 
 
 def _clear_po_state(indent_id: str) -> None:
-    st.session_state.get("po_prefill", {}).pop(indent_id, None)
+    pf = st.session_state.get("po_prefill", {})
+    pf.pop(indent_id, None)
+    for k in [k for k in pf if str(k).startswith(f"{indent_id}>")]:   # other warehouses of a multi-PO file
+        pf.pop(k, None)
     st.session_state.get("po_files", {}).pop(indent_id, None)
     for k in [k for k in st.session_state if str(k).startswith(f"po_no_{indent_id}")]:
         st.session_state.pop(k, None)
@@ -628,6 +631,8 @@ def _multi_overview(cur, pos: list, indent_id: str) -> dict:
                 r["why"] = "PO already added"
             else:
                 r["qty"], r["rows"], r["check"] = _po_plan(snap, po)
+                done = (info or {}).get("qty") or {}
+                r["so_far"] = {k.strip().casefold(): v for k, v in done.items()}
         rows.append(r)
     for r in rows:   # this indent's page too, so every warehouse gets the same one-line result
         if r["iid"] == indent_id and r["snap"] is not None:
@@ -636,46 +641,39 @@ def _multi_overview(cur, pos: list, indent_id: str) -> dict:
     with st.container(border=True):
         st.markdown(f"**This file has {len(pos)} POs** · {h.customer} · delivery {h.delivery_date}. "
                     "Each PO goes to the indent of its own warehouse.")
-        body = []
-        for r in rows:
-            me = r["iid"] == indent_id
-            res = _result(r["rows"]) if r.get("rows") is not None and (me or r["qty"]) \
-                else f"<span class='mpf-c mpf-r'>{escape(r['why'])}</span>"
-            body.append(f"<tr class='{'mpf-me' if me else ''}'><td><b>{escape(r['store'] or '—')}</b>"
-                        + (" <span class='mpf-c mpf-n'>this indent</span>" if me else "")
-                        + f"</td><td>{escape(r['iid'] or '—')}</td><td>{escape(r['po'].po_number or '—')}</td>"
-                        f"<td style='text-align:right'>{fmt_num(r['po'].total_qty)}</td><td>{res}</td></tr>")
-        st.markdown("<table class='mpf-t'><tr><th>Warehouse</th><th>Indent</th><th>PO no.</th>"
-                    "<th style='text-align:right'>PO qty</th><th>Compared with the indent</th></tr>"
-                    + "".join(body) + "</table>", unsafe_allow_html=True)
+        top = st.container()      # filled last: the results follow the names mapped below
         others = [r for r in rows if r["iid"] != indent_id]
-        if any(r["qty"] for r in others):
-            st.markdown("<div class='po-h' style='margin-top:.5rem'>Add these POs too (untick to leave one for later)"
-                        "</div>", unsafe_allow_html=True)
-            cols = st.columns(max(len(others), 1))
-            for c_, r in zip(cols, others):
-                r["use"] = c_.checkbox(f"{r['store']} · {r['iid']}", value=bool(r["qty"]),
-                                       disabled=not r["qty"],
-                                       key=f"mpf_{indent_id}_{st.session_state.get(OPENED, 0)}_{r['page']}")
-        with st.expander("Item by item, every warehouse"):
+        for r in others:
+            if not r["qty"]:
+                continue
+            with st.expander(f"Map names · {r['store']} · {r['iid']} · PO {r['po'].po_number or '—'}",
+                             expanded=bool(r["check"])):
+                pre = st.session_state.setdefault("po_prefill", {}).setdefault(f"{indent_id}>{r['iid']}", {})
+                qty, r["learned"], _ = _match_table(r["snap"], r["po"], r["po"].po_number, r["iid"], pre,
+                                                    r.get("so_far", {}), place_known=True, compact=True)
+                r["qty"] = qty
+                r["rows"] = indents.po_vs_indent(r["snap"].lines, {"qty": qty}, customer=r["snap"].header.customer)
+        with top:
+            body = []
             for r in rows:
-                if r.get("rows") is None or not (r["qty"] or r["iid"] == indent_id):
-                    continue
-                st.markdown(f"**{escape(r['store'])}** · {r['iid']} · PO {escape(r['po'].po_number or '—')}"
-                            + (" · this indent (change it in the table below)" if r["iid"] == indent_id else ""))
-                body = []
-                for x in r["rows"]:
-                    ind, po_q = x["indent_qty"], x["po_qty"]
-                    state = ("mpf-o", "Not on indent") if ind is None else ("mpf-r", "Not on PO") if po_q is None \
-                        else ("mpf-g", "Same") if x["ok"] else ("mpf-r", fmt_num(x["diff"])) if x["diff"] < 0 \
-                        else ("mpf-y", "+" + fmt_num(x["diff"]))
-                    body.append(f"<tr><td>{escape(x['customer_sku_name'])}</td>"
-                                f"<td style='text-align:right'>{'' if ind is None else fmt_num(ind)}</td>"
-                                f"<td style='text-align:right'>{'' if po_q is None else fmt_num(po_q)}</td>"
-                                f"<td><span class='mpf-c {state[0]}'>{state[1]}</span></td></tr>")
-                st.markdown("<table class='mpf-t'><tr><th>Item</th><th style='text-align:right'>Indent</th>"
-                            "<th style='text-align:right'>PO qty</th><th></th></tr>" + "".join(body)
-                            + "</table>", unsafe_allow_html=True)
+                me = r["iid"] == indent_id
+                res = _result(r["rows"]) if r.get("rows") is not None and (me or r["qty"]) \
+                    else f"<span class='mpf-c mpf-r'>{escape(r['why'])}</span>"
+                body.append(f"<tr class='{'mpf-me' if me else ''}'><td><b>{escape(r['store'] or '—')}</b>"
+                            + (" <span class='mpf-c mpf-n'>this indent · map below</span>" if me else "")
+                            + f"</td><td>{escape(r['iid'] or '—')}</td><td>{escape(r['po'].po_number or '—')}</td>"
+                            f"<td style='text-align:right'>{fmt_num(r['po'].total_qty)}</td><td>{res}</td></tr>")
+            st.markdown("<table class='mpf-t'><tr><th>Warehouse</th><th>Indent</th><th>PO no.</th>"
+                        "<th style='text-align:right'>PO qty</th><th>Compared with the indent</th></tr>"
+                        + "".join(body) + "</table>", unsafe_allow_html=True)
+            if any(r["qty"] for r in others):
+                st.markdown("<div class='po-h' style='margin-top:.5rem'>Add these POs too (untick to leave one for "
+                            "later) · open a warehouse below to check its names</div>", unsafe_allow_html=True)
+                cols = st.columns(max(len(others), 1))
+                for c_, r in zip(cols, others):
+                    r["use"] = c_.checkbox(f"{r['store']} · {r['iid']}", value=bool(r["qty"]),
+                                           disabled=not r["qty"],
+                                           key=f"mpf_{indent_id}_{st.session_state.get(OPENED, 0)}_{r['page']}")
     return {"mine": mine, "page": page, "others": rows if mine is not None else []}
 
 
@@ -685,6 +683,7 @@ def _save_other(r: dict, file_name: str, user: User, and_freeze: bool) -> tuple[
     qty = dict(r["qty"])
     try:
         backend = get_backend()
+        _learn(r.get("learned") or [])
         qty, _ = _name_new_items(backend, snap, qty, user)
         if and_freeze:       # 10 Dec rule: from a file, items not on it are 0
             for x in snap.lines:
@@ -1109,7 +1108,7 @@ def _pick_extra(ms: dict, k: int, key: str) -> None:
 
 
 def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: dict,
-                 place_known: bool = False) -> tuple[dict, list[dict], dict]:
+                 place_known: bool = False, compact: bool = False) -> tuple[dict, list[dict], dict]:
     """14 Dec (user-approved previews): after Upload File the indent's items keep their names and each shows the
     PO name matched to it ('Name in the PO': a list of the PO's lines of that fruit, the closest first, and
     'Not on this PO') with the PO qty in its yellow box, editable. Yellow name = a guess to check. A PO line with
@@ -1139,12 +1138,15 @@ def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: d
            + f" · {len(on_row) - to_check} matched by name"
            + (f", **{to_check} to check (yellow)**" if to_check else "")
            + (f", **{len(extras)} not in this indent**" if extras else ""))
-    (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
-    _date_note(read, h)
-    store = po_reader.store_hint(po_number, config.po_store_prefixes())
-    if store and store.strip().casefold() != h.store.strip().casefold():
-        st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
-    st.markdown("**Quantities on this PO** · from the file: check the yellow names, change any qty that is wrong")
+    if compact:   # 28 Dec: another warehouse's page of a multi-PO file, mapped inside the overview
+        st.caption(msg.replace("**", "") + " · check the yellow names, change any qty that is wrong")
+    else:
+        (st.success if ok else st.warning)(msg + ("" if ok else "\n\n" + "\n".join(f"- {c}" for c in read.checks)))
+        _date_note(read, h)
+        store = po_reader.store_hint(po_number, config.po_store_prefixes())
+        if store and store.strip().casefold() != h.store.strip().casefold():
+            st.error(f"PO number {po_number} looks like **{store}**, but this indent is for **{h.store}**.")
+        st.markdown("**Quantities on this PO** · from the file: check the yellow names, change any qty that is wrong")
     st.markdown(PO_QTY_CSS + PO_NAME_CSS, unsafe_allow_html=True)
     opened = st.session_state.get(OPENED, 0)
     tag = f"{indent_id}_{opened}_{abs(hash(ms['sig'])) % 100000}"
