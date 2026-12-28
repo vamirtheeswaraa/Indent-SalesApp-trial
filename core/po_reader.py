@@ -185,6 +185,30 @@ def read_pdf(data: bytes) -> POReadResult:
     return res
 
 
+def read_pdf_pos(data: bytes) -> list[POReadResult]:
+    """28 Dec (user): one file holding several POs, one per page (Amazon Mumbai's "VC PackingSlip": LMH7, LTH1,
+    LMH6). Each page that prints its own PO number starts a PO; a page without one continues the PO before it.
+    Each result has that PO's lines, number and text (the address names the warehouse). One PO = a list of one."""
+    import pdfplumber
+    out: list[POReadResult] = []
+    try:
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            for page in pdf.pages:
+                text = page.extract_text() or ""
+                lines = []
+                for t in page.extract_tables():
+                    lines += _table_lines(t)
+                no = _po_number(text)
+                if out and (not no or no == out[-1].po_number):
+                    out[-1].lines += lines
+                    out[-1].text += "\n" + text
+                    continue
+                out.append(POReadResult(lines=lines, po_number=no, text=text, has_text=bool(text.strip())))
+    except Exception:  # noqa: BLE001 - a broken PDF: read as one PO elsewhere
+        return []
+    return out
+
+
 # ------------------------------------------------------------------ matching
 
 def _pack(text: str) -> str:

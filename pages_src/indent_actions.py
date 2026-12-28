@@ -11,7 +11,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from core import alerts, config, indents, mailer, po_reader, pricing, who
+from core import alerts, config, indents, mailer, multi_po_file, po_reader, pricing, who
 from core.masters import load_masters
 from core.auth import User
 from core.models import fmt_num, fmt_q
@@ -205,6 +205,17 @@ def _po_dialog(indent_id: str, user: User) -> None:
     is_pdf, is_sheet = ext == "pdf", ext in ("xlsx", "xls", "csv")
     read = (_read(file_bytes) if is_pdf else _read_sheet(file_bytes, ext, cur.header.store)) \
         if file_bytes and (is_pdf or is_sheet) else None
+    multi_file = None          # 28 Dec (user): one file, a PO per page, each on its own indent (Amazon Mumbai)
+    if (read is not None and is_pdf and window and not swap and not replacing
+            and multi_po_file.on(cur.header.city, cur.header.customer)):
+        pos = _read_pos(file_bytes)
+        if len(pos) > 1:
+            multi_file = _multi_overview(cur, pos, indent_id)
+            read = multi_file["mine"] or po_reader.POReadResult(
+                lines=[], checks=[f"No page of this file is for {cur.header.store}: type the quantities, or open "
+                                  "the Upload PO of an indent named above."])
+            if multi_file["mine"] is not None:
+                file_name = f"{file_name} · page {multi_file['page']}"
     if file_bytes and not (is_pdf or is_sheet):
         with st.expander("The screenshot", expanded=False):
             st.image(file_bytes, width=360)
@@ -334,9 +345,12 @@ def _po_dialog(indent_id: str, user: User) -> None:
             st.caption(f"{len(missing)} item(s) have no PO qty yet. **Add PO** keeps them waiting for the next PO. "
                        + ("**Add and freeze** sets them to 0 (not in the file)." if from_file else
                           "To freeze, type **0** for an item that is not coming."))
-        add = b[0].button(label, icon=":material/upload_file:", width="stretch", key=f"po_add_{indent_id}")
-        and_freeze = b[1].button("Add and freeze", icon=":material/lock:", type="primary", width="stretch",
-                                 key=f"po_addfz_{indent_id}")
+        others = [o for o in (multi_file or {}).get("others", []) if o["use"]]
+        n_all = len(others) + 1
+        add = b[0].button(f"Add {n_all} POs" if others else label, icon=":material/upload_file:", width="stretch",
+                          key=f"po_add_{indent_id}")
+        and_freeze = b[1].button(f"Add and freeze all {n_all}" if others else "Add and freeze", icon=":material/lock:",
+                                 type="primary", width="stretch", key=f"po_addfz_{indent_id}")
         if add or and_freeze:
             zero_fill = bool(this_po) and info["pos"] > 0 and all(v == 0 for v in this_po.values())
             errs = po_errors(freeze=bool(and_freeze), only_freeze=only_freeze, has_number=bool(po_number.strip()),
@@ -422,6 +436,9 @@ def _po_dialog(indent_id: str, user: User) -> None:
             with st.spinner("E-mailing the SO / PO…" if mail_on else "Saving…"):
                 sent, mail_msg = mailer.send_so_mail(snap, file_name, file_bytes, user.email,
                                                      po_number=po_number.strip(), po_qty=this_po)
+        for o in (multi_file or {}).get("others", []) if multi_file else []:
+            if o["use"]:
+                common.flash(*_save_other(o, file_name.rsplit(" · page ", 1)[0], user, bool(and_freeze)))
         _clear_po_state(indent_id)
         _close()
         what = f"PO {po_number or file_name}"
@@ -515,6 +532,164 @@ def _date_note(read, h) -> None:
 @st.cache_data(show_spinner="Reading the PO…", max_entries=20)
 def _read(data: bytes):
     return po_reader.read_pdf(data)
+
+
+@st.cache_data(show_spinner="Reading the PO…", max_entries=20)
+def _read_pos(data: bytes):
+    return po_reader.read_pdf_pos(data)
+
+
+MULTI_CSS = """<style>
+.mpf-t{width:100%;border-collapse:collapse;font-size:.88rem}.mpf-t th{text-align:left;color:#666;font-weight:500;
+padding:.3rem .4rem;border-bottom:1px solid #ddd}.mpf-t td{padding:.3rem .4rem;border-bottom:1px solid #eee}
+.mpf-me{background:#EAF2FD}.mpf-c{border-radius:6px;padding:.05rem .45rem;font-size:.8rem;white-space:nowrap;
+display:inline-block;margin:.05rem .1rem}.mpf-g{background:#d8f0d8;color:#1d5a1d}.mpf-r{background:#F8C9C9;color:#7a1f1f}
+.mpf-o{background:#FFD3A1;color:#6b3a00}.mpf-y{background:#FFE89A;color:#5a4400}.mpf-n{background:#eee;color:#444}
+</style>"""
+
+
+def _po_plan(snap, po) -> tuple[dict, list[dict], int]:
+    """One page laid on its indent, as the PO window lays a file on the indent it is opened from: PO qty per
+    indent item (a PO line with no item = a new line in our style), the compare rows, lines to check."""
+    h = snap.header
+    try:
+        m = load_masters()
+    except Exception:  # noqa: BLE001
+        m = None
+
+    def parent_of(name: str) -> str:
+        return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
+    got = match_lines(snap.lines, po.lines, _candidates(snap), _item_map(h.customer), parent_of)
+    qty: dict[str, float] = {}
+    check = 0
+    for e in got:
+        name = snap.lines[e["at"]].customer_sku_name if e["at"] is not None else (e["known"] or _our(e["name"]))
+        qty[name] = qty.get(name, 0.0) + float(e["qty"] or 0)
+        check += e["at"] is not None and e["how"] != "sure"
+    return qty, indents.po_vs_indent(snap.lines, {"qty": qty}, customer=h.customer), check
+
+
+def _chips(rows: list[dict], check: int) -> str:
+    low = sum(1 for r in rows if r["indent_qty"] is not None and r["po_qty"] is not None and r["diff"] < -1e-9)
+    high = sum(1 for r in rows if r["indent_qty"] is not None and r["po_qty"] is not None and r["diff"] > 1e-9)
+    gone = sum(1 for r in rows if r["indent_qty"] and r["po_qty"] is None)
+    new = sum(1 for r in rows if r["indent_qty"] is None)
+    out = [f"<span class='mpf-c mpf-r'>{n} {t}</span>" for n, t in ((low, "lower"), (gone, "not on PO")) if n]
+    out += [f"<span class='mpf-c mpf-y'>{high} higher</span>"] if high else []
+    out += [f"<span class='mpf-c mpf-o'>{new} not on indent</span>"] if new else []
+    out += [f"<span class='mpf-c mpf-y'>{check} name(s) to check</span>"] if check else []
+    return " ".join(out) or "<span class='mpf-c mpf-g'>Match</span>"
+
+
+def _multi_overview(cur, pos: list, indent_id: str) -> dict:
+    """28 Dec (user-approved preview): the file's POs, one row per page: warehouse read from the page, our
+    indent of that delivery point on this indent's day, PO qty and how it compares. This indent's page is
+    laid out below as usual; every other page can be ticked to be added with it (Add N POs / Add and freeze all)."""
+    h = cur.header
+    try:
+        stores = load_masters().stores_for(h.city, h.customer)
+    except Exception:  # noqa: BLE001
+        stores = []
+    df = indents.read_lines()
+    now = indents.current_rows(df)
+    po_tab = indents.read_po_freeze()
+    mine, page, others, rows = None, 0, [], []
+    for k, po in enumerate(pos, start=1):
+        store = multi_po_file.site_store(po.text, stores)
+        iid = multi_po_file.find_indent(now, h.city, h.customer, store, h.delivery_date) if store else ""
+        snap = indents.snapshot(df, iid) if iid else None
+        r = {"page": k, "po": po, "store": store, "iid": iid, "snap": snap, "use": False, "why": "", "qty": {}}
+        if iid == indent_id:
+            mine, page = po, k
+            r["why"] = "this indent"
+        elif not store:
+            r["why"] = "warehouse not found on the page"
+        elif snap is None:
+            r["why"] = f"no indent for {store} on this day"
+        else:
+            info = indents.po_info(po_tab, iid)
+            open_ = snap.status in WAITING_FOR_PO or indents.can_add_po(snap.header.customer, snap.status, info, iid)
+            dup = indents.po_duplicate(po_tab, iid, po.po_number) if po.po_number else ""
+            if not open_:
+                r["why"] = f"{iid} is {snap.status.lower()}"
+            elif dup:
+                r["why"] = "PO already added"
+            else:
+                _strip(snap)
+                r["qty"], r["rows"], r["check"] = _po_plan(snap, po)
+        rows.append(r)
+    st.markdown(MULTI_CSS, unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown(f"**This file has {len(pos)} POs, one per warehouse.** Each page goes to the indent of its own "
+                    f"delivery point for {h.delivery_date}. Untick a page to leave that indent for later.")
+        w = [0.5, 0.6, 1.4, 2.6, 1.3, 0.9, 2.6]
+        for c_, t in zip(st.columns(w), ("Use", "Page", "PO no.", "Delivery point", "Indent", "PO qty", "vs indent")):
+            c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+        for r in rows:
+            c = st.columns(w, vertical_alignment="center")
+            ready = bool(r["qty"])
+            if r["iid"] == indent_id:
+                c[0].checkbox("Use", value=True, disabled=True, key=f"mpf_me_{indent_id}_{r['page']}",
+                              label_visibility="collapsed")
+            else:
+                r["use"] = c[0].checkbox("Use", value=ready, disabled=not ready, label_visibility="collapsed",
+                                         key=f"mpf_{indent_id}_{st.session_state.get(OPENED, 0)}_{r['page']}")
+            c[1].markdown(f"<div class='po-c'>{r['page']}</div>", unsafe_allow_html=True)
+            c[2].markdown(f"<div class='po-c'>{escape(r['po'].po_number or '—')}</div>", unsafe_allow_html=True)
+            c[3].markdown(f"<div class='po-c'>{escape(r['store'] or '—')}</div>", unsafe_allow_html=True)
+            c[4].markdown(f"<div class='po-c'>{escape(r['iid'] or '—')}"
+                          + (" <span class='po-h'>(this one)</span>" if r["iid"] == indent_id else "") + "</div>",
+                          unsafe_allow_html=True)
+            c[5].markdown(f"<div class='po-r'>{fmt_num(r['po'].total_qty)}</div>", unsafe_allow_html=True)
+            if ready:
+                c[6].markdown(_chips(r["rows"], r["check"]), unsafe_allow_html=True)
+            elif r["iid"] == indent_id:
+                c[6].markdown("<span class='mpf-c mpf-n'>below</span>", unsafe_allow_html=True)
+            else:
+                c[6].markdown(f"<span class='mpf-c mpf-r'>{escape(r['why'])}</span>", unsafe_allow_html=True)
+        for r in rows:
+            if not r["qty"]:
+                continue
+            with st.expander(f"Page {r['page']} · {r['store']} · {r['iid']} · PO {r['po'].po_number}"):
+                body = []
+                for x in r["rows"]:
+                    ind, po_q = x["indent_qty"], x["po_qty"]
+                    state = ("mpf-o", "Not on indent") if ind is None else ("mpf-r", "Not on PO") if po_q is None \
+                        else ("mpf-g", "Match") if x["ok"] else ("mpf-r", fmt_num(x["diff"])) if x["diff"] < 0 \
+                        else ("mpf-y", "+" + fmt_num(x["diff"]))
+                    body.append(f"<tr><td>{escape(x['customer_sku_name'])}</td>"
+                                f"<td style='text-align:right'>{'' if ind is None else fmt_num(ind)}</td>"
+                                f"<td style='text-align:right'>{'' if po_q is None else fmt_num(po_q)}</td>"
+                                f"<td><span class='mpf-c {state[0]}'>{state[1]}</span></td></tr>")
+                st.markdown("<table class='mpf-t'><tr><th>Item</th><th style='text-align:right'>Indent</th>"
+                            "<th style='text-align:right'>PO qty</th><th>Status</th></tr>" + "".join(body)
+                            + "</table>", unsafe_allow_html=True)
+                if r["check"]:
+                    st.caption(f"{r['check']} PO name(s) were put on an item by a close name: open {r['iid']}'s own "
+                               "Upload PO to change a match, or untick this page.")
+    return {"mine": mine, "page": page, "others": rows if mine is not None else []}
+
+
+def _save_other(r: dict, file_name: str, user: User, and_freeze: bool) -> tuple[str, str]:
+    """Add one page of a multi-PO file to its own indent (as Add PO / Add and freeze would there)."""
+    iid, snap, po = r["iid"], r["snap"], r["po"]
+    qty = dict(r["qty"])
+    try:
+        backend = get_backend()
+        qty, _ = _name_new_items(backend, snap, qty, user)
+        if and_freeze:       # 10 Dec rule: from a file, items not on it are 0
+            for x in snap.lines:
+                qty.setdefault(x.customer_sku_name, 0.0)
+        indents.freeze(iid, snap.version, f"{file_name} · page {r['page']}", user.email, po_qty=qty,
+                       po_number=po.po_number, po_has_extra=any(k not in {x.customer_sku_name for x in snap.lines}
+                                                                for k in qty))
+        if and_freeze:
+            now = indents.snapshot(indents.read_lines(fresh=True), iid) or snap
+            indents.end_pos(iid, now.version, user.email)
+        alerts.after_po(snap, qty, True)
+    except SheetError as e:
+        return "warning", f"{iid}: PO {po.po_number} (page {r['page']}) NOT saved: {e}"
+    return "success", f"{iid}: PO {po.po_number} (page {r['page']}) added" + (" and frozen." if and_freeze else ".")
 
 
 @st.cache_data(show_spinner="Reading the PO…", max_entries=20)
