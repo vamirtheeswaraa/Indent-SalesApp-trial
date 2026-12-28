@@ -1932,3 +1932,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 - The "Bulk download (owner)" box is gone from **All indents** and **Upload PO** (nobody used it); `pages_src/bulk_download.py`
   and its test are deleted. Nothing else on the two pages changes.
+
+### 28 Dec (user-approved preview, TRIAL only until the user says so): Inventory Taken list in the Production sheet look
+
+- **Inventory Taken (Pre Prod)**, the day's list (`prod_v3._saved`, `SAVED_CSS`): no more `st.data_editor`; one row of cells per line with the
+  Production sheet's green head. The only box to type in is yellow (**Returned full boxes**, vendor lots only, never more than taken);
+  net boxes and kg follow at once, **Save changes** writes them. **Delete** = a red button per row, asked once (Yes, delete / Keep)
+  because the line is already saved. Phone: one card per line. What is written to PreProd_V3 is unchanged (`v3.change_lines`).

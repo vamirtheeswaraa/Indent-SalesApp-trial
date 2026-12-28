@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pandas as pd
+from html import escape
+
 import streamlit as st
 
 from core import config, mapping_sheet, masters
@@ -355,7 +357,55 @@ def _add_foot(entry: dict, facs, k: str, user: User, clear: list[str]) -> None:
         st.rerun(scope="fragment")
 
 
+SAVED_CSS = """<style>
+.st-key-v3s {border:1px solid #cfd8c4; border-radius:12px; overflow:hidden; gap:0 !important; background:#fff;
+ box-shadow:0 1px 3px rgba(31,107,74,.10);}
+.st-key-v3s [data-testid="stHorizontalBlock"] {gap:0 !important; align-items:stretch !important;}
+.st-key-v3s [data-testid="stVerticalBlock"] {gap:0 !important;}
+.st-key-v3s [data-testid="stColumn"] {padding:0 10px; min-width:0 !important; border-left:1px solid #e9ece4; display:flex;
+ flex-direction:column; justify-content:center; min-height:50px;}
+.st-key-v3s [data-testid="stColumn"]:first-child {border-left:0;}
+.st-key-v3s [data-testid="stMarkdownContainer"] {margin:0 !important;} .st-key-v3s [data-testid="stMarkdownContainer"] p {margin:0;}
+.st-key-v3s_head {background:#EAF3DE;} .st-key-v3s_head [data-testid="stColumn"] {border-left-color:#cfd8c4; min-height:46px; padding-top:7px; padding-bottom:7px;}
+.v3s-h {color:#27500A; font-weight:600; font-size:.88rem; line-height:1.2;} .v3s-h.e {color:#7A5B00;}
+[class*="st-key-v3s_row_"] {border-top:1px solid #e9ece4;} [class*="st-key-v3s_row_"]:hover {background:#FAFCF7;}
+[class*="st-key-v3s_row_ask"] {background:#FFF5F5 !important;}
+.v3s-c {font-size:.92rem; color:#1f1f1f; line-height:1.25; overflow-wrap:anywhere;} .v3s-c.b {font-weight:700;} .v3s-c.m {color:#a9ada5;}
+.v3s-c.s {font-size:.8rem; color:#5f6b64; margin-top:1px;} .v3s-c.n {color:#1F6B4A; font-weight:800;}
+.v3s-c.r {color:#A32D2D; font-weight:700;} .v3s-c .v3-tag {margin:0; white-space:nowrap;} .v3s-l {display:none;}
+.st-key-v3s [data-testid="stNumberInputContainer"] {background:#FFF8DC !important; border:1px solid #E8C95A !important;
+ border-radius:8px !important; height:36px !important; min-height:36px !important;}
+.st-key-v3s [data-testid="stNumberInputContainer"] input {background:#FFF8DC !important; font-weight:700; text-align:center;}
+.st-key-v3s [data-testid="stNumberInputContainer"] button, .st-key-v3s [data-testid="InputInstructions"] {display:none !important;}
+.st-key-v3s [data-testid="stNumberInputContainer"]:focus-within {box-shadow:0 0 0 3px #FBEFC0; border-color:#C99A17 !important;}
+[class*="st-key-v3s_del_"] button {background:#FDECEC !important; border:1px solid #E8A0A0 !important; color:#A32D2D !important;
+ border-radius:8px !important; min-height:36px !important; height:36px !important; padding:0 6px !important; white-space:nowrap;}
+[class*="st-key-v3s_yes_"] button {background:#A32D2D !important; border-color:#A32D2D !important; color:#fff !important;}
+[class*="st-key-v3s_yes_"] button, [class*="st-key-v3s_no_"] button {border-radius:8px !important; min-height:30px !important;
+ height:30px !important; padding:0 6px !important; margin:2px 0; white-space:nowrap;}
+.st-key-v3e_undo button {height:40px !important; min-height:40px !important; border-radius:10px !important;}
+.v3s-key {display:inline-block; width:14px; height:14px; border-radius:4px; background:#FFF8DC; border:1px solid #E8C95A;
+ vertical-align:-2px; margin-right:5px;}
+@media (max-width:640px) {
+ .st-key-v3s {border:0; box-shadow:none; border-radius:0; overflow:visible; gap:.7rem !important;} .st-key-v3s_head {display:none !important;}
+ [class*="st-key-v3s_row_"] {border:1px solid #cfd8c4; border-radius:14px; padding:.7rem .8rem .8rem;}
+ .st-key-v3s [data-testid="stHorizontalBlock"] {flex-wrap:wrap !important; gap:.5rem 0 !important;}
+ .st-key-v3s [data-testid="stColumn"] {border:0; padding:0; min-height:0; flex:0 0 33.33% !important; width:33.33% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(1) {display:none;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(2) {flex-basis:32% !important; width:32% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(3) {flex-basis:68% !important; width:68% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(9) {flex-basis:62% !important; width:62% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:38% !important; width:38% !important; justify-content:flex-end;}
+ .v3s-l {display:block; font-size:.74rem; color:#6b756f; margin-bottom:2px;}
+ .st-key-v3s [data-testid="stNumberInputContainer"] {margin-right:.6rem;}
+}
+</style>"""
+
+
 def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
+    """28 Dec (user): the day's list drawn like the Production sheet (green head); the only box to type in is yellow, as
+    on Create indent; Delete = a red button per line, asked once because the line is already saved."""
+    st.markdown(SAVED_CSS, unsafe_allow_html=True)
     st.markdown(f"#### {day.strftime('%d/%b/%y')} - Total Production Items Taken · {len(rows)}"
                 f"{' · ' + fac if fac else ''}")
     if not rows:
@@ -363,68 +413,91 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
         return
     order = {t: i for i, t in enumerate(v3.TYPES)}
     rows = sorted(rows, key=lambda r: (order.get(v3._t(r.get("stock_type")), 9), str(r.get("saved_at") or "")))
-    RB, DEL = "Returned full boxes ✎", "Delete"
-    df = pd.DataFrame({
-        "No": [str(i) for i in range(1, len(rows) + 1)],
-        "Type": [v3.SHORT.get(v3._t(r.get("stock_type")), "") for r in rows],
-        "Fruit": [v3._t(r.get("parent_sku")) for r in rows],
-        "Facility": [v3._t(r.get("facility")) for r in rows],
-        "What": [(" · ".join(x for x in (v3._t(r.get("origin")), v3._t(r.get("variety")), v3._t(r.get("size")),
-                                          v3._t(r.get("brand"))) if x))
-                 if v3._t(r.get("stock_type")) == v3.VENDOR else f"{v3._t(r.get('cux_pack'))} packs" for r in rows],
-        "Boxes taken": [f"{v3.num(r.get('boxes_moved')):g}" if v3._t(r.get("stock_type")) == v3.VENDOR else "–"
-                        for r in rows],
-        RB: [(v3.num(r.get("returned_boxes")) or None) if v3._t(r.get("stock_type")) == v3.VENDOR else None
-             for r in rows],
-        "Net boxes": [f"{v3.net_boxes(r):g}" if v3._t(r.get("stock_type")) == v3.VENDOR else "–" for r in rows],
-        "Qty": [f"{v3.net_boxes(r) * v3.num(r.get('box_kg')):,.4g} kg" if v3._t(r.get("stock_type")) == v3.VENDOR
-                else v3.describe(r).split(" · ", 2)[-1] for r in rows],
-        "Table": [v3._t(r.get("table_no")) for r in rows],
-        "Executive": [v3._t(r.get("executive")) for r in rows],
-        DEL: [False] * len(rows)})
-    nonce = st.session_state.get("v3e_saved_n", 0)
-    out = st.data_editor(df, hide_index=True, width="stretch", num_rows="fixed",
-                         key=f"v3e_saved_{day}_{city}_{fac}_{nonce}",
-                         disabled=[c for c in df.columns if c not in (RB, DEL)],
-                         column_config={RB: st.column_config.NumberColumn(RB, min_value=0, step=1, format="%d"),
-                                        DEL: st.column_config.CheckboxColumn(DEL)})
-    st.caption("Vendor lots: type the **full boxes that went back untouched** (10 taken, 3 untouched → 3). Net boxes "
-               "= taken − returned; the kg and the sum check use the net. Tick **Delete** to take a line out.")
-    changes, bad = {}, []
-    for i, r in enumerate(rows):
-        eid = v3._t(r.get("entry_id"))
-        ch = {}
-        if bool(out[DEL].iloc[i]):
-            ch["deleted"] = "yes"
-        if v3._t(r.get("stock_type")) == v3.VENDOR:
-            new = v3.num(out[RB].iloc[i])
-            if new != v3.num(r.get("returned_boxes")):
-                if new > v3.num(r.get("boxes_moved")):
-                    bad.append(i + 1)
-                else:
-                    ch["returned_boxes"] = int(new) if float(new).is_integer() else new
-        elif v3.num(out[RB].iloc[i]):
-            bad.append(i + 1)
-        if ch:
-            changes[eid] = ch
+    st.markdown("<div class='pa-sub'><span class='v3s-key'></span>Yellow = type here: full boxes that went back "
+                "untouched. Net boxes and kg follow.</div>", unsafe_allow_html=True)
+    s = st.session_state
+    nonce, ask = s.get("v3e_saved_n", 0), s.get("v3e_ask", "")
+    w = [.4, 1.05, 2.5, 1.7, .8, 1.15, .75, 1.5, 1.35, 1.1]
+    heads = ["#", "Type", "Item", "Facility", "Boxes taken", "Returned full boxes ✏️", "Net boxes", "Qty",
+             "Executive · table", "Delete"]
+    changes: dict[str, dict] = {}
+    bad: list[int] = []
+
+    def cell(col, text, css="", label="", sub=""):
+        col.markdown(f"<div class='v3s-l'>{label}</div><div class='v3s-c {css}'>{text}</div>"
+                     + (f"<div class='v3s-c s'>{sub}</div>" if sub else ""), unsafe_allow_html=True)
+
+    with st.container(key="v3s"):
+        with st.container(key="v3s_head"):
+            for col, h in zip(st.columns(w, vertical_alignment="center"), heads):
+                col.markdown(f"<div class='v3s-h{' e' if '✏️' in h else ''}'>{h}</div>", unsafe_allow_html=True)
+        for i, r in enumerate(rows, start=1):
+            eid, stock = v3._t(r.get("entry_id")), v3._t(r.get("stock_type"))
+            vendor = stock == v3.VENDOR
+            c = st.container(key=f"v3s_row_{'ask_' if eid == ask else ''}{i}").columns(w, vertical_alignment="center")
+            cell(c[0], i, "m")
+            cell(c[1], _tag(stock))
+            what = " · ".join(x for x in (v3._t(r.get("origin")), v3._t(r.get("variety")), v3._t(r.get("size")),
+                                          v3._t(r.get("brand"))) if x) if vendor else f"{v3._t(r.get('cux_pack'))} packs"
+            cell(c[2], escape(v3._t(r.get("parent_sku"))), "b", "", escape(what))
+            cell(c[3], escape(v3._t(r.get("facility"))), "", "Facility")
+            if vendor:
+                taken, had = v3.num(r.get("boxes_moved")), v3.num(r.get("returned_boxes"))
+                cell(c[4], f"{taken:g}", "b", "Boxes taken")
+                c[5].markdown("<div class='v3s-l'>Returned full ✏️</div>", unsafe_allow_html=True)
+                k = f"v3s_rb_{nonce}_{eid}_{had:g}"      # a value saved by someone else = a fresh box, never an old one
+                if k not in s:
+                    s[k] = int(had) or None              # set here (not value=) so that emptying the box means 0
+                back = c[5].number_input("Returned full boxes", min_value=0, step=1,
+                                         placeholder="0", value=None, key=k, label_visibility="collapsed") or 0
+                if back > taken:
+                    bad.append(i)
+                    c[5].markdown(f"<div class='v3s-c s r'>Only {taken:g} taken</div>", unsafe_allow_html=True)
+                    back = had
+                net = taken - back
+                if back != had:
+                    changes[eid] = {"returned_boxes": back}
+                cell(c[6], f"{net:g}", "n" if back else "b", "Net boxes")
+                cell(c[7], f"{net * v3.num(r.get('box_kg')):,.4g} kg", "n" if back else "", "Qty")
+            else:
+                cell(c[4], "–", "m", "Boxes taken")
+                cell(c[5], "–", "m", "Returned full")
+                cell(c[6], "–", "m", "Net boxes")
+                cell(c[7], escape(v3.describe(r).split(" · ", 2)[-1]), "", "Qty")
+            cell(c[8], escape(v3._t(r.get("executive"))), "", "Executive · table", f"Table {escape(v3._t(r.get('table_no')))}")
+            if eid != ask:
+                if c[9].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
+                    s["v3e_ask"] = eid
+                    st.rerun(scope="fragment")
+            else:
+                if c[9].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
+                    try:
+                        v3.change_lines(get_backend(), {eid: {"deleted": "yes"}}, user.email)
+                    except SheetError as e:
+                        st.error(f"Not deleted: {e}")
+                        return
+                    s["v3e_added"] = [x for x in s.get("v3e_added", []) if x["entry_id"] != eid]
+                    s["v3e_ask"] = ""
+                    st.rerun()
+                if c[9].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
+                    s["v3e_ask"] = ""
+                    st.rerun(scope="fragment")
     if bad:
-        st.warning(f"No {', '.join(map(str, bad))}: returned boxes only on vendor lots, and never more than taken.")
-    if changes:
+        st.warning(f"No {', '.join(map(str, bad))}: returned boxes can't be more than the boxes taken.")
+    if changes or bad:
         c = st.columns([1.2, 1, 3])
-        if c[0].button(f"Save changes · {len(changes)}", type="primary", key="v3e_save", disabled=bool(bad),
-                       width="stretch"):
+        with c[0].container(key="v3_add"):
+            save = st.button(f"Save changes · {len(changes)}", key="v3e_save", width="stretch", disabled=bool(bad))
+        if save:
             try:
                 v3.change_lines(get_backend(), changes, user.email)
             except SheetError as e:
                 st.error(f"Not saved: {e}")
                 return
-            gone = {e for e, ch in changes.items() if ch.get("deleted")}
-            st.session_state["v3e_added"] = [r for r in st.session_state.get("v3e_added", [])
-                                             if r["entry_id"] not in gone]
-            st.session_state["v3e_saved_n"] = nonce + 1
+            s["v3e_saved_n"] = nonce + 1
             st.rerun()
         if c[1].button("Undo", key="v3e_undo", width="stretch"):
-            st.session_state["v3e_saved_n"] = nonce + 1
+            s["v3e_saved_n"] = nonce + 1
             st.rerun()
 
 
