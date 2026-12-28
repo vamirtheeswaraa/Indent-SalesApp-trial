@@ -53,7 +53,7 @@ CSS = """<style>
 .st-key-v3_top [data-testid="stSelectbox"] svg {fill:#fff !important;}
 [class*="st-key-v3c_"] {border:1px solid #E3E8F0; border-radius:14px; padding:10px 12px; background:#fff;}
 [class*="st-key-v3c_on_"] {border:2px solid #2563EB;}
-.st-key-v3_add button, [class*="st-key-v3sub_"] button {background:#1F6B4A !important; border-color:#1F6B4A !important;
+.st-key-v3_add button, .st-key-v3_save button, [class*="st-key-v3sub_"] button {background:#1F6B4A !important; border-color:#1F6B4A !important;
  color:#fff !important; font-weight:800;}
 .st-key-v3_type button[data-variant="segmented_control"][aria-checked="true"] {background:#1F6B4A !important;
  border-radius:10px !important;
@@ -383,7 +383,7 @@ SAVED_CSS = """<style>
 [class*="st-key-v3s_yes_"] button {background:#A32D2D !important; border-color:#A32D2D !important; color:#fff !important;}
 [class*="st-key-v3s_yes_"] button, [class*="st-key-v3s_no_"] button {border-radius:8px !important; min-height:30px !important;
  height:30px !important; padding:0 6px !important; margin:2px 0; white-space:nowrap;}
-.st-key-v3e_undo button {height:40px !important; min-height:40px !important; border-radius:10px !important;}
+.st-key-v3_save button, .st-key-v3e_undo button {height:40px !important; min-height:40px !important; border-radius:10px !important;}
 .v3s-key {display:inline-block; width:14px; height:14px; border-radius:4px; background:#FFF8DC; border:1px solid #E8C95A;
  vertical-align:-2px; margin-right:5px;}
 @media (max-width:640px) {
@@ -486,7 +486,7 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
         st.warning(f"No {', '.join(map(str, bad))}: returned boxes can't be more than the boxes taken.")
     if changes or bad:
         c = st.columns([1.2, 1, 3])
-        with c[0].container(key="v3_add"):
+        with c[0].container(key="v3_save"):      # not "v3_add": that key is the open fruit's Add button
             save = st.button(f"Save changes · {len(changes)}", key="v3e_save", width="stretch", disabled=bool(bad))
         if save:
             try:
