@@ -682,6 +682,8 @@ text-align:center;white-space:nowrap;vertical-align:middle;font-variant-numeric:
 .sum-sheet .chip,.sum-c .chip{display:inline-block;padding:1px 9px;border-radius:999px;font-size:.8rem;line-height:19px;font-weight:500;white-space:nowrap}
 .sum-sheet .pill,.sum-c .pill{display:inline-block;min-width:54px;padding:1px 9px;border-radius:5px;font-weight:700;line-height:19px;text-align:center}
 .sum-sheet td.wrap{white-space:normal;min-width:104px;max-width:260px;text-align:left;font-size:.8rem;color:#4b554e;line-height:1.3;padding-top:3px !important;padding-bottom:3px !important}
+.sum-cust{display:flex;flex-wrap:wrap;gap:2px 18px;align-items:baseline;margin:.9rem 0 0;font-size:.86rem;color:#4b554e}
+.sum-cust>b{font-size:1.05rem;color:#1F6B4A} .sum-cust span b{color:#1f1f1f}
 .sum-cards{display:none}
 @media (max-width:640px){
 .sum-sheet .fz{position:static} .sum-sheet th.fz{position:sticky;left:auto !important;z-index:2}
@@ -885,30 +887,71 @@ def render_tracking(user: User) -> None:
         top[3].selectbox("Dispatch City", [city], key="t2_city_one", disabled=True)
     days = {d.date().isoformat() for d in pd.date_range(d1, d2)}
     label = d1.isoformat() if d1 == d2 else f"{d1.isoformat()}_to_{d2.isoformat()}"
-    t_cat, t_track, t_ret = st.tabs(["Category efficiency", "Production tracker", "Returns & MT Leftover"])
-    with t_cat:                            # 27 Dec (user): Category efficiency first
-        _category(lots, saved, days, city, label)
-    with t_track:
-        _tracker(lots, saved, days, city, label)
-    with t_ret:
-        _returns(days, city, label)
-
-
-def _returns(days: set[str], city: str, label: str) -> None:
-    """27 Dec (user): Returns and MT Ready Leftover lines of Inventory Taken (Pre Prod) / Production Detail, as in
-    the city's "Auto Returns" tab (vendor lots are on the Production tracker)."""
-    from datetime import datetime, timedelta
-    from core import prod_v3
-    from core import auto_style as sty
     try:
-        rows = prod_v3.returns_rows(None, city)
+        packs = _pack_lines(days, city)
     except SheetError as e:
         common.sheet_error(e, "Could not load.")
         return
+    left, ret = packs[prod_v3.LEFTOVER], packs[prod_v3.RETURNS]
+    # 28 Dec (user): the overall view of all three types first, then each type on its own tab
+    tabs = st.tabs(["Category efficiency", "Unused Vendor Lots", "MT Leftover", "Returns"])
+    with tabs[0]:
+        st.markdown("#### Unused Vendor Lots")
+        _category(lots, saved, days, city, label)
+        _pack_overall("MT Leftover", left, "Left over", False)
+        _pack_overall("Returns", ret, "Came back", True)
+    with tabs[1]:
+        _tracker(lots, saved, days, city, label)
+    with tabs[2]:
+        _returns(left, "MT Leftover", label)
+    with tabs[3]:
+        _returns(ret, "Returns", label)
+
+
+def _pack_lines(days: set[str], city: str) -> dict[str, list]:
+    """The day's / range's Returns and MT Ready Leftover lines of the city, by type (deleted ones left out)."""
+    from core import prod_v3
+    from core import auto_style as sty
     want = {sty.serial(d, day_only=True) for d in days}
-    rows = [r for r in rows if r[0] in want and r[1] == city and r[15] != "Deleted"]
+    rows = [r for r in prod_v3.returns_rows(None, city) if r[0] in want and r[1] == city and r[15] != "Deleted"]
+    return {t: [r for r in rows if r[3] == t] for t in (prod_v3.LEFTOVER, prod_v3.RETURNS)}
+
+
+def _pack_overall(title: str, rows: list, qty: str, cust: bool) -> None:
+    """28 Dec (user): Returns / MT Leftover on the Category efficiency tab, one row per fruit."""
+    from html import escape
+    from core import prod_v3
+    st.markdown(f"#### {title}")
+    data = prod_v3.pack_category(rows)
+    if not data:
+        st.caption(f"No {title} for this date.")
+        return
+
+    def pc(v):
+        return "" if v is None else f"{round(v * 100)}%"
+    eff, show, cards = f"Category Efficiency % (MT / {qty.lower()})", [], []
+    for i, g in enumerate(data, start=1):
+        show.append({"No": str(i), "Fruit": g["Fruit"], **({"Customers": g["Customers"]} if cust else {}),
+                     "Packs clubbed": g["Packs clubbed"], "Packs": f"{g['Packs']:,.4g}", qty: g["Quantity"], eff: pc(g["eff"]),
+                     "GT Created %": pc(g["gt"]), "Dump %": pc(g["dump"]), "Status": g["Status"]})
+        cells = "".join(f"<div><small>{a}</small>{escape(b or '–')}</div>" for a, b in (
+            ("Packs", f"{g['Packs']:,.4g}"), (qty, g["Quantity"]), ("Packs clubbed", g["Packs clubbed"]), ("MT", pc(g["eff"])),
+            ("GT", pc(g["gt"])), ("Dump", pc(g["dump"]))))
+        cards.append(f"<div class='sum-c'><div class='hd'><div>{_chip_html(g['Fruit'], 'fruit')}</div>"
+                     f"{_pill(pc(g['eff']), _pct_band(pc(g['eff']))) if g['eff'] is not None else ''}</div><div class='gr'>{cells}</div>"
+                     f"<div class='ft'>{escape(' · '.join(x for x in (g['Customers'], g['Status']) if x))}</div></div>")
+    st.markdown(_sheet_html(pd.DataFrame(show), {"Fruit": "fruit"}, {eff: _pct_band}, left=("Fruit", "Customers", "Packs clubbed"),
+                            num=("Packs", qty), wrap=("Status",), cards="".join(cards)), unsafe_allow_html=True)
+
+
+def _returns(rows: list, title: str, label: str) -> None:
+    """The Returns or the MT Ready Leftover lines of Inventory Taken (Pre Prod) / Production Detail, as in the city's
+    "Auto Returns" tab, one tab each (28 Dec, user; vendor lots are on their own tab)."""
+    from datetime import datetime, timedelta
+    from core import prod_v3
+    ret = title == "Returns"
     if not rows:
-        st.info("No Returns or MT Ready Leftover for this date yet. They are entered on **Inventory Taken (Pre Prod)**.")
+        st.info(f"No {title} for this date yet. They are entered on **Inventory Taken (Pre Prod)**.")
         return
     df = pd.DataFrame(rows, columns=[h.replace("\n", " ") for h in prod_v3.RETURNS_HEAD])
 
@@ -924,20 +967,66 @@ def _returns(days: set[str], city: str, label: str) -> None:
         df[c] = df[c].map(lambda v: f"{round(v * 100)}%" if isinstance(v, (int, float)) else v)
     c = st.columns(4)
     c[0].metric("Lines", len(df))
-    c[1].metric("Returns", int((df["Production prod Classification"] == prod_v3.RETURNS).sum()))
-    c[2].metric("MT Leftover", int((df["Production prod Classification"] == prod_v3.LEFTOVER).sum()))
-    c[3].metric("Submitted", int((df["Status"] == "Submitted").sum()))
-    show = df.drop(columns=["City", "Entered at", "Entered by", "Last updated at", "Last updated by"])      # 28 Dec (user): who
+    for x, w in zip(c[1:], ("Submitted", "In process", "Not started")):
+        x.metric(w, int((df["Status"] == w).sum()))
+    show = df.drop(columns=["City", "Entered at", "Entered by", "Last updated at", "Last updated by",       # 28 Dec (user): who
+                            "Production prod Classification"]                                             # the tab says it
+                   + ([] if ret else ["Converted to other packs", "Customer Name", "Customer Delivery Point"]))
+    show = show.rename(columns={"Came back / left over": "Came back" if ret else "Left over"})
+    if ret:                                     # whose return it is, next to the fruit
+        for i, x in enumerate(("Customer Name", "Customer Delivery Point")):
+            show.insert(3 + i, x, show.pop(x))
     show = show.map(lambda v: f"{v:g}" if isinstance(v, float) else v)
     show.insert(0, "#", [str(i) for i in range(1, len(show) + 1)])
-    st.markdown(_sheet_html(show, {"Production Facility": "", "Production prod Classification": "type",
+    st.markdown(_sheet_html(show, {"Production Facility": "",
                                    "Parent SKU Name": "fruit", "Unit": "unit", "Status": "status"},
                             {"MT Efficiency %": _pct_band, "Sum 0 Check": _pct_sum},
-                            left=("Prod -Exec name", "Customer Name"),
+                            left=("Prod -Exec name", "Customer Name", "Customer Delivery Point"),
                             wrap=("Operations team Comments",), freeze={"#": 34, "Production Date": 96}),
                 unsafe_allow_html=True)
-    st.download_button("CSV", data=lambda: df.to_csv(index=False).encode(), file_name=f"Returns_{label}.csv",
-                       mime="text/csv", on_click="ignore", key="t2_ret_csv")
+    st.download_button("CSV", data=lambda: df.to_csv(index=False).encode(), file_name=f"{title.replace(' ', '_')}_{label}.csv",
+                       mime="text/csv", on_click="ignore", key=f"t2_ret_csv_{int(ret)}")
+    if ret:
+        _by_customer(rows)
+
+
+def _by_customer(rows: list) -> None:
+    """28 Dec (user): under the Returns list, one table per customer: what came back and how much of it was graded."""
+    from html import escape
+    from core import prod_v3
+
+    def n(v):
+        return f"{v:,.4g}" if v else "0"
+
+    def pc(v):
+        return "" if v is None else f"{round(v * 100)}%"
+
+    def band(v):                                  # all of it graded = green, part = amber, nothing yet = red
+        x = pr._f(str(v).replace("%", ""))
+        return BAND["green"] if x >= 97 else BAND["amber"] if x > 0 else BAND["red"]
+    st.markdown("#### Customer level")
+    st.caption("What each customer sent back and how much of it was graded. Graded = MT + GT + Dump.")
+    for c in prod_v3.customer_returns(rows):
+        def total(f):
+            return " + ".join(f"{n(t[f])} {u}" for u, t in c["tot"].items())
+        show, cards = [], []
+        for i, g in enumerate(c["items"], start=1):
+            mt = pc(g["mt"] / g["graded"]) if g["graded"] else ""
+            show.append({"No": str(i), "Delivery point": g["point"], "Fruit": g["fruit"], "Pack": g["pack"], "Packs": n(g["packs"]),
+                         "Came back": f"{n(g['back'])} {g['unit']}", "Graded": f"{n(g['graded'])} {g['unit']}", "Graded %": pc(g["pct"]),
+                         "MT": n(g["mt"]), "GT": n(g["gt"]), "Dump": n(g["dump"]), "MT % (of graded)": mt, "Status": g["status"]})
+            cells = "".join(f"<div><small>{a}</small>{escape(b or '–')}</div>" for a, b in (
+                ("Came back", f"{n(g['back'])} {g['unit']}"), ("Graded", f"{n(g['graded'])} {g['unit']}"), ("MT % of graded", mt),
+                ("MT", n(g["mt"])), ("GT", n(g["gt"])), ("Dump", n(g["dump"]))))
+            cards.append(f"<div class='sum-c'><div class='hd'><div>{_chip_html(g['fruit'], 'fruit')}<b>{escape(g['pack'])}</b></div>"
+                         f"{_pill(pc(g['pct']) + ' graded', band(pc(g['pct'])))}</div><div class='gr'>{cells}</div>"
+                         f"<div class='ft'>{escape(' · '.join(x for x in (g['point'], n(g['packs']) + ' packs', g['status']) if x))}</div></div>")
+        st.markdown(f"<div class='sum-cust'><b>{escape(c['customer'])}</b><span>Came back <b>{total('back')}</b></span>"
+                    f"<span>Graded <b>{total('graded')}</b></span><span>MT <b>{total('mt')}</b></span><span>GT <b>{total('gt')}</b></span>"
+                    f"<span>Dump <b>{total('dump')}</b></span></div>", unsafe_allow_html=True)
+        st.markdown(_sheet_html(pd.DataFrame(show), {"Fruit": "fruit", "Status": "status"}, {"Graded %": band, "MT % (of graded)": _pct_band},
+                                left=("Delivery point", "Fruit"), num=("Packs", "Came back", "Graded", "MT", "GT", "Dump"),
+                                cards="".join(cards)), unsafe_allow_html=True)
 
 
 def _category(lots, saved, days: set[str], city: str, label: str) -> None:

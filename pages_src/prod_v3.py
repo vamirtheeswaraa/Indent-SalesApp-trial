@@ -216,21 +216,40 @@ def _head(parent: str, what: str, city: str, fac: str, day, colour: str = "") ->
                 f"{day.strftime('%d/%m/%Y')}</span></div>", unsafe_allow_html=True)
 
 
-def _customer_box(city: str, fac: str, m) -> str:
-    """28 Dec (user): whose return it is: a dropdown of the city's customers that can be typed in to search. No new name
-    here: the list is the one of Create indent, so a customer added to the city shows by itself. The choice stays for
-    the next fruit, as one customer often sends back several."""
-    key = f"v3e_cust_{pa.pkey(city)}"
-    opts = config.facility_customers(fac) or m.customers(city)
-    s, last = st.session_state, f"{key}_last"      # the box is gone while no fruit is open, and its value with it
-    if key not in s and s.get(last):
-        s[key] = s[last]
-    if s.get(key) not in opts:
-        s.pop(key, None)
-    c = st.columns([2, 1, 1])
-    s[last] = c[0].selectbox("Customer", sorted(opts, key=str.casefold), index=None, key=key,
-                             placeholder="Choose or type to search") or ""
-    return s[last]
+def _points(city: str, fac: str, customer: str, m) -> list[str]:
+    """The customer's delivery points, as on Create indent (Customer List + a facility's own); another facility's
+    name or a stand-in like 'Swiggy - Mumbai' is not one."""
+    from pages_src import delivery
+    own = config.facility_stores(fac) if customer in config.facility_customers(fac) else []
+    facs = {" ".join(x.split()).casefold() for x in config.facilities(city)}
+    out = {" ".join(x.split()).casefold(): x.strip() for x in reversed(own + m.stores_for(city, customer))}.values()
+    return sorted((x for x in out if (x in own or " ".join(x.split()).casefold() not in facs)
+                   and not delivery._placeholder(x, customer, city)), key=str.casefold)
+
+
+def _customer_box(city: str, fac: str, m) -> tuple[str, str, list[str]]:
+    """28 Dec (user): whose return it is and from which delivery point: two dropdowns that can be typed in to search. No
+    new name here: the lists are the ones of Create indent, so a customer / store added there shows by itself. Both
+    choices stay for the next fruit, as one store often sends back several. -> (customer, point, points to pick from)"""
+    s = st.session_state
+
+    def pick(col, label, opts, key, hint, **kw):
+        last = f"{key}_last"                       # the box is gone while no fruit is open, and its value with it
+        if key not in s and s.get(last):
+            s[key] = s[last]
+        if s.get(key) not in opts:
+            s.pop(key, None)
+        s[last] = col.selectbox(label, opts, index=None, key=key, placeholder=hint, **kw) or ""
+        return s[last]
+    c = st.columns(2)
+    cust = pick(c[0], "Customer", sorted(config.facility_customers(fac) or m.customers(city), key=str.casefold),
+                f"v3e_cust_{pa.pkey(city)}", "Choose or type to search")
+    points = _points(city, fac, cust, m) if cust else []
+    hint = ("Pick the customer first" if not cust else "Choose or type to search" if points
+            else "No delivery point saved for this customer")
+    point = pick(c[1], "Customer delivery point", points, f"v3e_point_{pa.pkey(city)}_{pa.pkey(cust)}", hint,
+                 disabled=not points)
+    return cust, point, points
 
 
 def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
@@ -241,10 +260,10 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
     with st.container(key="pa_card"):
         _head(parent, stock, city, fac, day, "background:#FDF2F4;color:#9F1239" if stock == v3.RETURNS
               else "background:#F5F3FF;color:#5B21B6")
-        ret, cust = stock == v3.RETURNS, ""
+        ret, cust, point, points = stock == v3.RETURNS, "", "", []
         if ret:                                # 28 Dec (user): whose return it is, first
-            st.markdown(old._sec(3, "Customer name"), unsafe_allow_html=True)
-            cust = _customer_box(city, fac, m)
+            st.markdown(old._sec(3, "Customer and delivery point"), unsafe_allow_html=True)
+            cust, point, points = _customer_box(city, fac, m)
         st.markdown(old._sec(3 + ret, "Customer pack"), unsafe_allow_html=True)
         if not packs:
             st.info(f"No customer SKUs for {parent} in {city}, so there are no packs to choose.")
@@ -289,11 +308,11 @@ def _pack_card(parent, stock, city, fac, facs, day, m, exec_tab, user) -> None:
             person = _people(city, exec_tab, f"pa_ex_{pa.pkey(city)}", k)
         table = c[1].selectbox("Table number", TABLES, index=None, placeholder="Choose…", key=f"{k}_t")
         entry = {"production_date": day.isoformat(), "city": city, "facility": fac, "stock_type": stock,
-                 "parent_sku": parent, "customer": cust, "cux_pack": pack or "", "count_by": by,
+                 "parent_sku": parent, "customer": cust, "customer_point": point, "cux_pack": pack or "", "count_by": by,
                  "cux_packs": n or "", "boxes_moved": lots or "", "box_kg": lot_kg or "",
                  "pcs_per_box": (per_lot or "") if (by == "vendor_lots" and u != "kg") or u == "box" else "",
                  "executive": person, "table_no": table or ""}
-        _add_foot(entry, facs, k, user, [f"{k}_n", f"{k}_lots", f"{k}_t", f"{k}_pack"])
+        _add_foot(entry, facs, k, user, [f"{k}_n", f"{k}_lots", f"{k}_t", f"{k}_pack"], points)
 
 
 def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab, exec_tab, user) -> None:
@@ -360,8 +379,8 @@ def _vendor_card(parent, city, fac, facs, day, parent_tab, saved_old, brand_tab,
         _add_foot(entry, facs, k, user, [f"{k}_n", f"{k}_t"])
 
 
-def _add_foot(entry: dict, facs, k: str, user: User, clear: list[str]) -> None:
-    missing = v3.errors(entry, facs)
+def _add_foot(entry: dict, facs, k: str, user: User, clear: list[str], points=None) -> None:
+    missing = v3.errors(entry, facs, points)
     foot = st.container(key="pa_foot")
     f1, f2 = foot.columns([2, 1], vertical_alignment="center")
     if missing:
@@ -395,25 +414,17 @@ SAVED_CSS = """<style>
 .st-key-v3s [data-testid="stColumn"]:first-child {border-left:0;}
 .st-key-v3s [data-testid="stMarkdownContainer"] {margin:0 !important;} .st-key-v3s [data-testid="stMarkdownContainer"] p {margin:0;}
 .st-key-v3s_head {background:#EAF3DE;} .st-key-v3s_head [data-testid="stColumn"] {border-left-color:#cfd8c4; min-height:46px; padding-top:7px; padding-bottom:7px;}
-.v3s-h {color:#27500A; font-weight:600; font-size:.88rem; line-height:1.2;} .v3s-h.e {color:#7A5B00;}
+.v3s-h {color:#27500A; font-weight:600; font-size:.88rem; line-height:1.2;}
 [class*="st-key-v3s_row_"] {border-top:1px solid #e9ece4;} [class*="st-key-v3s_row_"]:hover {background:#FAFCF7;}
 [class*="st-key-v3s_row_ask"] {background:#FFF5F5 !important;}
 .v3s-c {font-size:.88rem; color:#1f1f1f; line-height:1.25; overflow-wrap:anywhere;} .v3s-c.b {font-weight:700;} .v3s-c.m {color:#a9ada5;}
 .v3s-c.s {font-size:.8rem; color:#5f6b64; margin-top:1px;} .v3s-c.n {color:#1F6B4A; font-weight:800;}
 .v3s-c.r {color:#A32D2D; font-weight:700;} .v3s-c .v3-tag {margin:0; white-space:nowrap;} .v3s-l {display:none;}
-.st-key-v3s [data-testid="stNumberInputContainer"] {background:#FFF8DC !important; border:1px solid #E8C95A !important;
- border-radius:8px !important; height:36px !important; min-height:36px !important;}
-.st-key-v3s [data-testid="stNumberInputContainer"] input {background:#FFF8DC !important; font-weight:700; text-align:center;}
-.st-key-v3s [data-testid="stNumberInputContainer"] button, .st-key-v3s [data-testid="InputInstructions"] {display:none !important;}
-.st-key-v3s [data-testid="stNumberInputContainer"]:focus-within {box-shadow:0 0 0 3px #FBEFC0; border-color:#C99A17 !important;}
 [class*="st-key-v3s_del_"] button {background:#FDECEC !important; border:1px solid #E8A0A0 !important; color:#A32D2D !important;
  border-radius:8px !important; min-height:36px !important; height:36px !important; padding:0 6px !important; white-space:nowrap;}
 [class*="st-key-v3s_yes_"] button {background:#A32D2D !important; border-color:#A32D2D !important; color:#fff !important;}
 [class*="st-key-v3s_yes_"] button, [class*="st-key-v3s_no_"] button {border-radius:8px !important; min-height:30px !important;
  height:30px !important; padding:0 6px !important; margin:2px 0; white-space:nowrap;}
-.st-key-v3_save button, .st-key-v3e_undo button {height:40px !important; min-height:40px !important; border-radius:10px !important;}
-.v3s-key {display:inline-block; width:14px; height:14px; border-radius:4px; background:#FFF8DC; border:1px solid #E8C95A;
- vertical-align:-2px; margin-right:5px;}
 @media (max-width:640px) {
  .st-key-v3s {border:0; box-shadow:none; border-radius:0; overflow:visible; gap:.7rem !important;} .st-key-v3s_head {display:none !important;}
  [class*="st-key-v3s_row_"] {border:1px solid #cfd8c4; border-radius:14px; padding:.7rem .8rem .8rem;}
@@ -423,19 +434,19 @@ SAVED_CSS = """<style>
  .st-key-v3s [data-testid="stColumn"]:nth-child(2) {flex-basis:32% !important; width:32% !important;}
  .st-key-v3s [data-testid="stColumn"]:nth-child(3) {flex-basis:68% !important; width:68% !important;}
  .st-key-v3s [data-testid="stColumn"]:nth-child(4) {flex-basis:100% !important; width:100% !important;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:33.33% !important; width:33.33% !important; justify-content:flex-start;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(11) {flex-basis:66% !important; width:66% !important; justify-content:flex-start;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(12) {flex-basis:100% !important; width:100% !important;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(8) {flex-basis:33.33% !important; width:33.33% !important; justify-content:flex-start;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(9) {flex-basis:66% !important; width:66% !important; justify-content:flex-start;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:100% !important; width:100% !important;}
  .st-key-v3s [data-testid="stColumn"]:has(.v3s-c.nc) {display:none;}
  .v3s-l {display:block; font-size:.74rem; color:#6b756f; margin-bottom:2px;}
- .st-key-v3s [data-testid="stNumberInputContainer"] {margin-right:.6rem;}
 }
 </style>"""
 
 
 def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
-    """28 Dec (user): the day's list drawn like the Production sheet (green head); the only box to type in is yellow, as
-    on Create indent; Delete = a red button per line, asked once because the line is already saved."""
+    """28 Dec (user): the day's list drawn like the Production sheet (green head). Nothing is typed here (28 Dec,
+    user: "Returned full boxes" removed; boxes that go back are MT Left over on Production Detail). Delete = a red
+    button per line, asked once because the line is already saved."""
     st.markdown(SAVED_CSS, unsafe_allow_html=True)
     st.markdown(f"#### {day.strftime('%d/%b/%y')} - Total Production Items Taken · {len(rows)}"
                 f"{' · ' + fac if fac else ''}")
@@ -444,15 +455,10 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
         return
     order = {t: i for i, t in enumerate(v3.TYPES)}
     rows = sorted(rows, key=lambda r: (order.get(v3._t(r.get("stock_type")), 9), str(r.get("saved_at") or "")))
-    st.markdown("<div class='pa-sub'><span class='v3s-key'></span>Yellow = type here: full boxes that went back "
-                "untouched. Net boxes and kg follow.</div>", unsafe_allow_html=True)
     s = st.session_state
     nonce, ask = s.get("v3e_saved_n", 0), s.get("v3e_ask", "")
-    w = [.35, 1.05, .95, 1.7, 1.6, .65, .95, .6, 1.2, 1.05, 1.45, 1.2]
-    heads = ["#", "Type", "Customer", "Item", "Facility", "Boxes taken", "Returned full boxes ✏️", "Net boxes", "Qty",
-             "Executive · table", "Entered by", "Delete"]
-    changes: dict[str, dict] = {}
-    bad: list[int] = []
+    w = [.35, 1.1, 1.35, 1.7, 1.55, .75, 1.3, 1.1, 1.5, 1.2]
+    heads = ["#", "Type", "Customer", "Item", "Facility", "Boxes taken", "Qty", "Executive · table", "Entered by", "Delete"]
 
     def cell(col, text, css="", label="", sub=""):
         col.markdown(f"<div class='v3s-l'>{label}</div><div class='v3s-c {css}'>{text}</div>"
@@ -461,7 +467,7 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
     with st.container(key="v3s"):
         with st.container(key="v3s_head"):
             for col, h in zip(st.columns(w, vertical_alignment="center"), heads):
-                col.markdown(f"<div class='v3s-h{' e' if '✏️' in h else ''}'>{h}</div>", unsafe_allow_html=True)
+                col.markdown(f"<div class='v3s-h'>{h}</div>", unsafe_allow_html=True)
         for i, r in enumerate(rows, start=1):
             eid, stock = v3._t(r.get("entry_id")), v3._t(r.get("stock_type"))
             vendor = stock == v3.VENDOR
@@ -469,44 +475,28 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
             cell(c[0], i, "m")
             cell(c[1], _tag(stock))
             cust = v3._t(r.get("customer")) if stock == v3.RETURNS else ""      # 28 Dec (user): only a return has one
-            cell(c[2], escape(cust) or "–", "b" if cust else "m nc", "Customer")
+            cell(c[2], escape(cust) or "–", "b" if cust else "m nc", "Customer", escape(v3._t(r.get("customer_point"))) if cust else "")
             what = " · ".join(x for x in (v3._t(r.get("origin")), v3._t(r.get("variety")), v3._t(r.get("size")),
                                           v3._t(r.get("brand"))) if x) if vendor else f"{v3._t(r.get('cux_pack'))} packs"
             cell(c[3], escape(v3._t(r.get("parent_sku"))), "b", "", escape(what))
             cell(c[4], escape(v3._t(r.get("facility"))), "", "Facility")
             if vendor:
-                taken, had = v3.num(r.get("boxes_moved")), v3.num(r.get("returned_boxes"))
-                cell(c[5], f"{taken:g}", "b", "Boxes taken")
-                c[6].markdown("<div class='v3s-l'>Returned full ✏️</div>", unsafe_allow_html=True)
-                k = f"v3s_rb_{nonce}_{eid}_{had:g}"      # a value saved by someone else = a fresh box, never an old one
-                if k not in s:
-                    s[k] = int(had) or None              # set here (not value=) so that emptying the box means 0
-                back = c[6].number_input("Returned full boxes", min_value=0, step=1,
-                                         placeholder="0", value=None, key=k, label_visibility="collapsed") or 0
-                if back > taken:
-                    bad.append(i)
-                    c[6].markdown(f"<div class='v3s-c s r'>Only {taken:g} taken</div>", unsafe_allow_html=True)
-                    back = had
-                net = taken - back
-                if back != had:
-                    changes[eid] = {"returned_boxes": back}
-                cell(c[7], f"{net:g}", "n" if back else "b", "Net boxes")
-                cell(c[8], f"{net * v3.num(r.get('box_kg')):,.4g} kg", "n" if back else "", "Qty")
+                net, back = v3.net_boxes(r), v3.num(r.get("returned_boxes"))      # back: only on lines before 28 Dec
+                cell(c[5], f"{net:g}", "b", "Boxes taken", f"{net + back:g} − {back:g} returned" if back else "")
+                cell(c[6], f"{net * v3.num(r.get('box_kg')):,.4g} kg", "", "Qty")
             else:
                 cell(c[5], "–", "m", "Boxes taken")
-                cell(c[6], "–", "m", "Returned full")
-                cell(c[7], "–", "m", "Net boxes")
-                cell(c[8], escape(v3.describe(r).split(" · ", 2)[-1]), "", "Qty")
-            cell(c[9], escape(v3._t(r.get("executive"))), "", "Executive · table", f"Table {escape(v3._t(r.get('table_no')))}")
+                cell(c[6], escape(v3.describe(r).split(" · ", 2)[-1]), "", "Qty")
+            cell(c[7], escape(v3._t(r.get("executive"))), "", "Executive · table", f"Table {escape(v3._t(r.get('table_no')))}")
             by, at = v3.stamp_text(r.get("saved_at"), r.get("saved_by"))       # 28 Dec (user): who entered / edited it here
             by2, at2 = v3.stamp_text(r.get("changed_at"), r.get("changed_by"))
-            cell(c[10], escape(by) or "–", "", "Entered by", escape(at) + (f"<br>Edited: {escape(by2)}<br>{escape(at2)}" if at2 else ""))
+            cell(c[8], escape(by) or "–", "", "Entered by", escape(at) + (f"<br>Edited: {escape(by2)}<br>{escape(at2)}" if at2 else ""))
             if eid != ask:
-                if c[11].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
+                if c[9].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
                     s["v3e_ask"] = eid
                     st.rerun(scope="fragment")
             else:
-                if c[11].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
+                if c[9].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
                     try:
                         v3.change_lines(get_backend(), {eid: {"deleted": "yes"}}, user.email)
                     except SheetError as e:
@@ -515,26 +505,9 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
                     s["v3e_added"] = [x for x in s.get("v3e_added", []) if x["entry_id"] != eid]
                     s["v3e_ask"] = ""
                     st.rerun()
-                if c[11].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
+                if c[9].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
                     s["v3e_ask"] = ""
                     st.rerun(scope="fragment")
-    if bad:
-        st.warning(f"No {', '.join(map(str, bad))}: returned boxes can't be more than the boxes taken.")
-    if changes or bad:
-        c = st.columns([1.2, 1, 3])
-        with c[0].container(key="v3_save"):      # not "v3_add": that key is the open fruit's Add button
-            save = st.button(f"Save changes · {len(changes)}", key="v3e_save", width="stretch", disabled=bool(bad))
-        if save:
-            try:
-                v3.change_lines(get_backend(), changes, user.email)
-            except SheetError as e:
-                st.error(f"Not saved: {e}")
-                return
-            s["v3e_saved_n"] = nonce + 1
-            st.rerun()
-        if c[1].button("Undo", key="v3e_undo", width="stretch"):
-            s["v3e_saved_n"] = nonce + 1
-            st.rerun()
 
 
 # ======================================== Production Detail Process (new) ====================================
@@ -677,7 +650,7 @@ def table_row(r: dict, e: dict) -> dict:
         mt += [f"→ {v3._t(x.get('pack'))} × {n(x.get('n'))}" for x in d.get("conv") or []
                if v3._t(x.get("pack")) and n(x.get("n"))]
         taken, small = f"{n(r.get('cux_packs')) or 0} × {pack}", f"{c['base']:,.4g} {unit}"
-        item = " · ".join(x for x in (f"{pack} packs", v3._t(r.get("customer"))) if x)
+        item = " · ".join(x for x in (f"{pack} packs", v3.cust_label(r)) if x)
         mt_sum = f"{c['same'] + c['conv']:,.4g} {unit}" if mt else ""
         f = "_kg" if c["unit"] == "kg" else "_pcs"       # packs, punnets and pieces go under Pcs, with their own word
         word = "" if c["unit"] in ("kg", "pcs") else f" {unit}"
@@ -768,7 +741,7 @@ def _title(r: dict) -> str:
     if v3._t(r.get("stock_type")) == v3.VENDOR:
         return " · ".join(x for x in (v3._t(r.get("parent_sku")), v3._t(r.get("variety")), v3._t(r.get("size")), t)
                           if x)
-    return " · ".join(x for x in (v3._t(r.get("parent_sku")), v3._t(r.get("customer")),
+    return " · ".join(x for x in (v3._t(r.get("parent_sku")), v3.cust_label(r),
                                   f"{v3._t(r.get('cux_pack'))} packs", t) if x)
 
 

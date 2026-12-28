@@ -205,8 +205,8 @@ def net_boxes(r: dict) -> float:
     return max(0.0, num(r.get("boxes_moved")) - num(r.get("returned_boxes")))
 
 
-def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
-    """What is still to fill before Add."""
+def errors(e: dict, facilities: list[str] | None = None, points: list[str] | None = None) -> list[str]:
+    """What is still to fill before Add. points = the customer's delivery points to pick from (none = not asked)."""
     miss = []
     if facilities and not _t(e.get("facility")):
         miss.append("Dispatch Facility")
@@ -228,6 +228,8 @@ def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
     else:
         if _t(e.get("stock_type")) == RETURNS and not _t(e.get("customer")):
             miss.append("Customer name")           # 28 Dec (user)
+        elif _t(e.get("stock_type")) == RETURNS and not _t(e.get("customer_point")) and points:
+            miss.append("Customer delivery point")
         if not _t(e.get("cux_pack")):
             miss.append("Customer pack")
         elif pack_info(e.get("cux_pack"))[0] == "box":
@@ -250,6 +252,15 @@ def errors(e: dict, facilities: list[str] | None = None) -> list[str]:
     if not _t(e.get("table_no")):
         miss.append("Table number")
     return miss
+
+
+def cust_label(r: dict) -> str:
+    """'Zepto - Nelamangala' / 'Zomato · BLR7': customer and delivery point, the name only once."""
+    c, p = _t(r.get("customer")), _t(r.get("customer_point"))
+    if not p:
+        return c
+    same = "".join(ch for ch in c.casefold() if ch.isalnum())
+    return p if same and "".join(ch for ch in p.casefold() if ch.isalnum()).startswith(same) else f"{c} · {p}"
 
 
 def describe(r: dict) -> str:
@@ -600,14 +611,15 @@ def returns_cols(city_word: str = "") -> list:
             c("GT Stock", sty.GT, 75), c("Dump", sty.DUMP, 75), c("Sum 0 Check", sty.CALC, 77, "pct"),
             c("MT Efficiency %", sty.BLACK, 91, "pct", bands=True), c("Status", width=95, chips=sty.STATUS),
             c("Prod -Exec name", width=111), c("Prod - Table #", width=85),
-            c("Operations team Comments", width=161), c("Customer Name", width=111), *sty.WHO]
+            c("Operations team Comments", width=161), c("Customer Name", width=111),
+            c("Customer Delivery Point", width=161), *sty.WHO]
 
 
 RETURNS_HEAD = ["Production Date", "City", "Production Facility", "Production prod Classification", "Parent SKU Name",
                 "Cux Lot", "Qty\n(Cux lots)", "Unit", "Came back /\nleft over", "Back to MT\n(same pack)",
                 "Converted to\nother packs", "GT Stock", "Dump", "Sum 0 Check", "MT Efficiency %", "Status",
-                "Prod -Exec name", "Prod - Table #", "Operations team Comments", "Customer Name", "Entered at", "Entered by",
-                "Last updated at", "Last updated by"]
+                "Prod -Exec name", "Prod - Table #", "Operations team Comments", "Customer Name",
+                "Customer Delivery Point", "Entered at", "Entered by", "Last updated at", "Last updated by"]
 
 
 def returns_rows(backend=None, city_word: str = "") -> list[list]:
@@ -643,6 +655,70 @@ def returns_rows(backend=None, city_word: str = "") -> list[list]:
                     round(c["sum"], 4) if c["sum"] is not None else "",
                     round(c["eff"], 4) if c["eff"] is not None else "", status,
                     _t(r.get("executive")), int(table) if table.isdigit() else table, s.get("comment") or "",
-                    _t(r.get("customer")), sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
+                    _t(r.get("customer")), _t(r.get("customer_point")), sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
                     sty.serial(upd[0]), who.name_of(upd[1])])
     return out
+
+
+def pack_category(rows: list[list]) -> list[dict]:
+    """28 Dec (user): the overall Returns / MT Leftover table of Category efficiency, from `returns_rows` lines of one type:
+    one row per fruit + unit (pieces and kilos are never added), every pack, customer, table and day clubbed. The shares are
+    of the lines that have something saved; the others only add to the quantity."""
+    from core import auto_sheet
+    at = {h: i for i, h in enumerate(RETURNS_HEAD)}
+    ours = {auto_sheet.sheet_name(p): p for p in CUSTOMER_LOTS}       # the sheet says "Avocados", the page "Avocado"
+    groups: dict[tuple, dict] = {}
+    for r in rows:
+        g = groups.setdefault((ours.get(r[4], r[4]), r[7]), {"packs": [], "cust": [], "n": 0.0, "base": 0.0, "used": 0.0, "mt": 0.0,
+                                             "gt": 0.0, "dump": 0.0, "st": {}})
+        for k, v in (("packs", r[5]), ("cust", r[at["Customer Name"]])):
+            if v and v not in g[k]:
+                g[k].append(v)
+        g["n"] += num(r[6])
+        g["base"] += num(r[8])
+        st = r[at["Status"]]
+        g["st"][st] = g["st"].get(st, 0) + 1
+        if r[at["Sum 0 Check"]] == "":              # nothing saved on Production Detail yet
+            continue
+        g["used"] += num(r[8])
+        g["mt"] += num(r[9]) + num(r[10])
+        g["gt"] += num(r[11])
+        g["dump"] += num(r[12])
+
+    def pct(v, g):
+        return v / g["used"] if g["used"] else None
+    return [{"Fruit": k[0], "Customers": ", ".join(sorted(g["cust"], key=str.casefold)), "Packs clubbed": ", ".join(sort_packs(g["packs"])),
+             "Packs": g["n"], "Quantity": f"{g['base']:,.4g} {k[1].lower()}", "eff": pct(g["mt"], g), "gt": pct(g["gt"], g),
+             "dump": pct(g["dump"], g), "Status": " · ".join(f"{n} {w.lower()}" for w, n in g["st"].items())}
+            for k, g in sorted(groups.items(), key=lambda x: (x[0][0].casefold(), x[0][1]))]
+
+
+def customer_returns(rows: list[list]) -> list[dict]:
+    """28 Dec (user): what each customer sent back and how much of it was graded, from `returns_rows` lines: one block per
+    customer, one row per delivery point + fruit + pack (tables and days clubbed). Graded = MT (same + converted packs) +
+    GT + Dump. The totals keep pieces and kilos apart."""
+    from core import auto_sheet
+    at = {h: i for i, h in enumerate(RETURNS_HEAD)}
+    ours = {auto_sheet.sheet_name(p): p for p in CUSTOMER_LOTS}
+    out: dict[str, dict] = {}
+    for r in rows:
+        c = out.setdefault(r[at["Customer Name"]] or "Customer not entered", {"items": {}, "tot": {}})
+        unit = r[7].lower()
+        key = (r[at["Customer Delivery Point"]], ours.get(r[4], r[4]), r[5], unit)
+        g = c["items"].setdefault(key, {"packs": 0.0, "back": 0.0, "mt": 0.0, "gt": 0.0, "dump": 0.0, "st": {}})
+        t = c["tot"].setdefault(unit, {"back": 0.0, "mt": 0.0, "gt": 0.0, "dump": 0.0})
+        g["packs"] += num(r[6])
+        for x in (g, t):
+            for f, v in (("back", num(r[8])), ("mt", num(r[9]) + num(r[10])), ("gt", num(r[11])), ("dump", num(r[12]))):
+                x[f] += v
+        g["st"][r[at["Status"]]] = g["st"].get(r[at["Status"]], 0) + 1
+
+    def done(x):
+        x["graded"] = x["mt"] + x["gt"] + x["dump"]
+        x["pct"] = x["graded"] / x["back"] if x["back"] else None
+        return x
+    return [{"customer": k, "tot": {u: done(t) for u, t in c["tot"].items()},
+             "items": [{"point": a, "fruit": f, "pack": p, "unit": u, **done(g),
+                        "status": next(iter(g["st"])) if len(g["st"]) == 1 else "In process"}
+                       for (a, f, p, u), g in sorted(c["items"].items(), key=lambda x: tuple(y.casefold() for y in x[0]))]}
+            for k, c in sorted(out.items(), key=lambda x: (x[0] == "Customer not entered", x[0].casefold()))]

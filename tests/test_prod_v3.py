@@ -232,6 +232,7 @@ def test_a_return_needs_its_customer_and_it_reaches_the_sheet_28_dec(tmp_path, m
     v3.add_line(backend, {**line, "stock_type": v3.LEFTOVER}, "a@x.com")
     rows = [dict(zip(v3.RETURNS_HEAD, r)) for r in v3.returns_rows(backend, "Bangalore")]
     assert sorted(r["Customer Name"] for r in rows) == ["", "Swiggy"]
+    assert v3.RETURNS_HEAD[20] == "Customer Delivery Point"
     assert v3.RETURNS_HEAD.index("Customer Name") == 19          # after the comments: the team's columns A-S do not move
 
 
@@ -291,3 +292,64 @@ def test_summary_table_look_28_dec():
     df = pd.DataFrame([{"#": "1", "Fruit": "Apple", "MT kg (K)": "", "Eff": "50%"}])
     h = page._sheet_html(df, {"Fruit": "fruit"}, {"Eff": page._pct_band}, freeze={"#": 34})
     assert "class=\"chip\"" in h and "class=\"pill\"" in h and "MT kg<small>K</small>" in h and "fz fe" in h
+
+
+def test_a_return_has_its_delivery_point_28_dec(tmp_path, monkeypatch):
+    from core import indents, sheets
+    line = {"production_date": "2026-12-28", "city": "PTP Bangalore", "facility": "F", "parent_sku": "Kiwi", "cux_pack": "3PC",
+            "cux_packs": 40, "count_by": "packs", "executive": "A", "table_no": "1", "stock_type": v3.RETURNS, "customer": "Swiggy"}
+    assert v3.errors(line, ["F"], ["Swiggy WH1", "Swiggy WH2"]) == ["Customer delivery point"]
+    assert v3.errors(line, ["F"], []) == []                      # a customer without a saved delivery point is not stuck
+    assert v3.errors({**line, "customer_point": "Swiggy WH1"}, ["F"], ["Swiggy WH1"]) == []
+    assert v3.cust_label({"customer": "Swiggy", "customer_point": "Swiggy WH1"}) == "Swiggy WH1"
+    assert v3.cust_label({"customer": "Zomato", "customer_point": "Hyperpure HYD3"}) == "Zomato · Hyperpure HYD3"
+    assert v3.cust_label({"customer": "Zepto"}) == "Zepto"       # lines saved before have none
+    backend = sheets.LocalBackend(tmp_path)
+    backend.ensure_tabs()
+    monkeypatch.setattr(indents, "get_backend", lambda: backend)
+    v3.add_line(backend, {**line, "customer_point": "Swiggy WH1"}, "a@x.com")
+    row = dict(zip(v3.RETURNS_HEAD, v3.returns_rows(backend, "Bangalore")[0]))
+    assert (row["Customer Name"], row["Customer Delivery Point"]) == ("Swiggy", "Swiggy WH1") and row["Entered by"]
+
+
+def test_delivery_points_offered_for_a_return_28_dec():
+    from pages_src import prod_v3 as page
+
+    class M:
+        def stores_for(self, city, customer):
+            return {"Swiggy": ["Swiggy_WH_Dahisar", "swiggy_WH_Dahisar", "Swiggy - Mumbai"], "SL Veggies": ["More"]}.get(customer, [])
+    assert page._points("PTP Mumbai", "", "Swiggy", M()) == ["Swiggy_WH_Dahisar"]      # once, and no stand-in name
+    assert page._points("PTP Hyderabad", "SL Veggies", "SL Veggies", M()) == ["More", "Ratnadeep", "SL Veggies"]
+
+
+def test_overall_returns_table_28_dec():
+    def row(fruit, pack, n, unit, base, same, gt, st="Submitted", cust="Swiggy"):
+        r = [""] * len(v3.RETURNS_HEAD)
+        r[4:13] = [fruit, pack, n, unit, base, same, 0, gt, 0]
+        r[13], r[15], r[19] = (same + gt) / base if st == "Submitted" else "", st, cust
+        return r
+    rows = [row("Avocados", "2PC", 100, "Pcs", 200, 196, 4), row("Avocados", "1PC", 50, "Pcs", 50, 0, 0, "Not started", "Zepto"),
+            row("Grapes", "250gm", 40, "KG", 10, 5, 5)]
+    a, g = v3.pack_category(rows)
+    assert (a["Fruit"], a["Packs clubbed"], a["Customers"], a["Quantity"]) == ("Avocado", "1PC, 2PC", "Swiggy, Zepto", "250 pcs")
+    assert (a["eff"], a["gt"], a["Status"]) == (0.98, 0.02, "1 submitted · 1 not started")      # a line not started is not in the %
+    assert (g["Quantity"], g["eff"], g["dump"]) == ("10 kg", 0.5, 0)
+    assert v3.pack_category([]) == []
+
+
+def test_returns_by_customer_28_dec():
+    def row(cust, point, fruit, pack, n, unit, base, same, conv, gt, dump, st="Submitted"):
+        r = [""] * len(v3.RETURNS_HEAD)
+        r[4:13] = [fruit, pack, n, unit, base, same, conv, gt, dump]
+        r[15], r[19], r[20] = st, cust, point
+        return r
+    rows = [row("Zepto", "Z1", "Kiwi", "3PC", 10, "Pcs", 30, 0, 0, 0, 0, "Not started"), row("", "", "Apple", "1PC", 5, "Pcs", 5, 5, 0, 0, 0),
+            row("Swiggy", "WH1", "Avocados", "2PC", 60, "Pcs", 120, 100, 10, 6, 4), row("Swiggy", "WH1", "Avocados", "2PC", 40, "Pcs", 80, 0, 0, 0, 0, "Not started"),
+            row("Swiggy", "WH1", "Longan", "100gm", 100, "KG", 10, 9, 0, 1, 0)]
+    out = v3.customer_returns(rows)
+    assert [c["customer"] for c in out] == ["Swiggy", "Zepto", "Customer not entered"]
+    avo = out[0]["items"][0]
+    assert (avo["fruit"], avo["packs"], avo["back"], avo["mt"], avo["graded"], avo["pct"], avo["status"]) == \
+        ("Avocado", 100, 200, 110, 120, 0.6, "In process")
+    assert out[0]["tot"]["pcs"]["back"] == 200 and out[0]["tot"]["kg"]["graded"] == 10          # never pieces + kilos
+    assert out[1]["items"][0]["graded"] == 0

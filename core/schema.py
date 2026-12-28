@@ -75,7 +75,7 @@ TABS: dict[str, list[str]] = {
                  "parent_sku", "origin", "variety", "brand", "size", "box_kg", "pcs_per_box", "boxes_moved",
                  "returned_boxes", "cux_pack", "cux_packs", "count_by", "executive", "table_no", "deleted",
                  "changed_at", "changed_by",       # 26 Dec: who last corrected / deleted the line
-                 "customer"],                      # 28 Dec: Returns: whose return it is
+                 "customer", "customer_point"],    # 28 Dec: Returns: whose return it is, and from which delivery point
     PROCESS_V3: ["save_id", "saved_at", "saved_by", "production_date", "city", "entry_id", "stock_type",
                  "status", "comment", "detail"],
     PREPROD_ENTRIES: ["entry_id", "saved_at", "saved_by", "production_date", "city", "parent_sku", "origin",

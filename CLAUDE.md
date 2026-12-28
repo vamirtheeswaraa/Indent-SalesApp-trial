@@ -1974,3 +1974,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   over MT Ready" E1 / E2 / E3 (`left_box`, `left_kg`, `left_pcs`; names in the code and the sheets unchanged). Not the same as the TYPE "MT Ready Leftover".
 - **28 Dec 5:15 PM (user)**: the Efficiency column of Production Detail's table (and its phone cards) has the % colours of Production Summary
   (`processed2._pct_band`, `PILL_FG`). Page only.
+
+### 28 Dec 10:35 PM (user-approved clickable preview, TRIAL only until the user says so): delivery point on Returns; Production Summary per type
+
+- **Inventory Taken, Returns, step 3 = Customer + Customer delivery point** (`prod_v3._customer_box`, `_points`): the customer's stores of the Customer
+  List + a facility's own; stand-in names ("Swiggy - Mumbai") and other facilities' names left out; nothing new can be typed. A must when the
+  customer has any (`v3.errors(..., points)`). PreProd_V3 column **customer_point** (last); "Auto Returns" column **Customer Delivery Point** (U, before
+  the four who / when columns). Shown as `v3.cust_label` on Production Detail.
+- **"Returned full boxes" and "Net boxes" are gone from the day's list** (user): full boxes that go back are MT Left over on Production Detail. Lines saved
+  before with returned_boxes keep them in the maths ("10 − 2 returned"). There is no Save changes on that list any more (only Delete).
+- **Production Summary tabs: Category efficiency** (three overall tables: Unused Vendor Lots, MT Leftover, Returns; `v3.pack_category`: one row per fruit +
+  unit, pieces and kilos never added, lines not started not in the %), **Unused Vendor Lots** (was Production tracker), **MT Leftover**, **Returns**.
+- **Returns tab, Customer level** (`v3.customer_returns`, `processed2._by_customer`): one table per customer, a row per delivery point + fruit + pack: came
+  back, graded (MT + GT + Dump), graded %, MT % of graded. Page only.
+- NOT added (user: "leave it for now"): Apple customer pack 250gm.
