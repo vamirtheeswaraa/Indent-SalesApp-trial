@@ -1972,3 +1972,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Phone**: the three types on Inventory Taken (Unused Vendor Lot / MT Ready Leftover / Returns) sit in ONE row, as on a laptop (28 Dec 4:40 PM, user).
 - **28 Dec 5 PM (user): "Back to vendor lot" is called "MT Left over"** on Production Detail (entry card, messages, table, phone card): it is the sheet's "Left
   over MT Ready" E1 / E2 / E3 (`left_box`, `left_kg`, `left_pcs`; names in the code and the sheets unchanged). Not the same as the TYPE "MT Ready Leftover".
+- **28 Dec 5:15 PM (user)**: the Efficiency column of Production Detail's table (and its phone cards) has the % colours of Production Summary
+  (`processed2._pct_band`, `PILL_FG`). Page only.

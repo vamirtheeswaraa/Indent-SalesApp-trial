@@ -693,6 +693,7 @@ def table_row(r: dict, e: dict) -> dict:
 
 def _process_table(rows: list[dict], day, fac: str) -> None:
     """28 Dec (user): what was entered, one row per line, in the Production sheet look (a phone gets one card per line)."""
+    from pages_src import processed2 as _p2
     try:
         proc = v3.read_process()
         saved, stamps = v3.latest(proc), v3.process_who(proc)
@@ -717,6 +718,9 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
                if x["sum"] else "")
         mt = "<br>".join(escape(m) for m in x["mt"])
         eff = "All left over" if x["all_back"] else x["eff"]
+        if eff and not x["all_back"]:                # 28 Dec (user): the same % colours as Production Summary
+            bg = _p2._pct_band(eff)
+            eff = f"<span class='v3-tag' style='background:{bg};color:{_p2.PILL_FG.get(bg.upper(), '#1f1f1f')}'>{eff}</span>"
         body.append(f"<tr><td class='z'>{i}</td><td>{tag}</td><td class='l'><b>{escape(x['fruit'])}</b><small>"
                     f"{escape(x['item'])}</small></td><td>{escape(x['table'])}<small>{escape(x['who'])}</small></td>"
                     f"<td class='g nw'><b>{escape(x['taken'])}</b><small>{escape(x['taken_sub'])}</small></td>"
