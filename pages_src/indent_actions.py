@@ -235,7 +235,8 @@ def _po_dialog(indent_id: str, user: User) -> None:
     learned: list[dict] = []
     plan: dict = {}
     if read and read.lines and newer:
-        this_po, learned, plan = _match_table(cur, read, po_number, indent_id, pre, so_far)
+        this_po, learned, plan = _match_table(cur, read, po_number, indent_id, pre, so_far,
+                                              place_known=multi_file is not None)
     elif read and read.lines:
         this_po, learned, plan = _read_table(cur, read, po_number, indent_id, user)
     else:
@@ -559,22 +560,7 @@ def _po_plan(snap, po) -> tuple[dict, list[dict], int]:
 
     def parent_of(name: str) -> str:
         return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
-    got = match_lines(snap.lines, po.lines, _candidates(snap), _item_map(h.customer), parent_of)
-    # a PO name linked to another of our SKUs (Amazon's "2PC - Fresh Daily Apple ...") goes on this indent's free
-    # item of the same fruit and lot when there is one (to check, as a guess); otherwise it stays a new line
-    taken = {e["at"] for e in got if e["at"] is not None}
-    for e in got:
-        if e["at"] is not None:
-            continue
-        unit = _unit(e["name"])
-        free = [k for k in e["cand"] if k not in taken
-                and (not unit or not _norm(snap.lines[k].lot) or _norm(snap.lines[k].lot) == unit)]
-        if free:
-            words = set(re.findall(r"[a-z]+", _norm(e["name"])))
-            e["at"] = max(free, key=lambda k: (len(words & set(re.findall(r"[a-z]+", _norm(snap.lines[k].customer_sku_name)))),
-                                               -abs(float(snap.lines[k].qty or 0) - e["qty"])))
-            e["how"] = "guess"
-            taken.add(e["at"])
+    got = match_lines(snap.lines, po.lines, _candidates(snap), _item_map(h.customer), parent_of, place_known=True)
     qty: dict[str, float] = {}
     check = 0
     for e in got:
@@ -997,7 +983,7 @@ def _unit(name: str) -> str:
 
 
 def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: dict | None = None,
-                parent_of=None, done: set | None = None) -> list[dict]:
+                parent_of=None, done: set | None = None, place_known: bool = False) -> list[dict]:
     """14 Dec (user): the PO lines laid against the indent's items; the indent's names are never changed.
     Each entry: name, names (every PO name clubbed in it), code, qty, how ('sure' = saved link / same name,
     'auto' = close name, 'guess' = same fruit, '' = no indent item), at (index of the indent line or None),
@@ -1068,6 +1054,22 @@ def match_lines(indent_lines: list, po_lines: list, cands: list[str], item_map: 
     for e in out:
         e.pop("_sku", None)
         e.pop("_how", None)
+    if place_known:
+        # 28 Dec (multi-PO file): a PO name linked to another of our SKUs (Amazon's "2PC - Fresh Daily Apple ...") goes on this indent's free
+        # item of the same fruit and lot when there is one (to check, as a guess); otherwise it stays a new line
+        taken = {e["at"] for e in out if e["at"] is not None}
+        for e in out:
+            if e["at"] is not None:
+                continue
+            unit = _unit(e["name"])
+            free = [k for k in e["cand"] if k not in taken
+                    and (not unit or not _norm(indent_lines[k].lot) or _norm(indent_lines[k].lot) == unit)]
+            if free:
+                words = set(re.findall(r"[a-z]+", _norm(e["name"])))
+                e["at"] = max(free, key=lambda k: (len(words & set(re.findall(r"[a-z]+", _norm(indent_lines[k].customer_sku_name)))),
+                                                   -abs(float(indent_lines[k].qty or 0) - e["qty"])))
+                e["how"] = "guess"
+                taken.add(e["at"])
     return out
 
 
@@ -1097,7 +1099,8 @@ def _pick_extra(ms: dict, k: int, key: str) -> None:
     ms["rev"] += 1
 
 
-def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: dict) -> tuple[dict, list[dict], dict]:
+def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: dict,
+                 place_known: bool = False) -> tuple[dict, list[dict], dict]:
     """14 Dec (user-approved previews): after Upload File the indent's items keep their names and each shows the
     PO name matched to it ('Name in the PO': a list of the PO's lines of that fruit, the closest first, and
     'Not on this PO') with the PO qty in its yellow box, editable. Yellow name = a guess to check. A PO line with
@@ -1114,7 +1117,8 @@ def _match_table(cur, read, po_number: str, indent_id: str, pre: dict, so_far: d
         return (m.parent_of(h.city, h.customer, name) if m is not None else "") or ""
     done = {i for i, x in enumerate(cur.lines)
             if float(x.qty or 0) > 0 and so_far.get(x.customer_sku_name.strip().casefold(), 0) >= float(x.qty or 0)}
-    lines = match_lines(cur.lines, read.lines, _candidates(cur), _item_map(h.customer), parent_of, done)
+    lines = match_lines(cur.lines, read.lines, _candidates(cur), _item_map(h.customer), parent_of, done,
+                        place_known=place_known)
     ms = _match_state(pre, read, lines)
     at = ms["at"]
     on_row = {row: k for k, row in at.items() if row is not None}
