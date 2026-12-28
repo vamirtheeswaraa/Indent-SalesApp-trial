@@ -542,7 +542,7 @@ def _read_pos(data: bytes):
 
 MULTI_CSS = """<style>
 .mpf-t{width:100%;border-collapse:collapse;font-size:.88rem}.mpf-t th{text-align:left;color:#666;font-weight:500;
-padding:.3rem .4rem;border-bottom:1px solid #ddd}.mpf-t td{padding:.3rem .4rem;border-bottom:1px solid #eee}
+padding:.3rem .4rem;border-bottom:1px solid #ddd}.mpf-t td{padding:.35rem .4rem;border-bottom:1px solid #eee;vertical-align:middle}
 .mpf-me{background:#EAF2FD}.mpf-c{border-radius:6px;padding:.05rem .45rem;font-size:.8rem;white-space:nowrap;
 display:inline-block;margin:.05rem .1rem}.mpf-g{background:#d8f0d8;color:#1d5a1d}.mpf-r{background:#F8C9C9;color:#7a1f1f}
 .mpf-o{background:#FFD3A1;color:#6b3a00}.mpf-y{background:#FFE89A;color:#5a4400}.mpf-n{background:#eee;color:#444}
@@ -570,16 +570,27 @@ def _po_plan(snap, po) -> tuple[dict, list[dict], int]:
     return qty, indents.po_vs_indent(snap.lines, {"qty": qty}, customer=h.customer), check
 
 
-def _chips(rows: list[dict], check: int) -> str:
-    low = sum(1 for r in rows if r["indent_qty"] is not None and r["po_qty"] is not None and r["diff"] < -1e-9)
-    high = sum(1 for r in rows if r["indent_qty"] is not None and r["po_qty"] is not None and r["diff"] > 1e-9)
-    gone = sum(1 for r in rows if r["indent_qty"] and r["po_qty"] is None)
-    new = sum(1 for r in rows if r["indent_qty"] is None)
-    out = [f"<span class='mpf-c mpf-r'>{n} {t}</span>" for n, t in ((low, "lower"), (gone, "not on PO")) if n]
-    out += [f"<span class='mpf-c mpf-y'>{high} higher</span>"] if high else []
-    out += [f"<span class='mpf-c mpf-o'>{new} not on indent</span>"] if new else []
-    out += [f"<span class='mpf-c mpf-y'>{check} name(s) to check</span>"] if check else []
-    return " ".join(out) or "<span class='mpf-c mpf-g'>Match</span>"
+def _short(name: str) -> str:
+    """'1Pc - Avocado' -> 'Avocado (1Pc)': the fruit first, so a short result line reads at a glance."""
+    head, sep, rest = name.partition(" - ")
+    return f"{rest} ({head})" if sep and len(head) <= 8 else name
+
+
+def _result(rows: list[dict]) -> str:
+    """28 Dec 5 PM (user: 'clustered, hard to understand'): what differs, in words, with the item names."""
+    bits = []
+    for x in rows:
+        ind, po_q = x["indent_qty"], x["po_qty"]
+        n = escape(_short(x["customer_sku_name"]))
+        if ind is None:
+            bits.append(f"<span class='mpf-c mpf-o'>+ {n} · {fmt_num(po_q)} (not on indent)</span>")
+        elif po_q is None:
+            bits.append(f"<span class='mpf-c mpf-r'>{n} not on PO</span>")
+        elif not x["ok"]:
+            d = x["diff"]
+            bits.append(f"<span class='mpf-c {'mpf-r' if d < 0 else 'mpf-y'}'>{n} "
+                        f"{'' if d < 0 else '+'}{fmt_num(d)}</span>")
+    return " ".join(bits) or "<span class='mpf-c mpf-g'>✓ Same as indent</span>"
 
 
 def _multi_overview(cur, pos: list, indent_id: str) -> dict:
@@ -618,55 +629,53 @@ def _multi_overview(cur, pos: list, indent_id: str) -> dict:
             else:
                 r["qty"], r["rows"], r["check"] = _po_plan(snap, po)
         rows.append(r)
+    for r in rows:   # this indent's page too, so every warehouse gets the same one-line result
+        if r["iid"] == indent_id and r["snap"] is not None:
+            r["mine_qty"], r["rows"], r["check"] = _po_plan(r["snap"], r["po"])
     st.markdown(MULTI_CSS, unsafe_allow_html=True)
     with st.container(border=True):
-        st.markdown(f"**This file has {len(pos)} POs, one per warehouse.** Each page goes to the indent of its own "
-                    f"delivery point for {h.delivery_date}. Untick a page to leave that indent for later.")
-        w = [0.5, 0.6, 1.4, 2.6, 1.3, 0.9, 2.6]
-        for c_, t in zip(st.columns(w), ("Use", "Page", "PO no.", "Delivery point", "Indent", "PO qty", "vs indent")):
-            c_.markdown(f"<div class='po-h'>{t}</div>", unsafe_allow_html=True)
+        st.markdown(f"**This file has {len(pos)} POs** · {h.customer} · delivery {h.delivery_date}. "
+                    "Each PO goes to the indent of its own warehouse.")
+        body = []
         for r in rows:
-            c = st.columns(w, vertical_alignment="center")
-            ready = bool(r["qty"])
-            if r["iid"] == indent_id:
-                c[0].checkbox("Use", value=True, disabled=True, key=f"mpf_me_{indent_id}_{r['page']}",
-                              label_visibility="collapsed")
-            else:
-                r["use"] = c[0].checkbox("Use", value=ready, disabled=not ready, label_visibility="collapsed",
-                                         key=f"mpf_{indent_id}_{st.session_state.get(OPENED, 0)}_{r['page']}")
-            c[1].markdown(f"<div class='po-c'>{r['page']}</div>", unsafe_allow_html=True)
-            c[2].markdown(f"<div class='po-c'>{escape(r['po'].po_number or '—')}</div>", unsafe_allow_html=True)
-            c[3].markdown(f"<div class='po-c'>{escape(r['store'] or '—')}</div>", unsafe_allow_html=True)
-            c[4].markdown(f"<div class='po-c'>{escape(r['iid'] or '—')}"
-                          + (" <span class='po-h'>(this one)</span>" if r["iid"] == indent_id else "") + "</div>",
-                          unsafe_allow_html=True)
-            c[5].markdown(f"<div class='po-r'>{fmt_num(r['po'].total_qty)}</div>", unsafe_allow_html=True)
-            if ready:
-                c[6].markdown(_chips(r["rows"], r["check"]), unsafe_allow_html=True)
-            elif r["iid"] == indent_id:
-                c[6].markdown("<span class='mpf-c mpf-n'>below</span>", unsafe_allow_html=True)
-            else:
-                c[6].markdown(f"<span class='mpf-c mpf-r'>{escape(r['why'])}</span>", unsafe_allow_html=True)
-        for r in rows:
-            if not r["qty"]:
-                continue
-            with st.expander(f"Page {r['page']} · {r['store']} · {r['iid']} · PO {r['po'].po_number}"):
+            me = r["iid"] == indent_id
+            res = _result(r["rows"]) if r.get("rows") is not None and (me or r["qty"]) \
+                else f"<span class='mpf-c mpf-r'>{escape(r['why'])}</span>"
+            body.append(f"<tr class='{'mpf-me' if me else ''}'><td><b>{escape(r['store'] or '—')}</b>"
+                        + (" <span class='mpf-c mpf-n'>this indent</span>" if me else "")
+                        + f"</td><td>{escape(r['iid'] or '—')}</td><td>{escape(r['po'].po_number or '—')}</td>"
+                        f"<td style='text-align:right'>{fmt_num(r['po'].total_qty)}</td><td>{res}</td></tr>")
+        st.markdown("<table class='mpf-t'><tr><th>Warehouse</th><th>Indent</th><th>PO no.</th>"
+                    "<th style='text-align:right'>PO qty</th><th>Compared with the indent</th></tr>"
+                    + "".join(body) + "</table>", unsafe_allow_html=True)
+        others = [r for r in rows if r["iid"] != indent_id]
+        if any(r["qty"] for r in others):
+            st.markdown("<div class='po-h' style='margin-top:.5rem'>Add these POs too (untick to leave one for later)"
+                        "</div>", unsafe_allow_html=True)
+            cols = st.columns(max(len(others), 1))
+            for c_, r in zip(cols, others):
+                r["use"] = c_.checkbox(f"{r['store']} · {r['iid']}", value=bool(r["qty"]),
+                                       disabled=not r["qty"],
+                                       key=f"mpf_{indent_id}_{st.session_state.get(OPENED, 0)}_{r['page']}")
+        with st.expander("Item by item, every warehouse"):
+            for r in rows:
+                if r.get("rows") is None or not (r["qty"] or r["iid"] == indent_id):
+                    continue
+                st.markdown(f"**{escape(r['store'])}** · {r['iid']} · PO {escape(r['po'].po_number or '—')}"
+                            + (" · this indent (change it in the table below)" if r["iid"] == indent_id else ""))
                 body = []
                 for x in r["rows"]:
                     ind, po_q = x["indent_qty"], x["po_qty"]
                     state = ("mpf-o", "Not on indent") if ind is None else ("mpf-r", "Not on PO") if po_q is None \
-                        else ("mpf-g", "Match") if x["ok"] else ("mpf-r", fmt_num(x["diff"])) if x["diff"] < 0 \
+                        else ("mpf-g", "Same") if x["ok"] else ("mpf-r", fmt_num(x["diff"])) if x["diff"] < 0 \
                         else ("mpf-y", "+" + fmt_num(x["diff"]))
                     body.append(f"<tr><td>{escape(x['customer_sku_name'])}</td>"
                                 f"<td style='text-align:right'>{'' if ind is None else fmt_num(ind)}</td>"
                                 f"<td style='text-align:right'>{'' if po_q is None else fmt_num(po_q)}</td>"
                                 f"<td><span class='mpf-c {state[0]}'>{state[1]}</span></td></tr>")
                 st.markdown("<table class='mpf-t'><tr><th>Item</th><th style='text-align:right'>Indent</th>"
-                            "<th style='text-align:right'>PO qty</th><th>Status</th></tr>" + "".join(body)
+                            "<th style='text-align:right'>PO qty</th><th></th></tr>" + "".join(body)
                             + "</table>", unsafe_allow_html=True)
-                if r["check"]:
-                    st.caption(f"{r['check']} PO name(s) were put on an item by a close name: open {r['iid']}'s own "
-                               "Upload PO to change a match, or untick this page.")
     return {"mine": mine, "page": page, "others": rows if mine is not None else []}
 
 
