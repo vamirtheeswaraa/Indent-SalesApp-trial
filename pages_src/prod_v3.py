@@ -383,7 +383,7 @@ SAVED_CSS = """<style>
  box-shadow:0 1px 3px rgba(31,107,74,.10);}
 .st-key-v3s [data-testid="stHorizontalBlock"] {gap:0 !important; align-items:stretch !important;}
 .st-key-v3s [data-testid="stVerticalBlock"] {gap:0 !important;}
-.st-key-v3s [data-testid="stColumn"] {padding:0 10px; min-width:0 !important; border-left:1px solid #e9ece4; display:flex;
+.st-key-v3s [data-testid="stColumn"] {padding:0 7px; min-width:0 !important; border-left:1px solid #e9ece4; display:flex;
  flex-direction:column; justify-content:center; min-height:50px;}
 .st-key-v3s [data-testid="stColumn"]:first-child {border-left:0;}
 .st-key-v3s [data-testid="stMarkdownContainer"] {margin:0 !important;} .st-key-v3s [data-testid="stMarkdownContainer"] p {margin:0;}
@@ -391,7 +391,7 @@ SAVED_CSS = """<style>
 .v3s-h {color:#27500A; font-weight:600; font-size:.88rem; line-height:1.2;} .v3s-h.e {color:#7A5B00;}
 [class*="st-key-v3s_row_"] {border-top:1px solid #e9ece4;} [class*="st-key-v3s_row_"]:hover {background:#FAFCF7;}
 [class*="st-key-v3s_row_ask"] {background:#FFF5F5 !important;}
-.v3s-c {font-size:.92rem; color:#1f1f1f; line-height:1.25; overflow-wrap:anywhere;} .v3s-c.b {font-weight:700;} .v3s-c.m {color:#a9ada5;}
+.v3s-c {font-size:.88rem; color:#1f1f1f; line-height:1.25; overflow-wrap:anywhere;} .v3s-c.b {font-weight:700;} .v3s-c.m {color:#a9ada5;}
 .v3s-c.s {font-size:.8rem; color:#5f6b64; margin-top:1px;} .v3s-c.n {color:#1F6B4A; font-weight:800;}
 .v3s-c.r {color:#A32D2D; font-weight:700;} .v3s-c .v3-tag {margin:0; white-space:nowrap;} .v3s-l {display:none;}
 .st-key-v3s [data-testid="stNumberInputContainer"] {background:#FFF8DC !important; border:1px solid #E8C95A !important;
@@ -416,8 +416,9 @@ SAVED_CSS = """<style>
  .st-key-v3s [data-testid="stColumn"]:nth-child(2) {flex-basis:32% !important; width:32% !important;}
  .st-key-v3s [data-testid="stColumn"]:nth-child(3) {flex-basis:68% !important; width:68% !important;}
  .st-key-v3s [data-testid="stColumn"]:nth-child(4) {flex-basis:100% !important; width:100% !important;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:62% !important; width:62% !important;}
- .st-key-v3s [data-testid="stColumn"]:nth-child(11) {flex-basis:38% !important; width:38% !important; justify-content:flex-end;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(10) {flex-basis:33.33% !important; width:33.33% !important; justify-content:flex-start;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(11) {flex-basis:66% !important; width:66% !important; justify-content:flex-start;}
+ .st-key-v3s [data-testid="stColumn"]:nth-child(12) {flex-basis:100% !important; width:100% !important;}
  .st-key-v3s [data-testid="stColumn"]:has(.v3s-c.nc) {display:none;}
  .v3s-l {display:block; font-size:.74rem; color:#6b756f; margin-bottom:2px;}
  .st-key-v3s [data-testid="stNumberInputContainer"] {margin-right:.6rem;}
@@ -440,9 +441,9 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
                 "untouched. Net boxes and kg follow.</div>", unsafe_allow_html=True)
     s = st.session_state
     nonce, ask = s.get("v3e_saved_n", 0), s.get("v3e_ask", "")
-    w = [.4, 1.05, 1.1, 2.3, 1.7, .75, 1.1, .7, 1.45, 1.25, 1.1]
+    w = [.35, 1.05, .95, 1.7, 1.6, .65, .95, .6, 1.2, 1.05, 1.45, 1.2]
     heads = ["#", "Type", "Customer", "Item", "Facility", "Boxes taken", "Returned full boxes ✏️", "Net boxes", "Qty",
-             "Executive · table", "Delete"]
+             "Executive · table", "Entered by", "Delete"]
     changes: dict[str, dict] = {}
     bad: list[int] = []
 
@@ -490,12 +491,15 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
                 cell(c[7], "–", "m", "Net boxes")
                 cell(c[8], escape(v3.describe(r).split(" · ", 2)[-1]), "", "Qty")
             cell(c[9], escape(v3._t(r.get("executive"))), "", "Executive · table", f"Table {escape(v3._t(r.get('table_no')))}")
+            by, at = v3.stamp_text(r.get("saved_at"), r.get("saved_by"))       # 28 Dec (user): who entered / edited it here
+            by2, at2 = v3.stamp_text(r.get("changed_at"), r.get("changed_by"))
+            cell(c[10], escape(by) or "–", "", "Entered by", escape(at) + (f"<br>Edited: {escape(by2)}<br>{escape(at2)}" if at2 else ""))
             if eid != ask:
-                if c[10].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
+                if c[11].button("🗑 Delete", key=f"v3s_del_{nonce}_{eid}", width="stretch"):
                     s["v3e_ask"] = eid
                     st.rerun(scope="fragment")
             else:
-                if c[10].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
+                if c[11].button("Yes, delete", key=f"v3s_yes_{nonce}_{eid}", width="stretch"):
                     try:
                         v3.change_lines(get_backend(), {eid: {"deleted": "yes"}}, user.email)
                     except SheetError as e:
@@ -504,7 +508,7 @@ def _saved(rows: list[dict], day, city: str, fac: str, user: User) -> None:
                     s["v3e_added"] = [x for x in s.get("v3e_added", []) if x["entry_id"] != eid]
                     s["v3e_ask"] = ""
                     st.rerun()
-                if c[10].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
+                if c[11].button("Keep", key=f"v3s_no_{nonce}_{eid}", width="stretch"):
                     s["v3e_ask"] = ""
                     st.rerun(scope="fragment")
     if bad:
@@ -625,7 +629,7 @@ TABLE_CSS = """<style>
 .v3t thead th {background:#EAF3DE; color:#27500A !important; font-weight:600;} .v3t thead tr:nth-child(2) th {font-size:.8rem;
  border-top:1px solid #cfd8c4 !important;}
 .v3t tbody tr {border-top:1px solid #e9ece4;} .v3t tbody tr:hover {background:#FAFCF7;}
-.v3t .nw {white-space:nowrap;} .v3t .l {text-align:left;} .v3t .z {color:#a9ada5;} .v3t b {font-weight:700;} .v3t small {color:#5f6b64; font-size:.8rem; display:block;}
+.v3t .nw {white-space:nowrap;} .v3t tbody td:nth-child(3) {min-width:132px;} .v3t td, .v3t th {padding-left:6px !important; padding-right:6px !important;} .v3t .l {text-align:left;} .v3t .z {color:#a9ada5;} .v3t b {font-weight:700;} .v3t small {color:#5f6b64; font-size:.8rem; display:block;}
 .v3t .v3-tag {margin:0; white-space:nowrap;}
 .v3t-p {display:none;}
 @media (max-width:640px) {
@@ -683,18 +687,23 @@ def table_row(r: dict, e: dict) -> dict:
 def _process_table(rows: list[dict], day, fac: str) -> None:
     """28 Dec (user): what was entered, one row per line, in the Production sheet look (a phone gets one card per line)."""
     try:
-        saved = v3.latest(v3.read_process())
+        proc = v3.read_process()
+        saved, stamps = v3.latest(proc), v3.process_who(proc)
     except SheetError as e:
         st.caption(f"The table could not be loaded: {e}")
         return
     order = {t: i for i, t in enumerate(v3.TYPES)}
     rows = sorted(rows, key=lambda r: (order.get(v3._t(r.get("stock_type")), 9), v3._t(r.get("table_no")).zfill(3)))
     data = [table_row(r, saved.get(v3._t(r.get("entry_id"))) or {}) for r in rows]
+    for r, x in zip(rows, data):                     # 28 Dec (user): who entered the Production Detail, and the last edit
+        s = stamps.get(v3._t(r.get("entry_id"))) or []
+        x["by"], x["at"] = v3.stamp_text(*s[0]) if s else ("", "")
+        x["edit"] = v3.stamp_text(*s[-1]) if len(s) > 1 else ""
     done = sum(1 for x in data if x["status"] == "Submitted")
 
     def td(v, css=""):
         return f"<td class='{css}{'' if v else ' z'}'>{v if str(v).startswith('<') else escape(str(v)) or '–'}</td>"
-    body, cards = [], []
+    body, cards, notes = [], [], any(x["comment"] for x in data)      # no Comment column on a day without one
     for i, x in enumerate(data, start=1):
         tag, stt = _tag(x["stock"]), f"<span class='v3-tag' style='{STATUS_COL[x['status']]}'>{x['status']}</span>"
         chk = (f"<span class='v3-tag' style='background:{SUM_COL[x['state']][0]};color:{SUM_COL[x['state']][1]}'>{x['sum']}</span>"
@@ -707,7 +716,10 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
                     + (f"<td class='g nw'>{mt}<small>{escape(x['mt_sum'])}</small></td>" if mt else "<td class='g z'>–</td>")
                     + "".join(td(x[f], "g" if f in ("left_box", "gt_box", "dump_kg") else "") for f in
                               ("left_box", "left_kg", "left_pcs", "gt_box", "gt_kg", "gt_pcs", "dump_kg", "dump_pcs"))
-                    + td(eff, "g") + td(chk) + f"<td>{stt}</td>" + td(x["comment"], "l") + "</tr>")
+                    + td(eff, "g") + td(chk) + f"<td>{stt}</td>"
+                    + (f"<td class='l nw'>{escape(x['by'])}<small>{escape(x['at'])}</small>"
+                       + (f"<small>Edited: {escape(x['edit'][0])}<br>{escape(x['edit'][1])}</small>" if x["edit"] else "") + "</td>" if x["at"] else "<td class='l z'>–</td>")
+                    + (td(x["comment"], "l") if notes else "") + "</tr>")
 
         def trio(a):
             bits = []
@@ -719,7 +731,9 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
         lines = [("Taken", f"{escape(x['taken'])} · {escape(x['taken_sub'])}"),
                  ("MT Ready", f"{mt} <br>= {escape(x['mt_sum'])}" if mt else ""), ("Back to vendor lot", escape(trio("left"))),
                  ("GT Stock", escape(trio("gt"))), ("Dump", escape(trio("dump"))), ("Efficiency", eff),
-                 ("Sum check", chk), ("Comment", escape(x["comment"]))]
+                 ("Sum check", chk),
+                 ("Entered by", (f"{escape(x['by'])}, {escape(x['at'])}" if x["at"] else "")
+                  + (f"<br>Edited: {escape(', '.join(x['edit']))}" if x["edit"] else "")), ("Comment", escape(x["comment"]))]
         cards.append(f"<div class='v3t-c'><div class='hd'><div><b>{i}. {escape(x['fruit'])}</b> {tag}<small>"
                      f"{escape(x['item'])}</small><small>Table {escape(x['table'])} · {escape(x['who'])}</small></div>{stt}</div>"
                      + "".join(f"<div class='ln'><span>{a}</span><span>{b}</span></div>" for a, b in lines if b) + "</div>")
@@ -727,7 +741,7 @@ def _process_table(rows: list[dict], day, fac: str) -> None:
         ("#", ""), ("Type", ""), ("Item", " class='l'"), ("Table", ""), ("Taken", " class='g'"), ("MT Ready", " class='g'")))
         + "<th colspan='3' class='g'>Back to vendor lot</th><th colspan='3' class='g'>GT Stock</th>"
           "<th colspan='2' class='g'>Dump</th><th rowspan='2' class='g'>Efficiency</th><th rowspan='2'>Sum check</th>"
-          "<th rowspan='2'>Status</th><th rowspan='2'>Comment</th></tr><tr>"
+          "<th rowspan='2'>Status</th><th rowspan='2' class='l'>Entered by</th>" + ("<th rowspan='2'>Comment</th>" if notes else "") + "</tr><tr>"
         + "".join(f"<th{c}>{h}</th>" for h, c in (("Box", " class='g'"), ("Kg", ""), ("Pcs", ""), ("Box", " class='g'"),
                                                  ("Kg", ""), ("Pcs", ""), ("Kg", " class='g'"), ("Pcs", ""))) + "</tr></thead>")
     st.markdown("\n".join((TABLE_CSS,)), unsafe_allow_html=True)

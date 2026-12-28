@@ -665,59 +665,117 @@ BAND = {"green": "#EAF3DE", "amber": "#FAEEDA", "yellow": "#FFF6C2", "red": "#FC
 # 27 Dec (user: "colours like the G sheet, table view and font like the Production sheet"): the Production Summary
 # tables are drawn like the Production sheet (font, size, borders) with the heads and chips of the Mumbai "Auto" tab.
 _SUM_CSS = """<style>
-.sum-wrap{overflow:auto;max-height:620px;margin:.25rem 0 .6rem;border:1px solid #d9d7cf;border-radius:6px}
-.sum-sheet{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:12.5px;
-font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-.sum-sheet th{position:sticky;top:0;z-index:2;font-weight:600;text-align:center;padding:6px 7px;
-border-right:1px solid #8f8f8f;border-bottom:1px solid #8f8f8f;line-height:1.25;max-width:150px;white-space:normal}
-.sum-sheet td{padding:5px 7px;border-right:1px solid #e6e4dd;border-bottom:1px solid #e6e4dd;color:#1f1f1f;
-background:#fff;text-align:center;white-space:nowrap}
-.sum-sheet td.l{text-align:left}
-.sum-sheet tr:hover td{background:#FAFAF7}
-.sum-sheet .chip{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;line-height:18px}
-.sum-sheet td.wrap{white-space:normal;min-width:160px;max-width:260px;text-align:left}
+.sum-wrap{overflow:auto;max-height:760px;margin:.4rem 0 .6rem;border:1px solid #b9c4ac;border-radius:4px;background:#fff}
+.sum-sheet{border-collapse:separate !important;border-spacing:0 !important;width:100%;font-size:.86rem;margin:0 !important;color:#1f1f1f}
+.sum-sheet th{position:sticky;top:0;z-index:2;background:#EAF3DE;color:#27500A !important;font-weight:600;text-align:center;
+padding:9px 7px !important;border:0 !important;border-right:1px solid #c3cfb5 !important;border-bottom:1px solid #b9c4ac !important;line-height:1.2;white-space:normal;vertical-align:middle}
+.sum-sheet th small{display:block;font-weight:500;font-size:.72rem;color:#5d7a43;margin-top:1px}
+.sum-sheet td{padding:0 7px !important;height:32px;border:0 !important;border-right:1px solid #dcdfd8 !important;border-bottom:1px solid #dcdfd8 !important;background:#fff;
+text-align:center;white-space:nowrap;vertical-align:middle;font-variant-numeric:tabular-nums}
+.sum-sheet tr:last-child td{border-bottom:0 !important}
+.sum-sheet tbody tr:hover td{background:#FAFCF7}
+.sum-sheet .l{text-align:left} .sum-sheet .n{text-align:right} .sum-sheet .b{font-weight:700} .sum-sheet .z{color:#b5bab1}
+.sum-sheet tr>*:last-child{border-right:0 !important}
+.sum-sheet td.no{background:#F6F8F3;color:#6b756f;font-size:.8rem}
+.sum-sheet .fz{position:sticky;z-index:1;box-shadow:-1px 0 0 #dcdfd8;box-sizing:content-box;overflow:hidden;text-overflow:ellipsis} .sum-sheet th.fz{z-index:3;box-shadow:-1px 0 0 #c3cfb5} .sum-sheet td.fz:first-child{box-shadow:-3px 0 0 #F6F8F3} .sum-sheet th.fz:first-child{box-shadow:-3px 0 0 #EAF3DE} .sum-sheet .fe{border-right:1px solid #8ea07a !important;box-shadow:2px 0 4px rgba(39,80,10,.14)}
+.sum-sheet tbody tr:hover td.fz{background:#FAFCF7}
+.sum-sheet .chip,.sum-c .chip{display:inline-block;padding:1px 9px;border-radius:999px;font-size:.8rem;line-height:19px;font-weight:500;white-space:nowrap}
+.sum-sheet .pill,.sum-c .pill{display:inline-block;min-width:54px;padding:1px 9px;border-radius:5px;font-weight:700;line-height:19px;text-align:center}
+.sum-sheet td.wrap{white-space:normal;min-width:104px;max-width:260px;text-align:left;font-size:.8rem;color:#4b554e;line-height:1.3;padding-top:3px !important;padding-bottom:3px !important}
+.sum-cards{display:none}
+@media (max-width:640px){
+.sum-sheet .fz{position:static} .sum-sheet th.fz{position:sticky;left:auto !important;z-index:2}
+.sum-wrap.has-cards{display:none} .sum-cards{display:block}
+.sum-c{border:1px solid #cfd8c4;border-radius:14px;background:#fff;margin-bottom:.7rem;overflow:hidden;color:#1f1f1f}
+.sum-c .hd{background:#EAF3DE;padding:.6rem .8rem;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sum-c .hd .chip{margin:2px 4px 2px 0}
+.sum-c .gr{display:grid;grid-template-columns:repeat(3,1fr)}
+.sum-c .gr div{padding:.45rem .8rem;border-top:1px solid #eef0ea;font-weight:600;font-size:.92rem}
+.sum-c .gr small{display:block;font-weight:400;color:#6b756f;font-size:.74rem}
+.sum-c .ft{padding:.45rem .8rem;border-top:1px solid #eef0ea;color:#4b554e;font-size:.82rem}
+}
 </style>"""
 
 
-def _sheet_html(df: pd.DataFrame, heads: dict, chips: dict | None = None, paint: dict | None = None,
-                left: tuple = (), wrap: tuple = ()) -> str:
-    """One table: `heads` {column: head colour} (sheet colours; white text on blue / black), `chips` {column: kind}
-    (coloured chips as in the sheet's dropdowns), `paint` {column: fn(value) -> cell background or ''}."""
+PILL_FG = {"#EAF3DE": "#27500A", "#FAEEDA": "#854F0B", "#FFF6C2": "#6B5600", "#FCEBEB": "#A32D2D"}
+
+
+def _chip_html(txt: str, kind: str) -> str:
+    """A name in its colour, the same as its dropdown chip in the Google Sheets."""
     from html import escape
     from core import auto_style as sty
-    chips, paint = chips or {}, paint or {}
-    dark = {sty.BLUE, sty.BLACK}
+    known = sty.STATUS.get(txt) if kind == "status" else None
+    if known:
+        bg, fg = known
+    else:
+        fill = sty.chip_of(txt, "" if kind == "status" else kind)["dropdownStyle"]
+        bg, fg = ("#%02x%02x%02x" % tuple(round(fill[k]["rgbColor"][x] * 255) for x in ("red", "green", "blue"))
+                  for k in ("backgroundColorStyle", "foregroundColorStyle"))
+    return f'<span class="chip" style="background:{bg};color:{fg}">{escape(txt)}</span>'
+
+
+def _pill(txt: str, bg: str) -> str:
+    from html import escape
+    return f'<span class="pill" style="background:{bg};color:{PILL_FG.get(bg.upper(), "#1f1f1f")}">{escape(txt)}</span>' if bg else escape(txt)
+
+
+def _sheet_html(df: pd.DataFrame, chips: dict | None = None, paint: dict | None = None, left: tuple = (),
+                wrap: tuple = (), num: tuple = (), bold: tuple = (), freeze: dict | None = None, cards: str = "") -> str:
+    """28 Dec (user): one table in the Production sheet's look (green head, roomy rows). `chips` {column: kind} = names in
+    the Google Sheets' dropdown colours, `paint` {column: fn(value) -> colour of the % pill}, `num` = right-aligned
+    numbers, `freeze` {first columns: width px} = stay in
+    place while the table is scrolled sideways, as frozen panes in Excel, `cards` = the phone's cards (else the table scrolls)."""
+    import re
+    from html import escape
+    chips, paint, freeze = chips or {}, paint or {}, freeze or {}
+    lefts, at = {}, 0
+    for f, w in freeze.items():
+        lefts[f], at = at, at + w
+    last = next(reversed(freeze), None)
+
+    def side(c):
+        return " ".join(x for x in ("l" if c in left else "n" if c in num else "", "no" if c in ("No", "#") else "",
+                                    "fz" if c in lefts else "", "fe" if c == last else "") if x)
+
+    def pin(c):
+        return f' style="left:{lefts[c] or -1}px;width:{freeze[c] - 15}px;min-width:{freeze[c] - 15}px;max-width:{freeze[c] - 15}px"' if c in lefts else ""
 
     def th(c):
-        bg = heads.get(c, sty.YELLOW)
-        fg = "#fff" if bg in dark else "#000"
-        return f'<th style="background:{bg};color:{fg}">{escape(str(c)).replace(chr(10), "<br>")}</th>'
+        m = re.fullmatch(r"(.*?)\s*(\([^()]*\))", str(c).replace("\n", " "))      # "MT kg (K)" -> K small, under it
+        txt = f"{escape(m.group(1))}<small>{escape(m.group(2)[1:-1])}</small>" if m else escape(str(c))
+        wide = f' style="min-width:{min(150, max(44, round(len(str(c)) * 3.6)))}px"' if freeze else ""
+        return f'<th class="{side(c)}"{pin(c) or wide}>{txt}</th>'
 
     def td(c, v):
         txt = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
-        cls = "wrap" if c in wrap else "l" if c in left else ""
-        attr = f' class="{cls}"' if cls else ""
-        if c in chips and txt and txt not in ("–", "-"):
-            known = (sty.STATUS.get(txt) if chips[c] == "status" else None)
-            fill = sty.chip_of(txt, "" if chips[c] == "status" else chips[c])["dropdownStyle"]
-            if known:
-                bg, fg = known
-            else:
-                bg = "#%02x%02x%02x" % tuple(round(fill["backgroundColorStyle"]["rgbColor"][k] * 255)
-                                             for k in ("red", "green", "blue"))
-                fg = "#%02x%02x%02x" % tuple(round(fill["foregroundColorStyle"]["rgbColor"][k] * 255)
-                                             for k in ("red", "green", "blue"))
-            return f'<td{attr}><span class="chip" style="background:{bg};color:{fg}">{escape(txt)}</span></td>'
-        if c in paint:
-            bg = paint[c](txt)
-            if bg:
-                attr += f' style="background:{bg}"'
-        return f"<td{attr}>{escape(txt)}</td>"
+        cls = " ".join(x for x in ("wrap" if c in wrap else "", side(c), "b" if c in bold else "") if x)
+        if txt in ("", "–", "-"):
+            return f'<td class="{cls} z"{pin(c)}>–</td>'
+        if c in chips:
+            return f'<td class="{cls}"{pin(c)}>{_chip_html(txt, chips[c])}</td>'
+        return f'<td class="{cls}"{pin(c)}>{_pill(txt, paint[c](txt)) if c in paint else escape(txt)}</td>'
     head = "".join(th(c) for c in df.columns)
     body = "".join("<tr>" + "".join(td(c, v) for c, v in zip(df.columns, row)) + "</tr>"
                    for row in df.itertuples(index=False, name=None))
-    return f"{_SUM_CSS}\n<div class='sum-wrap'><table class='sum-sheet'><thead><tr>{head}</tr></thead>" \
-           f"<tbody>{body}</tbody></table></div>"
+    return (f"{_SUM_CSS}\n<div class='sum-wrap{' has-cards' if cards else ''}'><table class='sum-sheet'><thead><tr>{head}</tr>"
+            f"</thead><tbody>{body}</tbody></table></div>" + (f"<div class='sum-cards'>{cards}</div>" if cards else ""))
+
+
+def _cat_cards(show: pd.DataFrame) -> str:
+    """Category efficiency on a phone: one card per row."""
+    from html import escape
+    out = []
+    for r in show.to_dict("records"):
+        names = "".join(_chip_html(r[c], k) for c, k in (("Fruit", "fruit"), ("Variety", "variety"), ("Country", "origin"),
+                                                         ("Brand", "brand")) if r[c])
+        eff_c = "Category Efficiency % (K / J)"
+        eff = r[eff_c]
+        cells = "".join(f"<div><small>{lab}</small>{escape(str(r[c]) or '–')}</div>" for lab, c in (
+            ("Boxes", "Boxes"), ("Kg taken", "Kg taken"), ("Lotting loss kg", p2.LOT_KG), ("MT", eff_c),
+            ("GT", "GT Created % (L / J)"), ("Dump", "Dump % (M / J)")))
+        out.append(f"<div class='sum-c'><div class='hd'><div>{names}</div>{_pill(eff, _pct_band(eff)) if eff else ''}</div>"
+                   f"<div class='gr'>{cells}</div><div class='ft'>{escape(str(r['Counts clubbed']))} · {escape(str(r['Status']))}</div></div>")
+    return "".join(out)
 
 
 def _pct_band(v) -> str:
@@ -869,12 +927,15 @@ def _returns(days: set[str], city: str, label: str) -> None:
     c[1].metric("Returns", int((df["Production prod Classification"] == prod_v3.RETURNS).sum()))
     c[2].metric("MT Leftover", int((df["Production prod Classification"] == prod_v3.LEFTOVER).sum()))
     c[3].metric("Submitted", int((df["Status"] == "Submitted").sum()))
-    cols = {c.name.replace("\n", " "): c.colour for c in prod_v3.returns_cols(city)}
-    show = df.drop(columns=["City"]).map(lambda v: f"{v:g}" if isinstance(v, float) else v)
-    st.markdown(_sheet_html(show, cols, {"Production Facility": "", "Production prod Classification": "type",
-                                         "Parent SKU Name": "fruit", "Unit": "unit", "Status": "status"},
+    show = df.drop(columns=["City", "Entered at", "Entered by", "Last updated at", "Last updated by"])      # 28 Dec (user): who
+    show = show.map(lambda v: f"{v:g}" if isinstance(v, float) else v)
+    show.insert(0, "#", [str(i) for i in range(1, len(show) + 1)])
+    st.markdown(_sheet_html(show, {"Production Facility": "", "Production prod Classification": "type",
+                                   "Parent SKU Name": "fruit", "Unit": "unit", "Status": "status"},
                             {"MT Efficiency %": _pct_band, "Sum 0 Check": _pct_sum},
-                            wrap=("Operations team Comments",)), unsafe_allow_html=True)
+                            left=("Prod -Exec name", "Customer Name"),
+                            wrap=("Operations team Comments",), freeze={"#": 34, "Production Date": 96}),
+                unsafe_allow_html=True)
     st.download_button("CSV", data=lambda: df.to_csv(index=False).encode(), file_name=f"Returns_{label}.csv",
                        mime="text/csv", on_click="ignore", key="t2_ret_csv")
 
@@ -913,17 +974,12 @@ def _category(lots, saved, days: set[str], city: str, label: str) -> None:
                      for v in df[col]]
     show.insert(0, "No", [str(i) for i in range(1, len(show) + 1)])
 
-    from core import auto_style as sty
-    h = {c: sty.YELLOW for c in show.columns}
-    h.update({c: sty.CALC for c in ("Kg used (J)", "MT kg (K)", p2.LOT_KG, p2.LOT_PCT)})
-    h.update({"GT kg (L)": sty.GT, "GT Created % (L / J)": sty.GT, "Dump kg (M)": sty.DUMP,
-              "Dump % (M / J)": sty.DUMP, pcts[0]: sty.BLACK})
-    st.markdown(_sheet_html(show, h, {c: k for c, k in (("Parent SKU", "fruit"), ("Fruit", "fruit"),
-                                                          ("Origin", "origin"), ("Country", "origin"),
-                                                          ("Variety", "variety"), ("Brand", "brand"),
-                                                          ("Status", "status"))
-                                      if c in show.columns},
-                            {pcts[0]: _pct_band}), unsafe_allow_html=True)
+    # 28 Dec (user): only the MT / GT / Dump shares on the page; the kg behind them stay in the CSV
+    seen = show.drop(columns=["Kg used (J)", "MT kg (K)", "GT kg (L)", "Dump kg (M)"])
+    st.markdown(_sheet_html(seen, {"Fruit": "fruit", "Country": "origin", "Variety": "variety", "Brand": "brand"},
+                            {pcts[0]: _pct_band}, left=("Fruit", "Variety", "Country", "Brand", "Counts clubbed"),
+                            num=("Boxes", "Kg taken", p2.LOT_KG), wrap=("Status",),
+                            cards=_cat_cards(show)), unsafe_allow_html=True)
     st.caption("One row per fruit + variety + country + brand; every count, table and day in the range is added "
                "together. Green 90% and above · amber 80–90% · yellow 70–80% · red below 70%.")
     st.download_button("CSV", data=show.to_csv(index=False).encode("utf-8-sig"),
@@ -948,18 +1004,15 @@ def _tracker(lots, saved, days: set[str], city: str, label: str) -> None:
     c[3].metric("Not started", int((tot["Status"] == "Not started").sum()))
     c[4].metric("Efficiency", f"{round(mt / used * 100)}%" if used else "–")
 
-    from core import auto_style as sty
-    h = {c: sty.YELLOW for c in df.columns}
-    h.update({"MT Ready in Kgs (K)": sty.CALC, "Left over MT Ready in Kgs (I)": sty.AMBER,
-              "GT Stock in Kgs (L)": sty.GT, "Dump in Kgs (M)": sty.DUMP,
-              "Actual NW used for Production Kgs (J = H - I)": sty.CALC,
-              "Category Efficiency% (K / J)": sty.BLACK, "Sum check (K+L+M) / J": sty.CALC})
-    shown = df.map(lambda v: f"{v:g}" if isinstance(v, float) else v)
-    st.markdown(_sheet_html(shown, h, {"Parent SKU Name": "fruit", "Origin": "origin", "Variety": "variety",
+    shown = df.drop(columns=["City"]).map(lambda v: f"{v:g}" if isinstance(v, float) else v)      # the city is in the filter
+    shown["Production Date"] = pd.to_datetime(shown["Production Date"]).dt.strftime("%d %b %Y")
+    shown.insert(0, "#", [str(i) for i in range(1, len(shown) + 1)])
+    st.markdown(_sheet_html(shown, {"Parent SKU Name": "fruit", "Origin": "origin", "Variety": "variety",
                                        "Brand": "brand", "Production prod Classification": "type",
                                        "Status": "status"},
                             {"Category Efficiency% (K / J)": _pct_band, "Sum check (K+L+M) / J": _pct_sum},
-                            left=("Executive", "Cux Lot"), wrap=("Operations team Comments",)),
+                            left=("Executive", "Cux Lot"), wrap=("Operations team Comments",),
+                            freeze={"#": 34, "Production Date": 96, "Table #": 70, "Executive": 112, "Parent SKU Name": 104}),
                 unsafe_allow_html=True)
     st.caption("One row per item on a table; **Cux Lot** lists each customer lot with its MT. Also in the "
                "**Production_Tracking_2** tab of the Google Sheet (rewritten after every save).")

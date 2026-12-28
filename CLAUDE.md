@@ -1958,3 +1958,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **The whole lot may go back** (1 box taken, 1 box back): saved / submitted, "nothing used", no efficiency (`calc_vendor` `back` = all / over);
   the error is only for MORE than taken. "Auto New": the four % cells of such a lot are blank (else #DIV/0!); other rows keep Mumbai's formulas.
 - **Table under the cards** (`_process_table`, `table_row`): what is saved on every line of the day, Production-sheet look; phone = one card per line.
+
+### 28 Dec 5 PM (user-approved clickable preview, TRIAL only until the user says so): Production Summary look; who on each entry page
+
+- **Production Summary, all three tabs** (`processed2._sheet_html`): Production-sheet green head, Excel-like cells (lines on every side, 32 px rows, grey
+  row numbers), names in the same chip colours, the % as a coloured pill, "(K / J)" small under the head. Tracker / Returns: first columns frozen
+  (`freeze`). **PAGE ONLY: the Google Sheets keep their colours and columns.**
+- **Category efficiency**: Kg used / MT kg / GT kg / Dump kg are off the table (kept in the CSV and the tiles); phone = one card per row.
+- **Who**: no names / times on Production Summary. **Inventory Taken** list: "Entered by" = who added the line (+ "Edited: ..." from changed_by);
+  **Production Detail** table: "Entered by" = who saved it first (+ "Edited: ..." = the last save; `v3.process_who`, `stamp_text`).
+  The Comment column shows only on a day that has a comment. Sheets still get Entered / Last updated.
+- `border-collapse: separate` needs `!important`: Streamlit's own table CSS sets collapse, and then frozen cells lose their borders.

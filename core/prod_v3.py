@@ -353,6 +353,30 @@ def latest(df: pd.DataFrame) -> dict[str, dict]:
     return out
 
 
+def process_who(df: pd.DataFrame) -> dict[str, list[tuple[str, str]]]:
+    """{entry_id: [(saved_at, saved_by) of every Production Detail save, oldest first]}."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    if df is None or df.empty or "entry_id" not in df.columns:
+        return out
+    for r in df[["entry_id", "saved_at", "saved_by"]].astype(str).itertuples(index=False):
+        out.setdefault(_t(r[0]), []).append((_t(r[1]), _t(r[2])))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def stamp_text(at, by) -> tuple[str, str]:
+    """('Vinay KN', '28 Dec, 10:05 AM') from a saved time and e-mail; ('', '') when there is none."""
+    from core import who
+    if not _t(at)[:1].isdigit():
+        return "", ""
+    try:
+        t = pd.Timestamp(_t(at))
+        t = t.tz_convert("Asia/Kolkata") if t.tzinfo else t
+        when = t.strftime("%d %b, %I:%M %p")
+    except (TypeError, ValueError):
+        when = _t(at)[:16]
+    return who.name_of(_t(by)) if _t(by) else "", when
+
+
 def save_process(backend, line: dict, detail: dict, comment: str, status: str, user: str) -> None:
     _backend(backend).append_dicts(PROCESS_V3, [{
         "save_id": uuid.uuid4().hex[:10], "saved_at": config.now_iso(), "saved_by": user,

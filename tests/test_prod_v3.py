@@ -274,3 +274,20 @@ def test_production_detail_table_row_28_dec():
     assert x["mt"] == ["2PC × 50"] and x["gt_box"] == "1" and x["left_box"] == "" and x["status"] == "Submitted"
     x = page.table_row({"stock_type": v3.RETURNS, "parent_sku": "Apple", "customer": "Swiggy", "cux_pack": "2PC", "cux_packs": 10}, {})
     assert "Swiggy" in x["item"] and x["status"] == "Not started" and x["sum"] == ""
+
+
+def test_who_entered_each_page_28_dec():
+    import pandas as pd
+    assert v3.stamp_text("2026-12-28T10:05:00+05:30", "vinay.kn@x.com")[1] == "28 Dec, 10:05 AM"
+    assert v3.stamp_text("", "a@x.com") == ("", "") and v3.stamp_text("nan", "") == ("", "")
+    df = pd.DataFrame([{"entry_id": "a", "saved_at": "2026-12-28T14:00", "saved_by": "two@x.com"},
+                       {"entry_id": "a", "saved_at": "2026-12-28T12:00", "saved_by": "one@x.com"}])
+    assert [b for _, b in v3.process_who(df)["a"]] == ["one@x.com", "two@x.com"] and v3.process_who(pd.DataFrame()) == {}
+
+
+def test_summary_table_look_28_dec():
+    import pandas as pd
+    from pages_src import processed2 as page
+    df = pd.DataFrame([{"#": "1", "Fruit": "Apple", "MT kg (K)": "", "Eff": "50%"}])
+    h = page._sheet_html(df, {"Fruit": "fruit"}, {"Eff": page._pct_band}, freeze={"#": 34})
+    assert "class=\"chip\"" in h and "class=\"pill\"" in h and "MT kg<small>K</small>" in h and "fz fe" in h
