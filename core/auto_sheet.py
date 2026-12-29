@@ -475,6 +475,19 @@ def _who_tab(ss, name: str, word: str = ""):
     return ws
 
 
+def _patient(fn, waits=(35, 65)):
+    """29 Dec: one city's tab, asked again after a pause when Google says "too many requests". Six cities after a
+    restart are more than a minute's allowance: the last ones used to be skipped until their next save."""
+    import time
+    for i in range(len(waits) + 1):
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001
+            if getattr(getattr(e, "response", None), "status_code", None) != 429 or i == len(waits):
+                raise
+            time.sleep(waits[i])
+
+
 def publish_new(backend=None, cities=None) -> str:
     """Rewrite each city's new-layout tab (row 2 down; the head is written only when the tab is made).
     Never raises; one city failing (no access yet) does not stop the other."""
@@ -515,15 +528,19 @@ def publish_new(backend=None, cities=None) -> str:
                               flush=True)
 
             # 17 Dec: the tab's handle is kept (was 2 tab-list reads per city per publish), see core/handles.py
-            handles.run(("auto_new", id(use), t["id"], t["tab"]),
-                        lambda t=t, use=use, word=word: _who_tab(use.open_by_key(t["id"]), t["tab"], word), apply)
+            _patient(lambda t=t, use=use, word=word, apply=apply: handles.run(
+                ("auto_new", id(use), t["id"], t["tab"]),
+                lambda: _who_tab(use.open_by_key(t["id"]), t["tab"], word), apply))
             notes.append(f"{word}: {len(data)} rows")
         except Exception as e:  # noqa: BLE001 - e.g. the sheet is not shared with the app yet
             notes.append(f"{word}: error {type(e).__name__}: {e}")
+            print(f"[auto_sheet] {word}: not written ({type(e).__name__}: {str(e)[:150]})", flush=True)
         try:                     # 25 Dec (user): Returns / MT Ready Leftover in their own tab of the same file
-            notes.append(f"{word} returns: {publish_returns(b, use, t['id'], word)} rows")
+            n = _patient(lambda use=use, t=t, word=word: publish_returns(b, use, t["id"], word))
+            notes.append(f"{word} returns: {n} rows")
         except Exception as e:  # noqa: BLE001
             notes.append(f"{word} returns: error {type(e).__name__}: {e}")
+            print(f"[auto_sheet] {word} returns: not written ({type(e).__name__}: {str(e)[:150]})", flush=True)
     return "; ".join(notes) or "no targets"
 
 

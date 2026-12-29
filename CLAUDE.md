@@ -2004,3 +2004,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   copies of Mumbai's file, Mumbai's rows cleared by hand on 29 Dec (Manual: formulas on rows 2-991, blank until the row has a date; facility
   dropdowns = the city's own). The app writes every past day it has. Both must be shared with the app's account as Editor.
   Not connected yet: Delhi, Ahmedabad. "Leftover MT Stocks" and "GT Stocks Visibility" are pivots of **Manual**, not of "Auto New".
+- **29 Dec 1 PM**: six cities after a restart are more than Google's minute allowance; the last ones were skipped silently. `auto_sheet._patient`
+  waits 35 s / 65 s on a 429 and asks again; a city that still fails is printed in the server log ("[auto_sheet] <city>: not written").

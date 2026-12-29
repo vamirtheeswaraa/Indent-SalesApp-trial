@@ -244,3 +244,23 @@ def test_stamped_tab_without_its_dropdowns_is_done_again_26_dec(tmp_path, monkey
     handles.drop()
     auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
     assert _drops(ss) == 5
+
+
+def test_a_busy_minute_does_not_skip_a_city_29_dec(monkeypatch):
+    class Busy(Exception):
+        class response:
+            status_code = 429
+    calls, slept = [], []
+    monkeypatch.setattr("time.sleep", slept.append)
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 3:
+            raise Busy()
+        return 7
+    assert auto_sheet._patient(fn) == 7 and slept == [35, 65]
+    try:
+        auto_sheet._patient(lambda: 1 / 0)
+    except ZeroDivisionError:
+        pass
+    assert len(slept) == 2                    # any other error is passed on at once
