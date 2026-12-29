@@ -894,7 +894,7 @@ def render_tracking(user: User) -> None:
         return
     left, ret = packs[prod_v3.LEFTOVER], packs[prod_v3.RETURNS]
     # 28 Dec (user): the overall view of all three types first, then each type on its own tab
-    tabs = st.tabs(["Category efficiency", "Unused Vendor Lots", "MT Leftover", "Returns"])
+    tabs = st.tabs(["Category efficiency", "Unused Vendor Lots", "MT Leftover", "Returns", "GT Stock"])
     with tabs[0]:
         st.markdown("#### Unused Vendor Lots")
         _category(lots, saved, days, city, label)
@@ -906,6 +906,52 @@ def render_tracking(user: User) -> None:
         _returns(left, "MT Leftover", label)
     with tabs[3]:
         _returns(ret, "Returns", label)
+    with tabs[4]:
+        _gt_stock(prod_v3.gt_boxes(days, city, pa.read(), p2.read(), prod_v3.read_lines(), prod_v3.latest(prod_v3.read_process())), label)
+
+
+def _gt_stock(rows: list[dict], label: str) -> None:
+    """29 Dec (user-approved preview): how many boxes of GT stock production made, count by count (one table)."""
+    from html import escape
+    from core import prod_v3 as v3
+    st.markdown("#### GT stock in boxes")
+    if not rows:
+        st.caption("No GT stock for this date.")
+        return
+    loose_h, show, cards, gt, loose = "Loose left (not a full box)", [], [], {}, {}
+
+    def qty(v, w):
+        return f"{round(v, 2):,g} {w}" if v else ""
+
+    def tot(d):
+        return " + ".join(qty(d[w], w) for w in sorted(d, key=lambda w: w != "kg") if d[w]) or "–"
+
+    def box(n):
+        return f"{n:,} box{'' if n == 1 else 'es'}"
+    for g in rows:
+        w = v3.UNIT_WORD[g["unit"]]
+        gt[w], loose[w] = gt.get(w, 0) + g["gt"], loose.get(w, 0) + g["loose"]
+        row = {"No": str(len(show) + 1), "Fruit": g["fruit"], "Variety": g["variety"], "Origin": g["origin"],
+               "Count": g["count"] or "No count", "1 box holds": qty(g["per"], w), "GT stock": qty(g["gt"], w),
+               "GT boxes (full)": "" if g["boxes"] is None else f"{g['boxes']:,}", loose_h: qty(g["loose"], w)}
+        show.append(row)
+        cells = "".join(f"<div><small>{a}</small>{b or '–'}</div>" for a, b in (
+            ("GT stock", row["GT stock"]), ("1 box holds", row["1 box holds"]), ("Loose left", row[loose_h])))
+        foot = escape(" · ".join(x for x in (g["variety"], g["origin"]) if x)) or "Returns / MT leftover"
+        cards.append(f"<div class='sum-c'><div class='hd'><div>{_chip_html(g['fruit'], 'fruit')} <b>{escape(row['Count'])}</b></div>"
+                     f"<b>{'–' if g['boxes'] is None else box(g['boxes'])}</b></div><div class='gr'>{cells}</div>"
+                     f"<div class='ft'>{foot}</div></div>")
+    boxes = sum(g["boxes"] or 0 for g in rows)
+    cards.insert(0, f"<div class='sum-c'><div class='hd'><b>Total</b><b>{box(boxes)}</b></div>"
+                    f"<div class='ft'>GT stock {tot(gt)}<br>Loose left {tot(loose)}</div></div>")
+    html = _sheet_html(pd.DataFrame(show), {"Fruit": "fruit", "Variety": "variety", "Origin": "origin"}, left=("Fruit",),
+                       num=("1 box holds", "GT stock", "GT boxes (full)", loose_h), bold=("GT boxes (full)",), cards="".join(cards))
+    line = "position:sticky;bottom:0;border-top:2px solid #8fae7a;font-weight:700;background:#f4f8ee"      # always in view
+    total = "".join(f"<td class='{c}'{x} style='{line}'>{v}</td>" for c, x, v in (
+        ("no", "", ""), ("l", " colspan='5'", "Total"), ("n", "", tot(gt)), ("n", "", f"{boxes:,}"), ("n", "", tot(loose))))
+    st.markdown(html.replace("</tbody>", f"<tr>{total}</tr></tbody>", 1), unsafe_allow_html=True)
+    st.download_button("CSV", data=pd.DataFrame(show).to_csv(index=False).encode(), file_name=f"GT_Stock_{label}.csv", mime="text/csv",
+                       icon=":material/download:", key="t2_gt_csv")
 
 
 def _pack_lines(days: set[str], city: str) -> dict[str, list]:

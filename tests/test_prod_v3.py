@@ -406,3 +406,31 @@ def test_the_only_delivery_point_is_filled_in_28_dec():
     at.selectbox[0].set_value("Swiggy").run()
     assert at.session_state["out"][:2] == ("Swiggy", "") and not at.selectbox[1].disabled      # several = the person picks
     assert not at.exception
+
+
+def test_gt_stock_in_boxes_29_dec():
+    import pandas as pd
+    day, city = "2026-12-28", "PTP Bangalore"
+    base = {"production_date": day, "city": city, "saved_at": "2026-12-28T10:00:00", "saved_by": "a@b.c", "executive": "Vinay",
+            "table_no": "3", "brand": "", "cux_pack": "", "cux_packs": "", "count_by": "", "boxes_moved": "", "returned_boxes": ""}
+    apple = {**base, "stock_type": v3.VENDOR, "parent_sku": "Apple", "variety": "Gala", "origin": "Poland", "size": "113C",
+             "box_kg": "18", "pcs_per_box": "113", "boxes_moved": "9"}
+    pack = {**base, "stock_type": v3.RETURNS, "parent_sku": "Apple", "variety": "", "origin": "", "size": "", "box_kg": "", "pcs_per_box": ""}
+    lines = [{**apple, "entry_id": "a"}, {**apple, "entry_id": "b"},
+             {**pack, "entry_id": "c", "cux_pack": "1Box", "cux_packs": "2", "box_kg": "18"},
+             {**pack, "entry_id": "d", "cux_pack": "2PC", "cux_packs": "10"},
+             {**apple, "entry_id": "e", "production_date": "2026-12-27"}, {**apple, "entry_id": "f", "city": "PTP Mumbai"}]
+    det = {"a": {"gt_kg": 66}, "b": {"gt_box": 1, "gt_kg": 6}, "c": {"gt": 36}, "d": {"gt": 5}, "e": {"gt_kg": 50}, "f": {"gt_kg": 50}}
+    proc = {k: {"entry_id": k, "detail": v, "status": "draft", "comment": "", "saved_at": base["saved_at"], "saved_by": "a@b.c",
+                "save_id": k} for k, v in det.items()}
+    old = {**apple, "entry_id": "g", "production_date": "2026-12-20"}         # a lot saved on the earlier pages
+    lots = pd.DataFrame([v3._vendor_as_old(old)])
+    saved = pd.DataFrame(v3._process_as_old(old, {**proc["a"], "entry_id": "g"}))
+    got = v3.gt_boxes({day}, city, lots, saved, pd.DataFrame(lines), proc)
+    assert [(g["count"], g["per"], g["gt"], g["boxes"], g["loose"]) for g in got] == [
+        ("113C", 18.0, 90.0, 5, 0.0),            # the same item twice on one table: both count, 66 + 24 kg = 5 boxes
+        ("", 18.0, 36.0, 2, 0.0),                # returned in boxes: box size known, count not
+        ("", 0.0, 5.0, None, 5.0)]               # 2PC packs: no count, no box size, so loose pieces
+    assert v3.gt_boxes({"2026-12-01"}, city, lots, saved, pd.DataFrame(lines), proc) == []
+    assert [(g["count"], g["gt"], g["boxes"]) for g in v3.gt_boxes({"2026-12-20"}, city, lots, saved, pd.DataFrame(lines), proc)] == [
+        ("113C", 66.0, 3)]

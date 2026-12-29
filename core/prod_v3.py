@@ -725,6 +725,54 @@ def pack_category(rows: list[list]) -> list[dict]:
             for k, g in sorted(groups.items(), key=lambda x: (x[0][0].casefold(), x[0][1]))]
 
 
+def gt_boxes(days, city: str, lots: pd.DataFrame, saved: pd.DataFrame, lines: pd.DataFrame, proc: dict) -> list[dict]:
+    """29 Dec (user): the GT stock made in production, in vendor boxes: one row per fruit + variety + origin + count + box
+    size (days, tables and brands clubbed). `lines` / `proc` = the new pages, line by line (NOT through
+    `as_old`: there two entries of one item on one table keep only the last save); `lots` / `saved` = the OLD pages' own rows.
+    Returns and MT leftover: a 1Box / 1Tray pack has its own box size but no count; the other packs
+    have neither, so they stay loose (never guessed). GT that was sold is not recorded anywhere, so this is GT made."""
+    import re
+    from core import processed2 as p2
+    by: dict[tuple, float] = {}
+
+    def add(fruit, variety, origin, count, per, unit, gt):
+        if gt > 1e-9:
+            k = (_t(fruit), _t(variety), _t(origin), _t(count), round(per, 3), unit)
+            by[k] = by.get(k, 0.0) + gt
+    if lots is not None and not lots.empty and "production_date" in lots.columns:
+        d, done = lots.copy(), p2.latest(saved)
+        d["production_date"] = d["production_date"].astype(str).str[:10]
+        d = d[d["production_date"].isin(days) & (d["city"].astype(str) == city)]
+        for day, grp in d.groupby("production_date", sort=False):
+            for key, it in p2.items(grp).items():
+                s = done.get(f"{day}|{city}|{key}")
+                if s:
+                    add(it.get("parent_sku"), it.get("variety"), it.get("origin"), it.get("size"), num(it.get("box_kg")), "kg",
+                        p2.total(it, s["lines"], s["tbl"])["gt_kg"])
+    for r in lines.to_dict("records") if lines is not None and not lines.empty else []:
+        s = proc.get(_t(r.get("entry_id")))
+        if not s or _t(r.get("production_date"))[:10] not in days or r.get("city") != city:
+            continue
+        c = calc(r, s.get("detail") or {})
+        if r.get("stock_type") == VENDOR:
+            add(r.get("parent_sku"), r.get("variety"), r.get("origin"), r.get("size"), num(r.get("box_kg")), "kg", c["gt"])
+            continue
+        boxed = pack_info(r.get("cux_pack"))[0] == "box" and c["unit"] in ("kg", "pcs")
+        add(r.get("parent_sku"), "", "", "", num(r.get("box_kg" if c["unit"] == "kg" else "pcs_per_box")) if boxed else 0.0,
+            c["unit"], c["gt"])
+
+    def order(k):
+        m = re.search(r"\d+", k[3])
+        return (k[0].casefold(), not k[4], not k[3], k[1].casefold(), k[2].casefold(), int(m.group()) if m else 0, k[4])
+    out = []
+    for k in sorted(by, key=order):
+        g, per = by[k], k[4]
+        full = int(g / per + 1e-6) if per else None
+        out.append({"fruit": k[0], "variety": k[1], "origin": k[2], "count": k[3], "per": per, "unit": k[5], "gt": round(g, 2),
+                    "boxes": full, "loose": max(0.0, round(g - (full or 0) * per, 2))})
+    return out
+
+
 def customer_returns(rows: list[list]) -> list[dict]:
     """28 Dec (user): what each customer sent back and how much of it was graded, from `returns_rows` lines: one block per
     customer, one row per delivery point + fruit + pack (tables and days clubbed). Graded = MT (same + converted packs) +

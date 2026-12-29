@@ -2006,3 +2006,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Not connected yet: Delhi, Ahmedabad. "Leftover MT Stocks" and "GT Stocks Visibility" are pivots of **Manual**, not of "Auto New".
 - **29 Dec 1 PM**: six cities after a restart are more than Google's minute allowance; the last ones were skipped silently. `auto_sheet._patient`
   waits 35 s / 65 s on a 429 and asks again; a city that still fails is printed in the server log ("[auto_sheet] <city>: not written").
+
+### 29 Dec afternoon (user-approved preview, TRIAL only for now): GT Stock tab
+
+- **Production Summary, 5th tab "GT Stock"** (`prod_v3.gt_boxes`, `processed2._gt_stock`): ONE table (user): fruit + variety + origin + count,
+  what 1 box holds, GT stock, **full GT boxes**, loose left; Total row always in view; CSV; phone = cards. Vendor lots in kg by box kg (old pages'
+  lots too); Returns / MT leftover packed as 1Box / 1Tray by their box size ("No count"); other packs stay loose, never guessed (the
+  user was asked for a standard pcs per box per fruit). GT sold is not recorded anywhere: this is GT made, not GT in hand. Page only, no sheet.
+- **Known bug, not fixed (user told 29 Dec)**: two vendor lots of the same item (executive, table, fruit, variety, size, origin, brand) on one day are
+  one item in `as_old`: boxes add up but only the LAST save's MT / GT / dump counts (Production Summary, Production_Tracking_2, "Auto New").
