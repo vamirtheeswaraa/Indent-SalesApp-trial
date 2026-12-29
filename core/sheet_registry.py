@@ -39,6 +39,7 @@ SHEETS: dict[str, tuple[str, str]] = {
     "prod_hyd": ("1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "04HYD_Production Actual Master"),
     "prod_pun": ("1tdhUIKmLZzSoL8eeL1TTN5baeUKoiNOoWeMDCj3IMZs", "06PUN_Production Actual Master"),
     "prod_cbe": ("1VXtEqGYB1lMgcLWVgkhxwOzqYUN3HjtE2CLZopj9IIc", "07CBE_Production Actual Master"),
+    "prod_del": ("1KdQywsE5KyLq6bD4hdw9R1Jyv5gAeCB3xUB1sdCFdUw", "05DEL_Production Actual Master"),
     "avo": ("1UrUFxv4qrQfmTs3U7l9NQeWhFlVdG-PV1sBQde0PVwk", "Avo Monitoring Master"),
     "traffic": ("19vcCfjjKEFCRKfPsS8rDWHZVJabVjkLz2Tl3EpTxRC8", "MT Indent - Traffic Log (Google traffic every 10 min)"),
 }

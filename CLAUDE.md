@@ -2015,3 +2015,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   user was asked for a standard pcs per box per fruit). GT sold is not recorded anywhere: this is GT made, not GT in hand. Page only, no sheet.
 - **Known bug, not fixed (user told 29 Dec)**: two vendor lots of the same item (executive, table, fruit, variety, size, origin, brand) on one day are
   one item in `as_old`: boxes add up but only the LAST save's MT / GT / dump counts (Production Summary, Production_Tracking_2, "Auto New").
+
+### 29 Dec 5 PM (user): Delhi production file connected
+
+- **Delhi** `05DEL_Production Actual Master` (`prod_del`) is in `NEW_TARGETS`: the app makes "Auto New" and "Auto Returns" itself and fills every
+  Delhi entry since 26 Dec. The file must be shared with the app's account as Editor. Its old "Auto" (a copy with Mumbai's lock and one Mumbai
+  row of 9 Dec) is not used. Not connected yet: Ahmedabad (only two test lots of 9 Dec).
+- Known, not fixed (user asked, 29 Dec): "Auto New" shows #VALUE! for a lot packed as **1Tray** (`cux_lot` reads box / pc / g / kg only; Mumbai
+  avocado 27 and 28 Dec); Bangalore "Auto New" W1:Y1 heads are blank in the sheet.

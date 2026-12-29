@@ -244,7 +244,9 @@ NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E
                "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto New"},
                # 29 Dec (user): Pune and Coimbatore, copies of the Mumbai file with Mumbai's rows cleared
                "Pune": {"id": "1tdhUIKmLZzSoL8eeL1TTN5baeUKoiNOoWeMDCj3IMZs", "tab": "Auto New"},
-               "Coimbatore": {"id": "1VXtEqGYB1lMgcLWVgkhxwOzqYUN3HjtE2CLZopj9IIc", "tab": "Auto New"}}
+               "Coimbatore": {"id": "1VXtEqGYB1lMgcLWVgkhxwOzqYUN3HjtE2CLZopj9IIc", "tab": "Auto New"},
+               # 29 Dec evening (user): Delhi; the app makes both tabs itself
+               "Delhi": {"id": "1KdQywsE5KyLq6bD4hdw9R1Jyv5gAeCB3xUB1sdCFdUw", "tab": "Auto New"}}
 NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati",   # as the Mumbai sheet
                 "ptp_kern": "Kern", "ptp_packhouse": "Packhouse"}                              # as the Chennai sheet
 
