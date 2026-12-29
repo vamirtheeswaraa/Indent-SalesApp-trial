@@ -159,7 +159,7 @@ def test_new_pages_feed_summary_and_returns_tab_25_dec(tmp_path, monkeypatch):
     rows = p2.track_rows(lots, saved)
     assert any("Fuji" in [str(c) for c in row] for row in rows)
     ret = v3.returns_rows(backend, "Bangalore")
-    assert len(ret) == 1 and ret[0][3] == v3.RETURNS and ret[0][8] == 40 and ret[0][9] == 30
+    assert len(ret) == 1 and ret[0][3] == v3.RETURNS and ret[0][v3.R_BASE] == 40 and ret[0][v3.R_SAME] == 30
 
 
 def test_earlier_pages_entries_show_on_the_new_pages():
@@ -232,8 +232,7 @@ def test_a_return_needs_its_customer_and_it_reaches_the_sheet_28_dec(tmp_path, m
     v3.add_line(backend, {**line, "stock_type": v3.LEFTOVER}, "a@x.com")
     rows = [dict(zip(v3.RETURNS_HEAD, r)) for r in v3.returns_rows(backend, "Bangalore")]
     assert sorted(r["Customer Name"] for r in rows) == ["", "Swiggy"]
-    assert v3.RETURNS_HEAD[20] == "Customer Delivery Point"
-    assert v3.RETURNS_HEAD.index("Customer Name") == 19          # after the comments: the team's columns A-S do not move
+    assert v3.RETURNS_HEAD[3:7] == ["Production prod Classification", "Customer Name", "Customer Delivery Point", "Parent SKU Name"]
 
 
 def test_box_kg_pcs_for_back_to_lot_and_gt_28_dec():
@@ -323,11 +322,41 @@ def test_delivery_points_offered_for_a_return_28_dec():
     assert page._points("PTP Hyderabad", "SL Veggies", "SL Veggies", M()) == ["More", "Ratnadeep", "SL Veggies"]
 
 
+def _fill(r, *v):
+    for i, x in zip((v3.R_FRUIT, v3.R_PACK, v3.R_QTY, v3.R_UNIT, v3.R_BASE, v3.R_SAME, v3.R_CONV, v3.R_GT, v3.R_DUMP), v):
+        r[i] = x
+
+
+def test_the_new_returns_columns_29_dec(tmp_path, monkeypatch):
+    from core import indents, sheets
+    backend = sheets.LocalBackend(tmp_path)
+    backend.ensure_tabs()
+    monkeypatch.setattr(indents, "get_backend", lambda: backend)
+    base = {"production_date": "2026-12-28", "city": "PTP Pune", "facility": "Waykar", "executive": "A", "table_no": "1",
+            "stock_type": v3.RETURNS, "customer": "Zepto"}
+    for x, d in (({"parent_sku": "Apple", "cux_pack": "5PC", "cux_packs": 40, "count_by": "packs"},
+                  {"same": 20, "conv": [{"pack": "2PC", "n": 30}, {"pack": "", "n": None}], "gt": 30, "dump": 10}),
+                 ({"parent_sku": "Grapes", "cux_pack": "250gm", "boxes_moved": 3, "box_kg": 5, "count_by": "vendor_lots"}, None),
+                 ({"parent_sku": "Mandarin", "cux_pack": "1Box", "cux_packs": 12, "box_kg": 9, "count_by": "packs"}, {"same": 12})):
+        line = v3.add_line(backend, {**base, **x}, "a@x.com")
+        if d:
+            v3.save_process(backend, line, d, "", "submitted", "a@x.com")
+    rows = {r[v3.R_FRUIT]: dict(zip([h.replace("\n", " ") for h in v3.RETURNS_HEAD], r)) for r in v3.returns_rows(backend, "Pune")}
+    a, g, m = rows["Apple"], rows["Grapes"], rows["Mandarin"]
+    assert (a["Kg / Pcs per Box or Lot"], a["Qty (Cux lots)"], a["Qty (Vendor Lots)"]) == ("", 40, "")
+    assert (a["MT Ready (Cux Lots)"], a["Back to MT (same pack)"], a["Converted into (pack x qty)"]) == (20, 100, "2PC x 30")
+    assert (a["GT %"], a["Dump %"], a["MT Efficiency %"]) == (0.15, 0.05, 0.8)
+    assert (g["Kg / Pcs per Box or Lot"], g["Qty (Cux lots)"], g["Qty (Vendor Lots)"], g["Came back / left over"]) == ("5 kg", "", 3, 15)
+    assert g["MT Ready (Cux Lots)"] == "" and g["GT %"] == ""            # not processed yet
+    assert (m["Kg / Pcs per Box or Lot"], m["MT Ready (Cux Lots)"], m["Back to MT (same pack)"]) == ("9 kg", 12, 108)
+    assert all(len(r) == len(v3.RETURNS_HEAD) == 31 for r in rows.values())
+
+
 def test_overall_returns_table_28_dec():
     def row(fruit, pack, n, unit, base, same, gt, st="Submitted", cust="Swiggy"):
         r = [""] * len(v3.RETURNS_HEAD)
-        r[4:13] = [fruit, pack, n, unit, base, same, 0, gt, 0]
-        r[13], r[15], r[19] = (same + gt) / base if st == "Submitted" else "", st, cust
+        _fill(r, fruit, pack, n, unit, base, same, 0, gt, 0)
+        r[v3.R_SUM], r[v3.R_STATUS], r[v3.R_CUST] = (same + gt) / base if st == "Submitted" else "", st, cust
         return r
     rows = [row("Avocados", "2PC", 100, "Pcs", 200, 196, 4), row("Avocados", "1PC", 50, "Pcs", 50, 0, 0, "Not started", "Zepto"),
             row("Grapes", "250gm", 40, "KG", 10, 5, 5)]
@@ -341,8 +370,8 @@ def test_overall_returns_table_28_dec():
 def test_returns_by_customer_28_dec():
     def row(cust, point, fruit, pack, n, unit, base, same, conv, gt, dump, st="Submitted"):
         r = [""] * len(v3.RETURNS_HEAD)
-        r[4:13] = [fruit, pack, n, unit, base, same, conv, gt, dump]
-        r[15], r[19], r[20] = st, cust, point
+        _fill(r, fruit, pack, n, unit, base, same, conv, gt, dump)
+        r[v3.R_STATUS], r[v3.R_CUST], r[v3.R_POINT] = st, cust, point
         return r
     rows = [row("Zepto", "Z1", "Kiwi", "3PC", 10, "Pcs", 30, 0, 0, 0, 0, "Not started"), row("", "", "Apple", "1PC", 5, "Pcs", 5, 5, 0, 0, 0),
             row("Swiggy", "WH1", "Avocados", "2PC", 60, "Pcs", 120, 100, 10, 6, 4), row("Swiggy", "WH1", "Avocados", "2PC", 40, "Pcs", 80, 0, 0, 0, 0, "Not started"),

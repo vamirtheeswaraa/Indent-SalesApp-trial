@@ -31,6 +31,8 @@ estate they cover.
 | 13 | `19vcCfjj…l3EpTxRC8` | **MT Indent - Traffic Log** (16 Dec; owned by the MT Direct Sales lead, not the team Drive) | Write one tab, `Traffic_Log`, one row every 10 min | `core/traffic_log.py` |
 | 14 | `1V1CzECU…kzv2CPk5A` | **06aPUN FF Ops - Tracker** (Pune; added to the code 26 Dec) | Write one tab | `core/dispatch_sync.py` |
 | 15 | `1fSiBEFa…HoNl2HA` | **07aCBE FF Ops - Tracker** (Coimbatore; added to the code 26 Dec) | Write one tab | `core/dispatch_sync.py` |
+| 16 | `1tdhUIKm…Cj3IMZs` | **06PUN_Production Actual Master** (tabs "Auto New", "Auto Returns"; added to the code 29 Dec) | Write, **with formulas** | `core/auto_sheet.py` |
+| 17 | `1VXtEqGY…pj9IIc` | **07CBE_Production Actual Master** (tabs "Auto New", "Auto Returns"; added to the code 29 Dec) | Write, **with formulas** | `core/auto_sheet.py` |
 
 **The register (16 Dec).** Every sheet above is also listed in `core/sheet_registry.py` with a short name
 (`main`, `mapping`, `ops_blr` … `ops_hyd`, `prod_blr` … `prod_hyd`, `avo`). GitHub's App checks fail when the

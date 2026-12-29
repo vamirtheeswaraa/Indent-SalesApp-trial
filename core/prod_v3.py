@@ -602,24 +602,50 @@ def returns_cols(city_word: str = "") -> list:
     facs = list(dict.fromkeys(auto_sheet.facility_name(f) for f in config.facilities(city_word)))
     chips = {f: sty.FACILITY[i % len(sty.FACILITY)] for i, f in enumerate(facs)}
     c = sty.Col
+    # 29 Dec (user-approved preview): the customer right after the classification, and six more columns of what
+    # Inventory Taken / Production Detail already record (per box, vendor lots, MT packs, converted into, GT %, Dump %)
     return [c("Production Date", width=103, kind="date"), c("City", width=95),
             c("Production Facility", width=129, chips=chips),
             c("Production prod Classification", width=175, chips={t: sty.TYPE[t] for t in (RETURNS, LEFTOVER)}),
-            c("Parent SKU Name", width=103, chips=sty.FRUIT), c("Cux Lot", width=70), c("Qty\n(Cux lots)", width=70),
-            c("Unit", width=80, chips=sty.UNIT), c("Came back /\nleft over", width=84),
-            c("Back to MT\n(same pack)", width=84), c("Converted to\nother packs", sty.AMBER, 84),
+            c("Customer Name", width=111), c("Customer Delivery Point", width=161),
+            c("Parent SKU Name", width=103, chips=sty.FRUIT), c("Cux Lot", width=70),
+            c("Kg / Pcs per\nBox or Lot", width=84), c("Qty\n(Cux lots)", width=70),
+            c("Qty\n(Vendor Lots)", width=80), c("Unit", width=80, chips=sty.UNIT),
+            c("Came back /\nleft over", width=84), c("MT Ready\n(Cux Lots)", sty.AMBER, 80),
+            c("Back to MT\n(same pack)", width=84), c("Converted into\n(pack x qty)", sty.AMBER, 121),
+            c("Converted to\nother packs", sty.AMBER, 84),
             c("GT Stock", sty.GT, 75), c("Dump", sty.DUMP, 75), c("Sum 0 Check", sty.CALC, 77, "pct"),
-            c("MT Efficiency %", sty.BLACK, 91, "pct", bands=True), c("Status", width=95, chips=sty.STATUS),
+            c("MT Efficiency %", sty.GREEN, 91, "pct", bands=True), c("GT %", sty.CALC, 70, "pct"),
+            c("Dump %", sty.CALC, 70, "pct"), c("Status", width=95, chips=sty.STATUS),
             c("Prod -Exec name", width=111), c("Prod - Table #", width=85),
-            c("Operations team Comments", width=161), c("Customer Name", width=111),
-            c("Customer Delivery Point", width=161), *sty.WHO]
+            c("Operations team Comments", width=161), *sty.WHO]
 
 
-RETURNS_HEAD = ["Production Date", "City", "Production Facility", "Production prod Classification", "Parent SKU Name",
-                "Cux Lot", "Qty\n(Cux lots)", "Unit", "Came back /\nleft over", "Back to MT\n(same pack)",
-                "Converted to\nother packs", "GT Stock", "Dump", "Sum 0 Check", "MT Efficiency %", "Status",
-                "Prod -Exec name", "Prod - Table #", "Operations team Comments", "Customer Name",
-                "Customer Delivery Point", "Entered at", "Entered by", "Last updated at", "Last updated by"]
+RETURNS_HEAD = ["Production Date", "City", "Production Facility", "Production prod Classification", "Customer Name",
+                "Customer Delivery Point", "Parent SKU Name", "Cux Lot", "Kg / Pcs per\nBox or Lot", "Qty\n(Cux lots)",
+                "Qty\n(Vendor Lots)", "Unit", "Came back /\nleft over", "MT Ready\n(Cux Lots)",
+                "Back to MT\n(same pack)", "Converted into\n(pack x qty)", "Converted to\nother packs", "GT Stock", "Dump",
+                "Sum 0 Check", "MT Efficiency %", "GT %", "Dump %", "Status", "Prod -Exec name", "Prod - Table #",
+                "Operations team Comments", "Entered at", "Entered by", "Last updated at", "Last updated by"]
+AT = {h.split("\n")[0] if h.count("\n") and not h.startswith("Qty") else h: i for i, h in enumerate(RETURNS_HEAD)}
+R_TYPE, R_CUST, R_POINT, R_FRUIT, R_PACK, R_QTY = (AT[k] for k in (
+    "Production prod Classification", "Customer Name", "Customer Delivery Point", "Parent SKU Name", "Cux Lot",
+    "Qty\n(Cux lots)"))
+R_UNIT, R_BASE, R_SAME, R_CONV, R_GT, R_DUMP, R_SUM, R_STATUS = (AT[k] for k in (
+    "Unit", "Came back /", "Back to MT", "Converted to", "GT Stock", "Dump", "Sum 0 Check", "Status"))
+
+
+def _per_lot(r: dict) -> tuple[str, float | str]:
+    """29 Dec: ('18 kg' / '22 pcs' of one box / tray / vendor lot, how many vendor lots). A line counted in
+    customer packs has neither."""
+    kind = pack_info(r.get("cux_pack"))[0]
+    if kind == "box":
+        per, u = box_per(r), box_unit(r.get("parent_sku"))
+        return (f"{per:g} {u}" if per else ""), ""
+    if _t(r.get("count_by")) != "vendor_lots":
+        return "", ""
+    per = num(r.get("box_kg")) if kind == "kg" else num(r.get("pcs_per_box"))
+    return (f"{per:g} {UNIT_WORD[kind]}" if per else ""), round(num(r.get("boxes_moved")), 2)
 
 
 def returns_rows(backend=None, city_word: str = "") -> list[list]:
@@ -647,15 +673,22 @@ def returns_rows(backend=None, city_word: str = "") -> list[list]:
                                                                                                "Not started")
         upd = max((s.get("saved_at") or "", s.get("saved_by") or ""), (_t(r.get("changed_at")), _t(r.get("changed_by"))))
         table = _t(r.get("table_no"))
+        per, lots = _per_lot(r)
+        done = c["sum"] is not None                  # something is saved on Production Detail
+        into = ", ".join(f"{_t(x.get('pack'))} x {num(x.get('n')):g}" for x in (s.get("detail") or {}).get("conv") or []
+                         if _t(x.get("pack")) and num(x.get("n"))) if c["conv"] else ""
         out.append([sty.serial(r.get("production_date"), day_only=True), _t(r.get("city")),
                     auto_sheet.facility_name(r.get("facility")), _t(r.get("stock_type")),
-                    auto_sheet.sheet_name(r.get("parent_sku")), _t(r.get("cux_pack")),
-                    round(num(r.get("cux_packs")), 2), SHEET_UNIT.get(unit, unit), round(base, 2), round(c["same"], 2),
+                    _t(r.get("customer")), _t(r.get("customer_point")),
+                    auto_sheet.sheet_name(r.get("parent_sku")), _t(r.get("cux_pack")), per,
+                    "" if lots != "" else round(num(r.get("cux_packs")), 2), lots, SHEET_UNIT.get(unit, unit),
+                    round(base, 2), round(c["same_packs"], 2) if done else "", round(c["same"], 2), into,
                     round(c["conv"], 2), round(c["gt"], 2), round(c["dump"], 2),
-                    round(c["sum"], 4) if c["sum"] is not None else "",
-                    round(c["eff"], 4) if c["eff"] is not None else "", status,
+                    round(c["sum"], 4) if done else "", round(c["eff"], 4) if c["eff"] is not None else "",
+                    round(c["gt"] / base, 4) if done and base else "",
+                    round(c["dump"] / base, 4) if done and base else "", status,
                     _t(r.get("executive")), int(table) if table.isdigit() else table, s.get("comment") or "",
-                    _t(r.get("customer")), _t(r.get("customer_point")), sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
+                    sty.serial(r.get("saved_at")), who.name_of(_t(r.get("saved_by"))),
                     sty.serial(upd[0]), who.name_of(upd[1])])
     return out
 
@@ -665,25 +698,24 @@ def pack_category(rows: list[list]) -> list[dict]:
     one row per fruit + unit (pieces and kilos are never added), every pack, customer, table and day clubbed. The shares are
     of the lines that have something saved; the others only add to the quantity."""
     from core import auto_sheet
-    at = {h: i for i, h in enumerate(RETURNS_HEAD)}
     ours = {auto_sheet.sheet_name(p): p for p in CUSTOMER_LOTS}       # the sheet says "Avocados", the page "Avocado"
     groups: dict[tuple, dict] = {}
     for r in rows:
-        g = groups.setdefault((ours.get(r[4], r[4]), r[7]), {"packs": [], "cust": [], "n": 0.0, "base": 0.0, "used": 0.0, "mt": 0.0,
+        g = groups.setdefault((ours.get(r[R_FRUIT], r[R_FRUIT]), r[R_UNIT]), {"packs": [], "cust": [], "n": 0.0, "base": 0.0, "used": 0.0, "mt": 0.0,
                                              "gt": 0.0, "dump": 0.0, "st": {}})
-        for k, v in (("packs", r[5]), ("cust", r[at["Customer Name"]])):
+        for k, v in (("packs", r[R_PACK]), ("cust", r[R_CUST])):
             if v and v not in g[k]:
                 g[k].append(v)
-        g["n"] += num(r[6])
-        g["base"] += num(r[8])
-        st = r[at["Status"]]
+        g["n"] += num(r[R_QTY])
+        g["base"] += num(r[R_BASE])
+        st = r[R_STATUS]
         g["st"][st] = g["st"].get(st, 0) + 1
-        if r[at["Sum 0 Check"]] == "":              # nothing saved on Production Detail yet
+        if r[R_SUM] == "":              # nothing saved on Production Detail yet
             continue
-        g["used"] += num(r[8])
-        g["mt"] += num(r[9]) + num(r[10])
-        g["gt"] += num(r[11])
-        g["dump"] += num(r[12])
+        g["used"] += num(r[R_BASE])
+        g["mt"] += num(r[R_SAME]) + num(r[R_CONV])
+        g["gt"] += num(r[R_GT])
+        g["dump"] += num(r[R_DUMP])
 
     def pct(v, g):
         return v / g["used"] if g["used"] else None
@@ -698,20 +730,19 @@ def customer_returns(rows: list[list]) -> list[dict]:
     customer, one row per delivery point + fruit + pack (tables and days clubbed). Graded = MT (same + converted packs) +
     GT + Dump. The totals keep pieces and kilos apart."""
     from core import auto_sheet
-    at = {h: i for i, h in enumerate(RETURNS_HEAD)}
     ours = {auto_sheet.sheet_name(p): p for p in CUSTOMER_LOTS}
     out: dict[str, dict] = {}
     for r in rows:
-        c = out.setdefault(r[at["Customer Name"]] or "Customer not entered", {"items": {}, "tot": {}})
-        unit = r[7].lower()
-        key = (r[at["Customer Delivery Point"]], ours.get(r[4], r[4]), r[5], unit)
+        c = out.setdefault(r[R_CUST] or "Customer not entered", {"items": {}, "tot": {}})
+        unit = r[R_UNIT].lower()
+        key = (r[R_POINT], ours.get(r[R_FRUIT], r[R_FRUIT]), r[R_PACK], unit)
         g = c["items"].setdefault(key, {"packs": 0.0, "back": 0.0, "mt": 0.0, "gt": 0.0, "dump": 0.0, "st": {}})
         t = c["tot"].setdefault(unit, {"back": 0.0, "mt": 0.0, "gt": 0.0, "dump": 0.0})
-        g["packs"] += num(r[6])
+        g["packs"] += num(r[R_QTY])
         for x in (g, t):
-            for f, v in (("back", num(r[8])), ("mt", num(r[9]) + num(r[10])), ("gt", num(r[11])), ("dump", num(r[12]))):
+            for f, v in (("back", num(r[R_BASE])), ("mt", num(r[R_SAME]) + num(r[R_CONV])), ("gt", num(r[R_GT])), ("dump", num(r[R_DUMP]))):
                 x[f] += v
-        g["st"][r[at["Status"]]] = g["st"].get(r[at["Status"]], 0) + 1
+        g["st"][r[R_STATUS]] = g["st"].get(r[R_STATUS], 0) + 1
 
     def done(x):
         x["graded"] = x["mt"] + x["gt"] + x["dump"]

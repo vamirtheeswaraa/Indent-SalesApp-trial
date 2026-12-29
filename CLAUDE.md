@@ -1990,3 +1990,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - NOT added (user: "leave it for now"): Apple customer pack 250gm.
 - **Create indent too (10:34 PM, user)**: a customer with only one delivery point gets it by itself (`delivery.render`); several are picked by hand, as before.
   Not for a company-file customer (VH WAYKAR) nor on a saved indent. ＋ Add store location still adds another.
+
+### 29 Dec (user-approved preview, live + trial): "Auto Returns" columns; Pune and Coimbatore production files
+
+- **"Auto Returns", every city, 31 columns** (`prod_v3.returns_cols` / `RETURNS_HEAD`): Customer Name + Customer Delivery Point moved to E / F
+  (after the classification); new: **Kg / Pcs per Box or Lot** ("18 kg"), **Qty (Vendor Lots)** (then Qty (Cux lots) is blank), **MT Ready (Cux
+  Lots)**, **Converted into (pack x qty)** ("2PC x 30, 1PC x 10"), **GT %**, **Dump %**. All of it was already recorded; nothing new to type.
+  Head of **MT Efficiency % is green** (`auto_style.GREEN`). Code that reads a row uses `R_FRUIT`, `R_STATUS` ..., never a bare number.
+  Production Summary's Returns / MT Leftover lists look as before (the new columns are in the CSV). "Auto New" and "Manual" are not changed.
+- The app restyles each tab itself at the first write after a restart; a dropdown left on a moved column is taken off (`dropdowns`). A city
+  without returns gets the tab with its heads too (Hyderabad), once per restart (`_HEADS_READY`).
+- **Pune** `06PUN_Production Actual Master` (`prod_pun`) and **Coimbatore** `07CBE_Production Actual Master` (`prod_cbe`) are in `NEW_TARGETS`:
+  copies of Mumbai's file, Mumbai's rows cleared by hand on 29 Dec (Manual: formulas on rows 2-991, blank until the row has a date; facility
+  dropdowns = the city's own). The app writes every past day it has. Both must be shared with the app's account as Editor.
+  Not connected yet: Delhi, Ahmedabad. "Leftover MT Stocks" and "GT Stocks Visibility" are pivots of **Manual**, not of "Auto New".

@@ -241,7 +241,10 @@ NEW_TARGETS = {"Bangalore": {"id": "1NEkMpu_wjo3bohlBinT9-Y7i1zoEuEy_55jKq2U-Y9E
                # look, see _new_tab. An older "Auto" in a file is not used (hidden).
                "Chennai": {"id": "1u5E_fKgQSJYpmyrl1pdHhDqLserwA2iL2WN7siibo_Q", "tab": "Auto New"},
                # 15 Dec (user): Hyderabad the same way, into "Auto" of 04HYD_Production Actual Master
-               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto New"}}
+               "Hyderabad": {"id": "1zz1Bsr-Yje4i2MZT2NrlMr2SZIO9rfd7Y9vrN6K1v7M", "tab": "Auto New"},
+               # 29 Dec (user): Pune and Coimbatore, copies of the Mumbai file with Mumbai's rows cleared
+               "Pune": {"id": "1tdhUIKmLZzSoL8eeL1TTN5baeUKoiNOoWeMDCj3IMZs", "tab": "Auto New"},
+               "Coimbatore": {"id": "1VXtEqGYB1lMgcLWVgkhxwOzqYUN3HjtE2CLZopj9IIc", "tab": "Auto New"}}
 NEW_FACILITY = {"r cold": "R Cold NG PH", "hiravati": "Heeravati", "hiravathi": "Heeravati",   # as the Mumbai sheet
                 "ptp_kern": "Kern", "ptp_packhouse": "Packhouse"}                              # as the Chennai sheet
 
@@ -541,16 +544,21 @@ def _returns_tab(ss, word: str):
     return ws
 
 
+_HEADS_READY: set[str] = set()
+
+
 def publish_returns(backend, client, sheet: str, word: str) -> int:
     """25 Dec (user): rewrite row 2 down of the city's "Auto Returns" tab (Returns + MT Ready Leftover lines of
     the new Inventory Taken page, with their Production Detail result). 26 Dec: styled and locked like "Auto"."""
     from core import auto_style, prod_v3
     data = prod_v3.returns_rows(backend, word)
-    if not data:              # nothing to write: the sheet is not opened and no tab is made
-        return 0
-    last = chr(ord("A") + len(prod_v3.RETURNS_HEAD) - 1)
+    if not data and sheet in _HEADS_READY:      # nothing to write; 29 Dec (user): the tab with its heads is made
+        return 0                                 # once per restart, so a city without returns has it ready too
+    last = auto_style._a1(len(prod_v3.RETURNS_HEAD) - 1)
 
     def apply(ws, data=data):
+        if not data:
+            return
         need = len(data) + 2
         if ws.row_count < need:          # 26 Dec: more rows, with the same look
             ws.add_rows(need - ws.row_count + 500)
@@ -577,4 +585,5 @@ def publish_returns(backend, client, sheet: str, word: str) -> int:
 
     handles.run(("auto_ret", id(client), sheet, prod_v3.RETURNS_TAB),
                 lambda: _returns_tab(client.open_by_key(sheet), word), apply)
+    _HEADS_READY.add(sheet)
     return len(data)

@@ -94,11 +94,11 @@ class _SS:
     def fetch_sheet_metadata(self, params=None):
         if params:
             if not self.cells and not self.lost:       # what the tab has = what was sent to it
-                cells = [{} for _ in range(30)]
+                cells = [{} for _ in range(40)]
                 for r in self.sent:
                     if "setDataValidation" in r:
                         v = r["setDataValidation"]
-                        cells[v["range"]["startColumnIndex"]] = {"dataValidation": v["rule"]}
+                        cells[v["range"]["startColumnIndex"]] = {"dataValidation": v["rule"]} if "rule" in v else {}
                 return {"sheets": [{"data": [{"rowData": [{"values": cells}]}]}]}
             return {"sheets": [{"data": [{"rowData": [{"values": self.cells}]}]}]}
         return {"sheets": [{"properties": {"sheetId": 7}, **self.meta}]}
@@ -123,13 +123,34 @@ def _kinds(ss):
     return [next(iter(r)) for r in ss.sent]
 
 
+def _drops(ss):
+    return sum("rule" in r.get("setDataValidation", {}) for r in ss.sent)
+
+
+def test_a_city_without_returns_gets_the_tab_with_its_heads_29_dec(monkeypatch):
+    monkeypatch.setattr(v3, "returns_rows", lambda b=None, w="": [])
+    monkeypatch.setattr(auto_sheet, "_HEADS_READY", set())
+    handles.drop()
+    ss = _SS()
+    assert auto_sheet.publish_returns(None, _Client(ss), "hyd", "Hyderabad") == 0
+    assert ss.ws.head == v3.RETURNS_HEAD and not getattr(ss.ws, "wrote", None)
+    cleared = [r["setDataValidation"]["range"]["startColumnIndex"] for r in ss.sent
+               if "setDataValidation" in r and "rule" not in r["setDataValidation"]]
+    assert v3.R_CUST in cleared and v3.R_FRUIT not in cleared       # a dropdown of the column before is taken off
+    col = v3.returns_cols("Hyderabad")[v3.RETURNS_HEAD.index("MT Efficiency %")]
+    assert col.colour == sty.GREEN
+    n = len(ss.sent)
+    auto_sheet.publish_returns(None, _Client(ss), "hyd", "Hyderabad")
+    assert len(ss.sent) == n                                         # once per restart
+
+
 def test_new_tab_is_styled_and_locked_once(tmp_path, monkeypatch):
     backend, *_ = _lines(tmp_path, monkeypatch)
     handles.drop()
     ss = _SS()
     assert auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore") == 2
     k = _kinds(ss)
-    assert k.count("addProtectedRange") == 1 and k.count("setDataValidation") == 5
+    assert k.count("addProtectedRange") == 1 and _drops(ss) == 5
     assert ss.ws.head == v3.RETURNS_HEAD and len(ss.ws.wrote) == 2
     n = len(ss.sent)
     handles.drop()
@@ -149,7 +170,7 @@ def test_half_done_tab_is_done_again_and_blanks_keep_their_format_26_dec(tmp_pat
     ss.chips_ok = True
     handles.drop()
     auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
-    assert ss.ws.note == sty.STAMP and _kinds(ss).count("setDataValidation") == 5
+    assert ss.ws.note == sty.STAMP and _drops(ss) == 5
     row = dict(zip(v3.RETURNS_HEAD, ss.ws.wrote[0]))
     assert row["Sum 0 Check"] is None and row["Last updated at"] is None and row["Operations team Comments"] is None
     last = ss.sent[-len(sty.number_formats(7, v3.returns_cols("Bangalore"))):]
@@ -165,8 +186,8 @@ def test_old_tab_is_restyled_keeps_its_lock_and_falls_back_to_plain_dropdowns(tm
     ss.meta = {"conditionalFormats": [{}, {}], "protectedRanges": [{"range": {"sheetId": 7}}]}
     auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
     k = _kinds(ss)
-    assert ss.ws.col_count == 25 and "addProtectedRange" not in k and k.count("deleteConditionalFormatRule") == 2
-    assert k.count("setDataValidation") == 5 and ss.ws.wrote
+    assert ss.ws.col_count == 31 and "addProtectedRange" not in k and k.count("deleteConditionalFormatRule") == 2
+    assert _drops(ss) == 5 and ss.ws.wrote
 
 
 def test_page_styles_each_start_their_own_line():
@@ -222,4 +243,4 @@ def test_stamped_tab_without_its_dropdowns_is_done_again_26_dec(tmp_path, monkey
     ss.lost, ss.sent, ss.ws.note = False, [], sty.STAMP            # stamped, yet no dropdowns
     handles.drop()
     auto_sheet.publish_returns(backend, _Client(ss), "x", "Bangalore")
-    assert _kinds(ss).count("setDataValidation") == 5
+    assert _drops(ss) == 5

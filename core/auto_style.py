@@ -19,6 +19,7 @@ LOCK_NOTE = "Written by the MT Indent app only"
 
 YELLOW, BLUE, AMBER, GT, DUMP, CALC, BLACK = ("#ffff00", "#0000ff", "#ffe599", "#9fc5e8", "#ead1dc", "#b4a7d6",
                                               "#000000")
+GREEN = "#6aa84f"                       # 29 Dec (user): the MT Efficiency head of "Auto Returns"
 WHITE_TEXT = (BLUE, BLACK)
 
 # (chip colour, text colour). 26 Dec (user: "match the colour palette of the Mumbai sheet ... Manual"): the
@@ -200,7 +201,9 @@ def dropdowns(sheet_id: int, cols: list[Col], coloured: bool = True) -> list[dic
     """The chips. Not strict: a name that is not in the list yet is written with a small warning mark."""
     out = []
     for i, c in enumerate(cols):
-        if not c.chips:
+        if not c.chips:             # 29 Dec: columns moved: a dropdown left there by the column before is taken off
+            out.append({"setDataValidation": {"range": {"sheetId": sheet_id, "startRowIndex": 1, "startColumnIndex": i,
+                                                        "endColumnIndex": i + 1}}})
             continue
         values = []
         for v, (bg, fg) in c.chips.items():

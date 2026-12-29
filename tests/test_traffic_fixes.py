@@ -119,10 +119,10 @@ def test_only_the_saved_cities_are_rewritten(monkeypatch):
     monkeypatch.setattr(processed2, "read", lambda b=None: pd.DataFrame())
     auto_sheet.publish_new(B(), {"PTP Chennai"})
     t = auto_sheet.new_targets()
-    assert opened == [t["Chennai"]["id"]]
+    assert set(opened) == {t["Chennai"]["id"]}
     opened.clear()
     auto_sheet.publish_new(B(), None)
-    assert sorted(opened) == sorted(x["id"] for x in t.values())
+    assert set(opened) == set(x["id"] for x in t.values())
     assert auto_sheet._wanted("Bangalore", {"PTP Bangalore"}) and not auto_sheet._wanted("Bangalore", {"PTP Mumbai"})
 
 

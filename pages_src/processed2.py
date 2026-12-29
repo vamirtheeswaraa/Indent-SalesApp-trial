@@ -913,8 +913,8 @@ def _pack_lines(days: set[str], city: str) -> dict[str, list]:
     from core import prod_v3
     from core import auto_style as sty
     want = {sty.serial(d, day_only=True) for d in days}
-    rows = [r for r in prod_v3.returns_rows(None, city) if r[0] in want and r[1] == city and r[15] != "Deleted"]
-    return {t: [r for r in rows if r[3] == t] for t in (prod_v3.LEFTOVER, prod_v3.RETURNS)}
+    rows = [r for r in prod_v3.returns_rows(None, city) if r[0] in want and r[1] == city and r[prod_v3.R_STATUS] != "Deleted"]
+    return {t: [r for r in rows if r[prod_v3.R_TYPE] == t] for t in (prod_v3.LEFTOVER, prod_v3.RETURNS)}
 
 
 def _pack_overall(title: str, rows: list, qty: str, cust: bool) -> None:
@@ -963,14 +963,17 @@ def _returns(rows: list, title: str, label: str) -> None:
     df["Production Date"] = df["Production Date"].map(lambda v: when(v, True))
     for c in ("Entered at", "Last updated at"):
         df[c] = df[c].map(when)
-    for c in ("Sum 0 Check", "MT Efficiency %"):
+    for c in ("Sum 0 Check", "MT Efficiency %", "GT %", "Dump %"):
         df[c] = df[c].map(lambda v: f"{round(v * 100)}%" if isinstance(v, (int, float)) else v)
     c = st.columns(4)
     c[0].metric("Lines", len(df))
     for x, w in zip(c[1:], ("Submitted", "In process", "Not started")):
         x.metric(w, int((df["Status"] == w).sum()))
     show = df.drop(columns=["City", "Entered at", "Entered by", "Last updated at", "Last updated by",       # 28 Dec (user): who
-                            "Production prod Classification"]                                             # the tab says it
+                            "Production prod Classification",                                             # the tab says it
+                            # 29 Dec: the sheet's six new columns are in the CSV; this list stays as it was
+                            "Kg / Pcs per Box or Lot", "Qty (Vendor Lots)", "MT Ready (Cux Lots)",
+                            "Converted into (pack x qty)", "GT %", "Dump %"]
                    + ([] if ret else ["Converted to other packs", "Customer Name", "Customer Delivery Point"]))
     show = show.rename(columns={"Came back / left over": "Came back" if ret else "Left over"})
     if ret:                                     # whose return it is, next to the fruit
