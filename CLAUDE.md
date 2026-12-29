@@ -2021,5 +2021,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Delhi** `05DEL_Production Actual Master` (`prod_del`) is in `NEW_TARGETS`: the app makes "Auto New" and "Auto Returns" itself and fills every
   Delhi entry since 26 Dec. The file must be shared with the app's account as Editor. Its old "Auto" (a copy with Mumbai's lock and one Mumbai
   row of 9 Dec) is not used. Not connected yet: Ahmedabad (only two test lots of 9 Dec).
-- Known, not fixed (user asked, 29 Dec): "Auto New" shows #VALUE! for a lot packed as **1Tray** (`cux_lot` reads box / pc / g / kg only; Mumbai
-  avocado 27 and 28 Dec); Bangalore "Auto New" W1:Y1 heads are blank in the sheet.
+- **29 Dec 6:15 PM (user: "in the next restart can that be fixed")**: "Auto New": a lot packed as **1Tray** is the box weight in KG, like 1Box
+  (Mumbai showed #VALUE!); a pack with no weight of its own (1 Punnet) gets weight 0, its kg are in column V (`cux_lot`, `new_rows`).
+  Headings emptied in the sheet (Bangalore W1:Y1) are written back at the next write; a heading that says anything is never changed (`blank_heads`).

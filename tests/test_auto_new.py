@@ -199,3 +199,40 @@ def test_a_busy_sheet_is_not_taken_as_a_missing_tab():
     with pytest.raises(ValueError):
         a._new_tab(f, "Auto New", "Chennai")
     assert f.tabs == []
+
+
+def test_tray_and_punnet_give_numbers_29_dec():
+    """Mumbai, 27 and 28 Dec: avocado sold as 1Tray showed #VALUE! from column T on."""
+    from core import processed2 as p2
+    assert a.cux_lot("1Tray", 4) == (4, "KG") and a.cux_lot("1 Tray", 1.5) == (1.5, "KG")
+    lots = pd.DataFrame([_lot(parent_sku="Avocado", box_kg="4", pcs_per_box="20", boxes_moved="20")])
+    key = next(iter(p2.items(lots)))
+    for pack, want in (("1Tray", [4, "KG"]), ("1 Punnet", ["1 Punnet", ""])):
+        saved = pd.DataFrame(_saved(key, [(pack, 0)], {"left_box": 10}))
+        saved.loc[0, "mt_loose_kg"] = 40
+        r = a.new_rows(lots, saved, "Bangalore")[0]
+        assert r[15:17] == want and r[21] == 40 and r[34] == "=(U2*T2)+V2"
+        assert r[19] == ('=IF(Q2="KG",P2*S2,P2*R2)' if want[1] else 0)
+
+
+def test_emptied_headings_are_written_back_29_dec():
+    from core import auto_style
+    who = [c.name for c in auto_style.WHO]
+    full = a.NEW_HEAD + who
+    assert a.blank_heads(full) == [] and a.blank_heads([]) == [] and a.blank_heads([""] * 47) == []
+    head = ["Own name", *full[1:22], "", "", "", *full[25:]]
+    wrote = []
+
+    class W:
+        id, title, col_count = 5, "Auto New", 47
+
+        def get(self, rng):
+            return [head]
+
+        def batch_update(self, data, value_input_option=""):
+            wrote.extend(data)
+    class F:
+        def worksheet(self, name):
+            return W()
+    a._who_tab(F(), "Auto New", "Bangalore")
+    assert [w["range"] for w in wrote] == ["W1", "X1", "Y1"] and wrote[0]["values"] == [[a.NEW_HEAD[22]]]

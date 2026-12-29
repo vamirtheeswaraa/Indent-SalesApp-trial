@@ -286,14 +286,15 @@ def sheet_name(name) -> str:
 
 def cux_lot(pack, box_kg: float):
     """Mumbai's way: a number + its unit. '2PC' -> (2, 'Pcs'); '250gm' -> (0.25, 'KG'); '1Kg' -> (1, 'KG');
-    '1Box' -> (the box weight, 'KG') (user 11 Dec: a box lot is entered as its weight in kg)."""
+    '1Box' / '1Tray' -> (the box weight, 'KG') (user 11 Dec: a box lot is entered as its weight in kg; 29 Dec: a tray
+    is a box too, it showed #VALUE! in Mumbai)."""
     import re
     s = str(pack or "").strip()
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(box(?:es)?|pcs?|g|gm|gms|kg)", s, flags=re.I)
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(box(?:es)?|trays?|pcs?|g|gm|gms|kg)", s, flags=re.I)
     if not m:
         return s, ""
     n, u = float(m.group(1)), m.group(2).lower()
-    if u.startswith("box"):
+    if u.startswith(("box", "tray")):
         return (round(n * box_kg, 4) if box_kg else ""), "KG"
     if u.startswith("pc"):
         return (int(n) if n.is_integer() else n), "Pcs"
@@ -391,6 +392,8 @@ def new_rows(lots: pd.DataFrame, saved: pd.DataFrame, city_word: str, start: int
                 n, unit = cux_lot(ln.get("pack", ""), a)
                 row[15:22] = [n, unit, f"=IFERROR(I{r}/J{r},\"\")", 1, f"=IF(Q{r}=\"KG\",P{r}*S{r},P{r}*R{r})",
                               _n(ln.get("mt_packs")), _blank_or(ln.get("mt_loose_kg"))]
+                if not unit and not pr._f(ln.get("mt_packs")):
+                    row[19] = 0        # 29 Dec: a pack with no weight of its own (1 Punnet): its kg are in column V
             if i == 0:     # 14 Dec (user): the formulas on every lot, processed or not, as in Manual
                 row[31:42] = _new_formulas(r, len(lines))
                 if s is not None and p2.total(it, s["lines"], tbl)["used_kg"] <= 0.005:
@@ -463,15 +466,28 @@ def _new_tab(ss, name: str, word: str = ""):
     return ws
 
 
+def blank_heads(head: list[str]) -> list[dict]:
+    """29 Dec (user): headings that got emptied in the sheet (Bangalore W1:Y1) are written back; a heading that says
+    anything is never changed. A head row that was not read, or is empty, gives nothing."""
+    from core.auto_style import _a1
+    if not any(h.strip() for h in head[:NEW_COLS]):
+        return []
+    return [{"range": f"{_a1(i)}1", "values": [[name]]} for i, name in enumerate(NEW_HEAD)
+            if name and not (head[i] if i < len(head) else "").strip()]
+
+
 def _who_tab(ss, name: str, word: str = ""):
     """The city's tab with the who / when columns; they are added once (heads in AR .. AU missing). A failure
     there never stops the production rows: they are then written without these columns."""
     from core import auto_style
     ws = _new_tab(ss, name, word)
     try:
-        head = (ws.get(f"AR1:{FULL_LAST}1") or [[]])[0] if ws.col_count >= FULL_COLS else []
-        if [str(h) for h in head] != [c.name for c in auto_style.WHO]:
+        head = [str(h) for h in (ws.get(f"A1:{FULL_LAST}1") or [[]])[0]] if ws.col_count >= FULL_COLS else []
+        if head[WHO_AT:] != [c.name for c in auto_style.WHO]:
             auto_style.add_who(ss, ws, WHO_AT)
+        gaps = blank_heads(head)
+        if gaps:
+            ws.batch_update(gaps, value_input_option="RAW")
     except Exception as e:  # noqa: BLE001
         print(f"[auto_sheet] {name}: who / when columns not added ({type(e).__name__}: {str(e)[:150]})", flush=True)
     return ws
