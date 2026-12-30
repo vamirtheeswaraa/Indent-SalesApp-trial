@@ -434,3 +434,27 @@ def test_gt_stock_in_boxes_29_dec():
     assert v3.gt_boxes({"2026-12-01"}, city, lots, saved, pd.DataFrame(lines), proc) == []
     assert [(g["count"], g["gt"], g["boxes"]) for g in v3.gt_boxes({"2026-12-20"}, city, lots, saved, pd.DataFrame(lines), proc)] == [
         ("113C", 66.0, 3)]
+
+
+def test_gt_from_returns_in_kg_and_mt_ready_30_dec():
+    import pandas as pd
+    day, city = "2026-12-29", "PTP Chennai"
+    lot = {"production_date": day, "city": city, "stock_type": v3.VENDOR, "parent_sku": "Apple", "box_kg": "18", "pcs_per_box": "100", "boxes_moved": "3"}
+    lots = pd.DataFrame([lot, {**lot, "pcs_per_box": "200", "boxes_moved": "1"}, {**lot, "pcs_per_box": "2"},      # "2C" = a slip
+                         {**lot, "production_date": "2026-12-22", "pcs_per_box": "20"},                           # older than 7 days
+                         {**lot, "city": "PTP Mumbai", "pcs_per_box": "50"},                                      # Chennai has its own
+                         {**lot, "city": "PTP Mumbai", "parent_sku": "Kiwi", "box_kg": "10"},
+                         {**lot, "parent_sku": "Blueberry", "box_kg": "1.5", "pcs_per_box": ""}])
+    one = v3.piece_kg(lots, city, day)
+    assert {k: round(v, 4) for k, v in one.items()} == {("Apple", "pcs"): 0.144, ("Kiwi", "pcs"): 0.1, ("Blueberry", "punnet"): 0.125}
+    rows = [{"fruit": f, "unit": u, "gt": g} for f, u, g in (("Apple", "kg", 10.0), ("Apple", "pcs", 50.0), ("Blueberry", "punnet", 8.0),
+                                                            ("Pear", "pcs", 6.0), ("Grapes", "kg", 4.8))]
+    got = {g["fruit"]: (round(g["total"], 2), g["about"], g["left"]) for g in v3.gt_returns(rows, one)}
+    assert got == {"Apple": (17.2, True, {}), "Blueberry": (1.0, True, {}), "Grapes": (4.8, False, {}), "Pear": (0.0, False, {"pcs": 6.0})}
+    left = {"production_date": day, "city": city, "stock_type": v3.LEFTOVER, "parent_sku": "Apple", "cux_pack": "2PC", "count_by": ""}
+    lines = pd.DataFrame([{**left, "entry_id": "a", "cux_packs": "33"}, {**left, "entry_id": "b", "cux_packs": "5"},
+                          {**left, "entry_id": "c", "cux_packs": "9", "stock_type": v3.RETURNS}, {**left, "entry_id": "d", "cux_packs": "9", "city": "PTP Pune"}])
+    proc = {"a": {"detail": {"same": 30, "gt": 6}}}
+    assert v3.leftover_ready({day}, city, lines, proc) == {("Apple", "2PC", "pcs"): {
+        "base": 76.0, "gt": 6.0, "dump": 0.0, "same": 60.0, "packs": 30.0, "open": 10.0}}
+    assert v3.leftover_ready({day}, city, pd.DataFrame(columns=["entry_id"]), {}) == {}

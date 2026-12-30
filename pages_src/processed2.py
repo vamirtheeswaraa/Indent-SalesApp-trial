@@ -903,25 +903,102 @@ def render_tracking(user: User) -> None:
     with tabs[1]:
         _tracker(lots, saved, days, city, label)
     with tabs[2]:
+        _mt_ready(days, city)
         _returns(left, "MT Leftover", label)
     with tabs[3]:
         _returns(ret, "Returns", label)
     with tabs[4]:
-        _gt_stock(prod_v3.gt_boxes(days, city, pa.read(), p2.read(), prod_v3.read_lines(), prod_v3.latest(prod_v3.read_process())), label)
+        _gt_two(days, city, label)
+
+
+def _amt(v, w: str) -> str:
+    """One format for every GT amount: kilos with one decimal, pieces whole."""
+    return f"{v:,.1f} {w}" if w == "kg" or abs(v - round(v)) > 0.05 else f"{v:,.0f} {w}"
+
+
+def _gt_two(days, city: str, label: str) -> None:
+    """30 Dec (user-approved preview): GT of the vendor lots count by count, in boxes; GT of the returns (and of MT Leftover) per
+    fruit, in total kg, its pieces weighed with the average piece of the week's lots."""
+    from html import escape
+    from core import prod_v3 as v3
+    lots, saved, lines, proc = pa.read(), p2.read(), v3.read_lines(), v3.latest(v3.read_process())
+
+    def part(df, vendor):                      # an empty tab has no columns
+        return df[(df["stock_type"] == v3.VENDOR) == vendor] if "stock_type" in df.columns else df
+    st.markdown("#### 1 · GT from Unused Vendor Lots")
+    _gt_stock(v3.gt_boxes(days, city, part(lots, True), saved, part(lines, True), proc), label)
+    st.markdown("#### 2 · GT from Returns")
+    data = v3.gt_returns(v3.gt_boxes(days, city, part(lots, False), saved, part(lines, False), proc), v3.piece_kg(v3.as_old()[0], city, max(days)))
+    if not data:
+        st.caption("No GT from returns for this date.")
+        return
+
+    def add(d):
+        return " + ".join(_amt(v, w) for w, v in d.items() if v)
+
+    def total(kg, left, about):                # what has no known weight is named, never counted as 0
+        return " + ".join(x for x in (f"{'≈ ' if about else ''}{_amt(kg, 'kg')}" if kg else "", add(left)) if x)
+    show, cards, units, left = [], [], {}, {}
+    for g in data:
+        for d, x in ((units, g["units"]), (left, g["left"])):
+            for w, v in x.items():
+                d[w] = d.get(w, 0) + v
+        row = {"No": str(len(show) + 1), "Fruit": g["fruit"], "In kg": _amt(g["kg"], "kg") if g["kg"] else "", "In pieces": add(g["units"]),
+               "1 piece (average)": f"{g['one'] * 1000:,.0f} g" if g["one"] else "", "Total GT": total(g["total"], g["left"], g["about"])}
+        show.append(row)
+        cards.append(f"<div class='sum-c'><div class='hd'><div>{_chip_html(g['fruit'], 'fruit')}</div><b>{row['Total GT']}</b></div><div class='gr'>"
+                     + "".join(f"<div><small>{a}</small>{row[a] or '–'}</div>" for a in ("In kg", "In pieces", "1 piece (average)")) + "</div></div>")
+    kg, end = sum(g["kg"] for g in data), total(sum(g["total"] for g in data), left, any(g["about"] for g in data))
+    cards.insert(0, f"<div class='sum-c'><div class='hd'><b>Total</b><b>{end}</b></div></div>")
+    html = _sheet_html(pd.DataFrame(show), {"Fruit": "fruit"}, left=("Fruit",), num=("In kg", "In pieces", "1 piece (average)", "Total GT"),
+                       bold=("Total GT",), cards="".join(cards))
+    line = "position:sticky;bottom:0;border-top:2px solid #8fae7a;font-weight:700;background:#f4f8ee"
+    last = "".join(f"<td class='{c}' style='{line}'>{escape(v)}</td>" for c, v in (
+        ("no", ""), ("l", "Total"), ("n", _amt(kg, "kg") if kg else "–"), ("n", add(units) or "–"), ("n", ""), ("n", end)))
+    st.markdown(html.replace("</tbody>", f"<tr>{last}</tr></tbody>", 1), unsafe_allow_html=True)
+
+
+def _mt_ready(days, city: str) -> None:
+    """30 Dec (user): MT Leftover on its own: its GT is counted in the Returns table, the rest is MT Ready. One row per fruit + pack."""
+    from html import escape
+    from core import prod_v3 as v3
+    by = v3.leftover_ready(days, city, v3.read_lines(), v3.latest(v3.read_process()))
+    if not by:
+        return
+    st.markdown("#### MT Ready from MT Leftover")
+    cols = [("Left over", "base"), ("Moved to GT (counted in GT Stock)", "gt"), ("Dump", "dump")]
+    if any(g["open"] for g in by.values()):
+        cols.append(("Not graded yet", "open"))
+    cols.append(("MT Ready", "same"))
+    show, cards, tot = [], [], {k: {} for _, k in cols}
+    for (f, pack, w), g in sorted(by.items(), key=lambda x: (x[0][0].casefold(), v3._order(x[0][1]))):
+        for _, k in cols:
+            tot[k][w] = tot[k].get(w, 0) + g[k]
+        row = {"No": str(len(show) + 1), "Fruit": f, "Pack": pack, **{h: _amt(g[k], w) if g[k] else "" for h, k in cols}, "MT Ready packs": f"{g['packs']:,.4g}"}
+        show.append(row)
+        cards.append(f"<div class='sum-c'><div class='hd'><div>{_chip_html(f, 'fruit')} <b>{escape(pack)}</b></div><b>{row['MT Ready packs']} packs</b></div><div class='gr'>"
+                     + "".join(f"<div><small>{h.split(' (')[0]}</small>{row[h] or '–'}</div>" for h, _ in cols) + "</div></div>")
+    ends = [" + ".join(_amt(v, w) for w, v in tot[k].items() if v) or "–" for _, k in cols]
+    packs = f"{sum(g['packs'] for g in by.values()):,.0f}"
+    cards.insert(0, f"<div class='sum-c'><div class='hd'><b>Total MT Ready</b><b>{packs} packs</b></div><div class='ft'>{ends[-1]}</div></div>")
+    html = _sheet_html(pd.DataFrame(show), {"Fruit": "fruit"}, left=("Fruit",), num=tuple(h for h, _ in cols) + ("MT Ready packs",),
+                       bold=("MT Ready", "MT Ready packs"), cards="".join(cards))
+    line = "position:sticky;bottom:0;border-top:2px solid #8fae7a;font-weight:700;background:#f4f8ee"
+    total = f"<td class='no' style='{line}'></td><td class='l' colspan='2' style='{line}'>Total</td>" + "".join(f"<td class='n' style='{line}'>{v}</td>" for v in ends + [packs])
+    st.markdown(html.replace("</tbody>", f"<tr>{total}</tr></tbody>", 1), unsafe_allow_html=True)
 
 
 def _gt_stock(rows: list[dict], label: str) -> None:
     """29 Dec (user-approved preview): how many boxes of GT stock production made, count by count (one table)."""
     from html import escape
     from core import prod_v3 as v3
-    st.markdown("#### GT stock in boxes")
     if not rows:
         st.caption("No GT stock for this date.")
         return
     loose_h, show, cards, gt, loose = "Loose left (not a full box)", [], [], {}, {}
 
     def qty(v, w):
-        return f"{round(v, 2):,g} {w}" if v else ""
+        return _amt(v, w) if v else ""
 
     def tot(d):
         return " + ".join(qty(d[w], w) for w in sorted(d, key=lambda w: w != "kg") if d[w]) or "–"
@@ -932,7 +1009,7 @@ def _gt_stock(rows: list[dict], label: str) -> None:
         w = v3.UNIT_WORD[g["unit"]]
         gt[w], loose[w] = gt.get(w, 0) + g["gt"], loose.get(w, 0) + g["loose"]
         row = {"No": str(len(show) + 1), "Fruit": g["fruit"], "Variety": g["variety"], "Origin": g["origin"],
-               "Count": g["count"] or "No count", "1 box holds": qty(g["per"], w), "GT stock": qty(g["gt"], w),
+               "Count": g["count"] or "No count", "1 box holds": f"{g['per']:g} {w}" if g["per"] else "", "GT stock": qty(g["gt"], w),
                "GT boxes (full)": "" if g["boxes"] is None else f"{g['boxes']:,}", loose_h: qty(g["loose"], w)}
         show.append(row)
         cells = "".join(f"<div><small>{a}</small>{b or '–'}</div>" for a, b in (
@@ -999,6 +1076,8 @@ def _returns(rows: list, title: str, label: str) -> None:
     if not rows:
         st.info(f"No {title} for this date yet. They are entered on **Inventory Taken (Pre Prod)**.")
         return
+    if not ret:
+        st.markdown("#### Every entry")
     df = pd.DataFrame(rows, columns=[h.replace("\n", " ") for h in prod_v3.RETURNS_HEAD])
 
     def when(v, day=False):

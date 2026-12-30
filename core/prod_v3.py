@@ -773,6 +773,64 @@ def gt_boxes(days, city: str, lots: pd.DataFrame, saved: pd.DataFrame, lines: pd
     return out
 
 
+def piece_kg(lots: pd.DataFrame, city: str, last: str) -> dict[tuple, float]:
+    """30 Dec (user): {(fruit, 'pcs' | 'punnet'): average kg of one}, from the vendor lots opened in the city in the 7 days up to
+    `last` (every city's when it had none of the fruit). `lots` = the old pages' and the new pages' lots (`as_old`)."""
+    from datetime import date, timedelta
+    first, out = (date.fromisoformat(last) - timedelta(days=6)).isoformat(), {}
+    for own in (True, False):
+        sums: dict[tuple, list] = {}
+        for r in lots.to_dict("records"):
+            kg, n, fruit = num(r.get("box_kg")), num(r.get("boxes_moved")), _t(r.get("parent_sku"))
+            if (_t(r.get("stock_type")) not in ("", VENDOR) or not kg or n <= 0 or (own and r.get("city") != city)
+                    or not first <= _t(r.get("production_date"))[:10] <= last):
+                continue
+            unit, per = ("punnet", config_punnets()) if punnet_fruit(fruit) else ("pcs", num(r.get("pcs_per_box")))
+            if per > 4:                                 # a slip such as "2C" is not a box
+                x = sums.setdefault((fruit, unit), [0.0, 0.0])
+                x[0] += kg * n
+                x[1] += per * n
+        for k, (kg, n) in sums.items():
+            out.setdefault(k, kg / n)
+    return out
+
+
+def gt_returns(rows: list[dict], one: dict[tuple, float]) -> list[dict]:
+    """30 Dec (user): the `gt_boxes` rows of the returns (GT of MT Leftover counted in), one per fruit, in total kg. `about` = pieces were
+    weighed with the average; `left` = what has no known weight (kept apart, never counted as 0 kg)."""
+    by: dict[str, dict] = {}
+    for r in rows:
+        g = by.setdefault(r["fruit"], {"fruit": r["fruit"], "kg": 0.0, "units": {}, "left": {}, "one": 0.0, "total": 0.0, "about": False})
+        if r["unit"] == "kg":
+            g["kg"] += r["gt"]
+            g["total"] += r["gt"]
+            continue
+        word, w = UNIT_WORD[r["unit"]], one.get((r["fruit"], r["unit"]), 0.0)
+        g["units"][word] = g["units"].get(word, 0.0) + r["gt"]
+        if w:
+            g["one"], g["about"] = w, True
+            g["total"] += r["gt"] * w
+        else:
+            g["left"][word] = g["left"].get(word, 0.0) + r["gt"]
+    return [by[f] for f in sorted(by, key=str.casefold)]
+
+
+def leftover_ready(days, city: str, lines: pd.DataFrame, proc: dict) -> dict[tuple, dict]:
+    """30 Dec (user): MT Leftover per (fruit, pack, unit word): left over, moved to GT, dump, MT Ready (as typed on Production Detail;
+    `packs` = in packs), `open` = not graded yet."""
+    by: dict[tuple, dict] = {}
+    for r in lines.to_dict("records"):
+        if r.get("stock_type") != LEFTOVER or _t(r.get("production_date"))[:10] not in days or r.get("city") != city:
+            continue
+        c = calc(r, (proc.get(_t(r.get("entry_id"))) or {}).get("detail") or {})
+        g = by.setdefault((r["parent_sku"], _t(r.get("cux_pack")), UNIT_WORD[c["unit"]]),
+                          dict.fromkeys(("base", "gt", "dump", "same", "packs", "open"), 0.0))
+        for k, v in (("base", c["base"]), ("gt", c["gt"]), ("dump", c["dump"]), ("same", c["same"]), ("packs", c["same_packs"]),
+                     ("open", c["base"] if c["sum"] is None else 0.0)):
+            g[k] += v
+    return by
+
+
 def customer_returns(rows: list[list]) -> list[dict]:
     """28 Dec (user): what each customer sent back and how much of it was graded, from `returns_rows` lines: one block per
     customer, one row per delivery point + fruit + pack (tables and days clubbed). Graded = MT (same + converted packs) +

@@ -2024,3 +2024,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **29 Dec 6:15 PM (user: "in the next restart can that be fixed")**: "Auto New": a lot packed as **1Tray** is the box weight in KG, like 1Box
   (Mumbai showed #VALUE!); a pack with no weight of its own (1 Punnet) gets weight 0, its kg are in column V (`cux_lot`, `new_rows`).
   Headings emptied in the sheet (Bangalore W1:Y1) are written back at the next write; a heading that says anything is never changed (`blank_heads`).
+
+### 30 Dec (user-approved preview, TRIAL only until the user says live): GT Stock = two tables; MT Ready on the MT Leftover tab
+
+- **Production Summary -> GT Stock** (`processed2._gt_two`): **1 · GT from Unused Vendor Lots** (count by count, in boxes, as before) and
+  **2 · GT from Returns** (one row per fruit in total kg; **GT that came out of MT Leftover is counted here**, user). Returns have no count, so
+  no boxes there. Pieces are weighed with the average piece of the city's vendor lots of the last 7 days (`prod_v3.piece_kg`; every
+  city's when it had none; punnets = tray kg / 12), shown "≈"; what has no known weight is named ("+ 6 pcs"), never 0 kg (`gt_returns`).
+  Tested on 27 old-flow returns with a real count: totals per fruit within 3 % (one return can be further off; Mandarin not tested).
+- **MT Leftover tab**: on top **MT Ready from MT Leftover** (`_mt_ready`, `prod_v3.leftover_ready`): per fruit + pack Left over, Moved to GT, Dump,
+  (Not graded yet), MT Ready, packs; below it "Every entry" = the list that was there. MT Ready = what was typed, not stock in hand.
+- One number format on these tables (`_amt`): kg with one decimal, pieces whole. Page only, no sheet changes.
