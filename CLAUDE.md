@@ -2007,7 +2007,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **29 Dec 1 PM**: six cities after a restart are more than Google's minute allowance; the last ones were skipped silently. `auto_sheet._patient`
   waits 35 s / 65 s on a 429 and asks again; a city that still fails is printed in the server log ("[auto_sheet] <city>: not written").
 
-### 29 Dec afternoon (user-approved preview, TRIAL only for now): GT Stock tab
+### 29 Dec afternoon (user-approved preview, live + trial since 30 Dec 1 PM): GT Stock tab
 
 - **Production Summary, 5th tab "GT Stock"** (`prod_v3.gt_boxes`, `processed2._gt_stock`): ONE table (user): fruit + variety + origin + count,
   what 1 box holds, GT stock, **full GT boxes**, loose left; Total row always in view; CSV; phone = cards. Vendor lots in kg by box kg (old pages'
