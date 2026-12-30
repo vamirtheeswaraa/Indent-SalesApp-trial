@@ -2046,3 +2046,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **Live** `hourly-indent-mail.yml` = "Daily app run", about 11 AM (a second time about 12:20): ops sheets + missing-tabs check (now at the first run of the
   day, any hour). cron-job.org's hourly starts are skipped unless `run_now` is ticked. **Before the hourly e-mail is switched on again, bring its
   hourly schedule back.** The ops sheets are still updated at every save.
+
+### 30 Dec 5 PM (user-approved preview, TRIAL only until the user says live): Upload PO -> Edit PO, one box per PO
+
+- The window (`po_upload._po_edit`) worked on the LATEST PO unless a dropdown was changed, and its "PO number" box only renamed it, so wrong POs were
+  removed (IN-963, 30 Dec). Now: **Find the PO number** (any part of it; an unknown one lists the indent's POs) and one box per PO.
+- **Uploaded file: only Remove** (a changed PO comes with a new number: remove it, upload the new one). **Typed by hand / frozen without a file
+  (`_typed`): Edit + Remove.** Edit = a yellow qty per item (PO items + indent items; empty = not on this PO), PO number (another PO's number is
+  refused, `indents.po_duplicate`), reason. Remove names the PO and what stays; reason needed. "Replace" is gone from this window.
+- Who may remove (`user.can_fix_po`), the date limit (`indents.po_window`) and what is saved are unchanged. Tests `tests/test_po_change_window.py`.

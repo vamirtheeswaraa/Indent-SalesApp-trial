@@ -88,7 +88,8 @@ def _po_view(r, lines: pd.DataFrame, user=None, edit: bool = False) -> None:
         return
     multi = indents.is_multi_po(str(r.customer), str(r.indent_id))
     used = pos if multi else pos[-1:]                 # one-PO customers: only the latest PO counts (Replace PO)
-    for i, p in enumerate(pos, 1):
+    changing = user is not None and _po_edit(r, pos, lines, user, on=edit)
+    for i, p in enumerate([] if changing else pos, 1):
         num = str(p.get("po_number", "") or "").strip()
         name = str(p.get("po_file_name", "") or "").strip()
         link = str(p.get("po_file_link", "") or "").strip()
@@ -132,84 +133,155 @@ def _po_view(r, lines: pd.DataFrame, user=None, edit: bool = False) -> None:
         st.caption(f"Indent total **{_num(ind)}** · POs **{_num(got)}** · "
                    + ("same as the indent" if abs(got - ind) < 1e-9 else
                       f"{'+' if got > ind else '−'}{_num(abs(got - ind))} vs indent"))
-    if user is not None:
-        _po_edit(r, pos, lines, user, on=edit)
 
 
-def _po_edit(r, pos: list | None, lines: pd.DataFrame, user, on: bool = False) -> None:
-    """2 Dec: correct an uploaded PO (anyone who can upload POs): its qty per item, items on the PO that are not
-    on the indent (type a new row), and the PO number. Saved in place with who / when / old -> new."""
-    if pos is None:                                   # called on its own (outside View PO): this indent's POs
-        try:
-            pof = indents.read_po_freeze()
-        except SheetError:
+PE_CSS = """<style>
+[class*="st-key-poe_card_"]{border-radius:10px;padding:10px 14px !important;gap:.45rem !important}
+[class*="st-key-poe_card_on_"]{border:2px solid #1F6B4A !important;background:#F6FBF3}
+[class*="st-key-poe_card_rm_"]{border:2px solid #C0392B !important;background:#FFF6F5}
+.poe-h{font-size:1.02rem;line-height:1.35}.poe-h b{font-size:1.1rem}.poe-m{color:#5F6B65;font-size:.85rem;line-height:1.45;padding-bottom:1.1rem}
+.poe-t{background:#EAF3DE;border-radius:99px;padding:1px 9px;font-size:.78rem;margin-left:6px;white-space:nowrap}
+[class*="st-key-poe_yes_"] button:not(:disabled){background:#C0392B !important;border-color:#C0392B !important;color:#fff !important}
+@media(max-width:640px){[class*="st-key-poe_btn_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:8px !important}
+[class*="st-key-poe_btn_"] [data-testid="stColumn"]{min-width:0 !important;flex:1 1 0 !important;width:auto !important}
+[class*="st-key-poe_btn_"] button{padding:0 4px !important}[class*="st-key-poe_btn_"] button :is([data-testid="stIconMaterial"],span:has(>[data-testid="stIconMaterial"])){display:none}}
+.poe-up{background:#E8EEF7}.poe-ty{background:#FFF1C9}.poe-q{padding:.35rem 0 .9rem;line-height:1.3}.poe-q small{color:#5F6B65}
+[class*="st-key-poe_q_"] [data-baseweb="input"],[class*="st-key-poe_q_"] input{background:#FFF9E0 !important}[class*="st-key-poe_q_"] button{display:none}
+@media(max-width:640px){[class*="st-key-poe_row_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap !important;gap:10px !important}
+[class*="st-key-poe_row_"] [data-testid="stColumn"]{min-width:0 !important}[class*="st-key-poe_row_"] [data-testid="stColumn"]:last-child{flex:0 0 96px !important;width:96px !important}}
+</style>"""
+
+
+def _typed(p: dict) -> bool:
+    """A PO typed (or frozen) in the app, without a file."""
+    return str(p.get("po_file_name", "") or "").strip().lower().startswith("no po file") or not str(p.get("po_file_name", "") or "").strip()
+
+
+def _po_key(s) -> str:
+    return "".join(ch for ch in str(s or "").casefold() if ch.isalnum())
+
+
+def _po_edit(r, pos: list, lines: pd.DataFrame, user, on: bool = False) -> bool:
+    """30 Dec (user): one box per PO and a box to find a PO by its number. An uploaded PO has only Remove (a changed PO comes with a
+    new number); a PO typed by hand has Edit and Remove. Before, the
+    window always worked on the latest PO (a dropdown), and the "PO number" box only renamed it: on IN-963 the wrong PO was removed.
+    Returns True while the boxes are shown."""
+    if not st.toggle("Change or remove a PO", value=on, key=f"poe_on_{r.indent_id}"):
+        return False
+    st.markdown(PE_CSS, unsafe_allow_html=True)
+    fix = indents.po_window(r.indent_id) and getattr(user, "can_fix_po", False)      # may remove
+    nums = [str(p.get("po_number", "") or "").strip() or str(i) for i, p in enumerate(pos, 1)]
+    shown, state = list(range(len(pos))), f"poe_do_{r.indent_id}"
+    if len(pos) > 1:
+        find = st.text_input("Find the PO number", key=f"poe_find_{r.indent_id}", icon=":material/search:",
+                             placeholder=f"Type or paste it, or only its last digits, e.g. {nums[0][-4:]}")
+        q = _po_key(find)
+        if q:
+            shown = [i for i in shown if q in _po_key(nums[i])]
+            if not shown:
+                st.warning(f"No PO **{escape(find.strip())}** on this indent. It has: {', '.join(nums)}.")
+                shown = list(range(len(pos)))
+
+    def go(what: str, i: int) -> None:
+        st.session_state[state] = (what, str(pos[i].get("confirmed_at", ""))) if what else None
+    doing = st.session_state.get(state) or ("", "")
+    multi = indents.is_multi_po(str(r.customer), str(r.indent_id))
+    for i in shown:
+        p, at = pos[i], str(pos[i].get("confirmed_at", ""))
+        what = doing[0] if doing[1] == at else ""
+        qty = indents._qty_json(p.get("po_qty_json"))
+        with st.container(border=True, key=f"poe_card_{ {'edit': 'on_', 'remove': 'rm_'}.get(what, '')}{r.indent_id}_{i}"):
+            typed = _typed(p)
+            tag = f"{len(qty)} item{'' if len(qty) == 1 else 's'} · qty {_num(sum(qty.values()))}"
+            few = ", ".join(f"{n} ({_num(v)})" for n, v in list(qty.items())[:3]) + (f" + {len(qty) - 3} more" if len(qty) > 3 else "")
+            st.markdown(f"<div class='poe-h'>PO <b>{escape(str(p.get('po_number', '') or '').strip()) or 'without a number'}</b><span class='poe-t'>{tag}</span>"
+                        f"<span class='poe-t {'poe-ty' if typed else 'poe-up'}'>{'Typed by hand' if typed else 'Uploaded file'}</span></div>"
+                        f"<div class='poe-m'>{escape(_when(at))} by {escape(who_.name_of(p.get('confirmed_by', '')) or '—')}"
+                        + ("" if multi or i == len(pos) - 1 else " · replaced by a later PO") + f"<br>{escape(few)}</div>", unsafe_allow_html=True)
+            if not what:
+                acts = ([("e", "Edit", "edit", "edit")] if typed else []) + ([("r", "Remove", "delete", "remove")] if fix else [])
+                if acts:
+                    b = st.container(key=f"poe_btn_{r.indent_id}_{i}").columns(2)
+                    for c, (k, name, icon, do) in zip(b, acts):
+                        c.button(name, icon=f":material/{icon}:", key=f"poe_{k}_{r.indent_id}_{i}", width="stretch", on_click=go, args=(do, i))
+                else:
+                    st.caption("This PO can't be changed any more." if getattr(user, "can_fix_po", False) else "Only Sales and Owners can remove a PO.")
+            elif what == "remove":
+                _po_remove(r, pos, nums, i, qty, user, go)
+            else:
+                _po_change(r, pos, nums, i, qty, lines, user, go)
+    return True
+
+
+def _po_remove(r, pos: list, nums: list[str], i: int, qty: dict, user, go) -> None:
+    rest = [n for k, n in enumerate(nums) if k != i]
+    st.markdown(f"**Remove {'PO ' + escape(nums[i]) if str(pos[i].get('po_number', '') or '').strip() else 'this PO'}?** It no longer counts. "
+                + (f"{'This stays' if len(rest) == 1 else 'These stay'}: **{', '.join(rest)}**." if rest else
+                   "It is the only PO, so the indent waits for its PO again."))
+    if len(qty) > 3:
+        st.caption("All its items: " + ", ".join(f"{n} ({_num(v)})" for n, v in qty.items()))
+    why = st.text_input("Reason", placeholder="e.g. wrong PO", key=f"poe_rwhy_{r.indent_id}_{i}")
+    b = st.columns(2)
+    b[0].button("Cancel", key=f"poe_rno_{r.indent_id}_{i}", width="stretch", on_click=go, args=("", i))
+    if b[1].button(f"Yes, remove {nums[i] if str(pos[i].get('po_number', '') or '').strip() else 'this PO'}", icon=":material/delete:", type="primary", key=f"poe_yes_{r.indent_id}_{i}", width="stretch"):
+        if not why.strip():
+            st.error("Type the reason first.")
             return
-        pos = [p for p in (pof[pof["indent_id"].astype(str) == str(r.indent_id)].to_dict("records")
-                           if not pof.empty and "indent_id" in pof.columns else [])
-               if str(p.get("kind", "") or "").strip().lower() != PO_END]
-        if not pos:
-            return
-    if not st.toggle("Edit a PO", value=on, key=f"poe_on_{r.indent_id}"):  # a toggle: also works inside an expander
-        return
-    labels = [f"PO {str(p.get('po_number', '') or '').strip() or i} · {_when(p.get('confirmed_at'))}"
-              for i, p in enumerate(pos, 1)]
-    k = st.selectbox("PO to correct", list(range(len(pos))), index=len(pos) - 1, format_func=lambda i: labels[i],
-                     key=f"poe_pick_{r.indent_id}")
-    p = pos[k]
-    old = indents._qty_json(p.get("po_qty_json"))
-    mine = lines[lines["indent_id"] == r.indent_id] if not lines.empty else lines
-    ind = {str(x.customer_sku_name): float(pd.to_numeric(x.qty, errors="coerce") or 0) for x in mine.itertuples()
-           if float(pd.to_numeric(x.qty, errors="coerce") or 0) > 0}
-    names = list(ind) + [n for n in old if n not in ind]
-    base = pd.DataFrame([{"Customer SKU name": n, "Indent": ind.get(n), "PO qty now": old.get(n),
-                          "Corrected PO qty": old.get(n)} for n in names])
-    st.caption("Change a quantity, clear it if the item is not on the PO, or add a row for an item on the PO "
-               "that is not on the indent.")
-    ed = st.data_editor(base, key=f"poe_ed_{r.indent_id}_{k}", num_rows="dynamic", hide_index=True,
-                        width="stretch", disabled=["Indent", "PO qty now"],
-                        column_config={"Corrected PO qty": st.column_config.NumberColumn(min_value=0, step=1)})
-    c = st.columns(2)
-    num = c[0].text_input("PO number", value=str(p.get("po_number", "") or ""), key=f"poe_no_{r.indent_id}_{k}")
-    why = c[1].text_input("Reason for the correction", placeholder="qty typed wrong", key=f"poe_why_{r.indent_id}_{k}")
-    if st.button("Save correction", icon=":material/save:", type="primary", key=f"poe_save_{r.indent_id}_{k}"):
-        new = {}
-        for x in ed.to_dict("records"):
-            n = " ".join(str(x.get("Customer SKU name") or "").split())
-            q = pd.to_numeric(x.get("Corrected PO qty"), errors="coerce")
-            if n and not pd.isna(q):
-                new[n] = float(q)
         try:
-            n_ch = indents.edit_po(r.indent_id, str(p.get("confirmed_at", "")), new, num, user.email, why)
+            reopened = indents.remove_po(r.indent_id, str(pos[i].get("confirmed_at", "")), user.email, why)
         except SheetError as e:
             st.error(str(e))
             return
-        if n_ch:
-            st.success(f"PO corrected · {n_ch} change(s) saved.")
-            st.rerun()
-        else:
-            st.info("Nothing changed.")
-    if not (indents.po_window(r.indent_id) and getattr(user, "can_fix_po", False)):
-        return
-    # 7 Dec (user, Mumbai): after the freeze an owner can replace or remove a wrong PO (reason needed)
-    at = str(p.get("confirmed_at", ""))
+        go("", i)
+        common.flash("success", f"{r.indent_id}: PO {nums[i]} removed."
+                     + (" No PO is left: the indent is waiting for its PO again." if reopened else f" Still there: {', '.join(rest)}."))
+        st.rerun()
+
+
+def _po_change(r, pos: list, nums: list[str], i: int, old: dict, lines: pd.DataFrame, user, go) -> None:
+    """Edit a PO typed by hand: its qty per item (the indent's items too) and its number."""
+    mine, at = lines[lines["indent_id"] == r.indent_id] if not lines.empty else lines, str(pos[i].get("confirmed_at", ""))
+    ind = {str(x.customer_sku_name): float(pd.to_numeric(x.qty, errors="coerce") or 0) for x in mine.itertuples()
+           if float(pd.to_numeric(x.qty, errors="coerce") or 0) > 0}
+    st.caption("Type the right PO qty. Leave it empty if the item is not on this PO.")
+    new = {}
+    for k, n in enumerate(list(old) + [n for n in ind if n not in old]):              # this PO's own items first
+        was = f"was {_num(old[n])}" if n in old else "not on this PO"
+        with st.container(key=f"poe_row_{r.indent_id}_{i}_{k}"):
+            c = st.columns([3, 1], vertical_alignment="center")
+            c[0].markdown(f"<div class='poe-q'>{escape(n)}<br><small>Indent {_num(ind[n]) if n in ind else '—'} · {was}</small></div>", unsafe_allow_html=True)
+            key = f"poe_q_{r.indent_id}_{i}_{k}"
+            if key not in st.session_state:       # not as value=: then an emptied box would jump back to the old qty
+                st.session_state[key] = float(old[n]) if n in old else None
+            q = c[1].number_input(n, min_value=0.0, step=1.0, format="%g", value=None, placeholder="–", key=key, label_visibility="collapsed")
+        if q is not None:
+            new[n] = q
+    was_no = str(pos[i].get("po_number", "") or "").strip()
+    c = st.columns(2)
+    num = c[0].text_input("PO number", value=was_no, key=f"poe_no_{r.indent_id}_{i}").strip()
+    why = c[1].text_input("Reason", placeholder="e.g. qty typed wrong", key=f"poe_why_{r.indent_id}_{i}")
     b = st.columns(2)
-    if b[0].button("Replace with a new PO", icon=":material/swap_horiz:", key=f"poe_rep_{r.indent_id}_{k}",
-                   width="stretch", help="Upload or type the right PO; this one is taken out"):
-        indent_actions.ask_replace(r.indent_id, at)
-    with b[1].popover("Remove this PO", icon=":material/delete:", width="stretch"):
-        st.write(f"Take **{labels[k]}** out? It no longer counts. If it is the only PO, the indent waits "
-                 "for its PO again.")
-        if not why.strip():
-            st.caption("Type the reason for the correction first.")
-        if st.button("Yes, remove", type="primary", key=f"poe_rm_{r.indent_id}_{k}", disabled=not why.strip()):
-            try:
-                reopened = indents.remove_po(r.indent_id, at, user.email, why)
-            except SheetError as e:
-                st.error(str(e))
-                return
-            common.flash("success", f"{r.indent_id}: {labels[k]} removed."
-                         + (" No PO is left: the indent is waiting for its PO again." if reopened else ""))
-            st.rerun()
+    b[0].button("Cancel", key=f"poe_eno_{r.indent_id}_{i}", width="stretch", on_click=go, args=("", i))
+    if not b[1].button("Save changes", icon=":material/save:", type="primary", key=f"poe_save_{r.indent_id}_{i}", width="stretch"):
+        return
+    if not new:
+        st.error("Every quantity is empty. To take this PO out, use Remove.")
+        return
+    try:
+        dup = num and _po_key(num) != _po_key(was_no) and indents.po_duplicate(indents.read_po_freeze(), r.indent_id, num, "", skip_at=at)
+        if dup:
+            st.error(dup)
+            return
+        n_ch = indents.edit_po(r.indent_id, at, new, num, user.email, why)
+    except SheetError as e:
+        st.error(str(e))
+        return
+    if not n_ch:
+        st.info("Nothing changed.")
+        return
+    go("", i)
+    common.flash("success", f"{r.indent_id}: {'PO ' + num if num else 'the PO'} changed · {n_ch} change(s) saved.")
+    st.rerun()
 
 
 @st.dialog("POs on this indent", width="large")
@@ -266,7 +338,7 @@ def _card(r, lines: pd.DataFrame, po: dict, today: str, user=None) -> None:
                                 key=f"po_view_{r.indent_id}", width="stretch"):
             _po_dialog_view(r, lines, user)              # 2 Dec: same view as the PO window's Earlier POs
         if view and c[2].button("Edit PO", icon=":material/edit:", key=f"po_edit_{r.indent_id}", width="stretch"):
-            _po_dialog_view(r, lines, user, True)        # opens the same window with Edit a PO switched on
+            _po_dialog_view(r, lines, user, True)        # opens the same window with 'Change or remove a PO' switched on
         last = c[-1]
         if waiting:
             if last.button("Upload PO", icon=":material/upload_file:", key=f"po_up_{r.indent_id}",
