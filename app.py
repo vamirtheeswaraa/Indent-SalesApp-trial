@@ -78,7 +78,7 @@ if _config.trial_copy():
                  "to the trial sheet. Nothing runs until then.")
         st.stop()
     st.markdown("<div style='background:#FFF4D6;border:1px solid #E8C25A;border-radius:6px;"
-                "padding:4px 10px;font-size:0.85rem'>🧪 <b>TRIAL COPY</b> · live data copied every hour · "
+                "padding:4px 10px;font-size:0.85rem'>🧪 <b>TRIAL COPY</b> · live data copied once a day, about 11 AM · "
                 "no e-mails · no alerts · no ops-sheet sync</div>", unsafe_allow_html=True)
 
 from pages_src import dashboard as dashboard_page  # noqa: E402   (12 Dec: Dashboard first, Home kept)
@@ -110,7 +110,7 @@ if st.query_params.get("hourly") == "run":
     from core import dispatch_sync as _ds
     from core import sheet_registry as _reg
     from core.sheets import quota_report
-    _tabs = _reg.daily_tab_check()     # 16 Dec: once a day (8 AM run): tabs the app needs, still there?
+    _tabs = _reg.daily_tab_check()     # 16 Dec: once a day (first run): tabs the app needs, still there?
     _txt = ((_txt or "nothing to do") + f" | dispatch sheet: {_ds.sync()}" + (f" | {_tabs}" if _tabs else "")
             + f" | {quota_report()}")
     from core import accounts as _acc            # 17 Dec: which sheets use the second service account

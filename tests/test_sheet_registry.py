@@ -169,12 +169,11 @@ def test_check_tabs_reports_missing_and_closed(monkeypatch):
     assert reg.check_tabs(fetch) == "tabs: all present (1 sheets)"
 
 
-def test_tab_check_runs_once_a_day_at_8(monkeypatch):
+def test_tab_check_runs_at_the_first_run_of_the_day(monkeypatch):
     monkeypatch.setattr(reg, "check_tabs", lambda fetch: "tabs: all present (12 sheets)")
     reg._DONE["day"] = None
-    assert reg.daily_tab_check(datetime(2026, 12, 16, 9, 5)) == ""        # not the 8 AM run
-    first = reg.daily_tab_check(datetime(2026, 12, 16, 7, 58))
+    first = reg.daily_tab_check(datetime(2026, 12, 16, 11, 5))
     assert first != ""                                                   # local copy: skipped, still reported
-    assert reg.daily_tab_check(datetime(2026, 12, 16, 8, 6)) == ""       # the backup run of the same hour
+    assert reg.daily_tab_check(datetime(2026, 12, 16, 12, 20)) == ""     # the backup run
     assert reg.daily_tab_check(datetime(2026, 12, 17, 8, 1)) != ""       # next day
     reg._DONE["day"] = None

@@ -94,7 +94,7 @@ These tabs are created on the first submit (or with **Access → Create missing 
 
 ## Hourly e-mail (automatic)
 
-A Streamlit Cloud app sleeps when nobody has it open, so a GitHub schedule in this repository (`.github/workflows/hourly-indent-mail.yml` → `scripts/wake_and_send.py`) opens the live app with `?hourly=run` every hour from 8 AM to 2 PM IST, waking it if needed. The app then sends that hour's e-mail with its own Streamlit secrets, so **no secrets are stored in GitHub**.
+A Streamlit Cloud app sleeps when nobody has it open, so a GitHub schedule in this repository (`.github/workflows/hourly-indent-mail.yml` → `scripts/wake_and_send.py`) opens the live app with `?hourly=run`, waking it if needed (30 Dec 2026: once a day, about 11 AM IST; it was every hour from 8 AM to 2 PM until the e-mail was switched off). The app then sends that hour's e-mail with its own Streamlit secrets, so **no secrets are stored in GitHub**.
 
 - Each hour goes out once (Mail_Log), and the trigger never sends outside 8 AM-2 PM, so opening that address by hand is harmless.
 - Add the addresses on **Access → E-mails → Indent e-mails**; until then the run reports "no active recipients".

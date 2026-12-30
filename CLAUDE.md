@@ -2035,3 +2035,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **MT Leftover tab**: on top **MT Ready from MT Leftover** (`_mt_ready`, `prod_v3.leftover_ready`): per fruit + pack Left over, Moved to GT, Dump,
   (Not graded yet), MT Ready, packs; below it "Every entry" = the list that was there. MT Ready = what was typed, not stock in hand.
 - One number format on these tables (`_amt`): kg with one decimal, pieces whole. Page only, no sheet changes.
+
+### 30 Dec 4 PM (user: "once a day like at 11 am for all the data"): GitHub jobs once a day
+
+- All GitHub jobs of the live repo stopped on **21 Dec 11 AM**: it is private and GitHub answered "account payments have failed or your spending
+  limit needs to be increased" (most likely the free monthly minutes were used up; the hourly job took 6-8 min a run).
+- **Trial data copy** moved to the PUBLIC trial repo: `Indent-SalesApp-trial`, branch **main**, `.github/workflows/trial-mirror.yml` (schedules run only
+  from the default branch; it uses the script of `sheet-logic-rebuild`). Once a day about **11 AM IST**: several tries, because GitHub skips
+  many scheduled runs; after the first good one the others do nothing. By hand: Actions -> Trial data copy -> Run workflow.
+- **Live** `hourly-indent-mail.yml` = "Daily app run", about 11 AM (a second time about 12:20): ops sheets + missing-tabs check (now at the first run of the
+  day, any hour). cron-job.org's hourly starts are skipped unless `run_now` is ticked. **Before the hourly e-mail is switched on again, bring its
+  hourly schedule back.** The ops sheets are still updated at every save.

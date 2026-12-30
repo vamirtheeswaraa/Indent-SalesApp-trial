@@ -1,6 +1,6 @@
 """Open the TRIAL app with ?mirror=run so it copies the live data into the trial sheet (core/trial_mirror.py).
 
-Run by GitHub Actions every hour (.github/workflows/trial-mirror.yml). Needs no secrets: the trial app uses its
+Run by GitHub Actions once a day (trial-mirror.yml on this repo's main branch). Needs no secrets: the trial app uses its
 own Streamlit secrets. Wakes the app first if Streamlit Cloud put it to sleep.
 
     python scripts/wake_mirror.py [trial_app_url]

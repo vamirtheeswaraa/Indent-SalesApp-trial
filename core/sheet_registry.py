@@ -9,7 +9,7 @@ wrote it down, so the team kept finding sheets by surprise. Three things now han
 2. **Traffic per sheet**: `core/sheets.py` counts every request the app sends to Google Sheets, per sheet, and the
    hourly result line shows it as `quota_sheets=main:120r/30w;ops_blr:8r/4w;…`. The short names come from here
    (`label`); a sheet missing from here shows as `unlisted:<first 6 of its ID>`.
-3. **Once a day, at the 8 AM hourly run**, `daily_tab_check` looks at each sheet's tab list (one small read per
+3. **Once a day, at the first `?hourly=run` (about 11 AM)**, `daily_tab_check` looks at each sheet's tab list (one small read per
    sheet) and reports any tab the app needs that is gone (renamed or deleted) or a sheet it cannot open.
 
 Adding a sheet: add a line to `SHEETS` (short name, default ID, what it is), list the tabs the app needs in it in
@@ -227,15 +227,12 @@ def check_tabs(fetch) -> str:
 
 
 _DONE: dict = {"day": None}
-CHECK_HOUR = 8       # IST: the first hourly run of the day
 
 
 def daily_tab_check(now: datetime | None = None) -> str:
-    """For the hourly result line: the missing-tab check, once a day at the 8 AM run (7:50-8:59 IST),
-    '' at every other run. About one small read per sheet. Never raises."""
+    """For the ?hourly=run result line: the missing-tab check, at the first run of the day (30 Dec: the job runs once a day, about
+    11 AM), '' at every other run. About one small read per sheet. Never raises."""
     now = now or datetime.now(timezone(timedelta(hours=5, minutes=30)))
-    if not (now.hour == CHECK_HOUR or (now.hour == CHECK_HOUR - 1 and now.minute >= 50)):
-        return ""
     if _DONE["day"] == now.date():
         return ""
     _DONE["day"] = now.date()

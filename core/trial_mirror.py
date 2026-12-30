@@ -1,6 +1,6 @@
 """15 Dec (user): the trial app keeps a copy of the live data.
 
-Every hour GitHub Actions opens the trial app with ?mirror=run (.github/workflows/trial-mirror.yml) and every tab
+Once a day, about 11 AM (30 Dec; it was every hour), GitHub Actions opens the trial app with ?mirror=run (.github/workflows/trial-mirror.yml) and every tab
 of the LIVE Google Sheet is copied into the trial's own sheet (values only, in four Google requests). It runs only
 on the trial copy (secret trial_copy = true, its own sheet_id); it reads the live sheet and never writes to it.
 

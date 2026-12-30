@@ -248,9 +248,9 @@ fetching from Google, which is expected right after a reboot (empty memory, 1-2 
 should fall towards 0 on most opens; if the app work stays around 1.4 s, the Dashboard's own calculation is the
 part to slim. Start being cut short is normal.
 
-### The 8 AM tab check (`tabs:`)
+### The daily tab check (`tabs:`)
 
-Once a day, at the 8 AM hourly run (7:50-8:59 IST, once per day per app process), the result line gets
+Once a day, at the first `?hourly=run` (30 Dec: about 11 AM; once per day per app process), the result line gets
 `tabs: all present (12 sheets)` or `tabs: MISSING prod_hyd:"Auto" | cannot open ops_mum (403)`: the tabs the app
 needs (`sheet_registry.NEEDS` + each city's dispatch / production tab from the settings; a dispatch tab counts
 as present by its gid even after a rename) and the sheets it cannot open. It also adds
@@ -315,7 +315,7 @@ fields.
 - `core/traffic_log.py`: `note`, `tab_of`, `row`, `start` (the 10-minute writer); fed by `sheets._log_traffic`.
 - `core/page_timing.py`: `begin` / `end` (called by `app.py`), `add_google` (fed by the same gspread hook and `sheets._wait`), `rows` (written by the Traffic_Log writer to `Page_Timing`), `take_active` (Active users on Traffic_Log). `traffic_log.ensure_head` adds new headings at the end of an existing tab.
 - `core/sheet_registry.py`: `SHEETS`, `NEEDS`, `label`, `check_tabs`, `daily_tab_check`; `app.py` adds the
-  `tabs:` part to the line at the 8 AM run.
+  `tabs:` part to the line at the first run of the day.
 - Tests: `tests/test_google_backend.py` (the `quota` tests), `tests/test_sheet_registry.py` (register, push
   check, per-sheet counts, tab check).
 
