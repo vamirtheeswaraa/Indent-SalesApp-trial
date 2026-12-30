@@ -1,0 +1,50 @@
+name: Trial data copy
+
+# 30 Dec (user): once a day, about 11 AM IST, the trial app copies all live data into its own Google Sheet.
+# Moved here from the private live repo, whose free GitHub minutes were used up; this repo is public.
+# Several times on purpose: GitHub often delays or skips a scheduled run. After the first good copy of the day the rest do nothing,
+# so what is typed in the trial later in the day stays until the next day.
+# The app does the copy with its own secrets (core/trial_mirror.py); live is only read. "Run workflow" = copy now.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+    - cron: "37 5 * * *"
+    - cron: "7 6 * * *"
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: trial-copy
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Already copied today?
+        id: done
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=0
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            n=$(gh api "repos/${{ github.repository }}/actions/workflows/trial-mirror.yml/runs?event=schedule&status=success&created=$(date -u +%F)" --jq .total_count)
+          fi
+          echo "good copies today: $n"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+      - if: steps.done.outputs.n == '0'
+        uses: actions/checkout@v4
+        with:
+          ref: sheet-logic-rebuild
+      - if: steps.done.outputs.n == '0'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: steps.done.outputs.n == '0'
+        run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Ask the trial app to copy the live data
+        if: steps.done.outputs.n == '0'
+        run: python scripts/wake_mirror.py https://indent-salesapp-trial.streamlit.app
