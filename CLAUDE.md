@@ -2066,7 +2066,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 ### 31 Dec 2:50 PM (user-approved clickable preview, TRIAL only until the user says live): bottom of the side menu = two rows
 
-- **Refresh data** and **the person's name** (`common.sidebar`, `SB_CSS`, `_my_name`: an e-mail typed as the name shows as a name). Under the name: role (e-mail on
-  hover), Google Sheet (Owners / Creators), PO alerts (Owners, Creators, Warehouse), Change my PIN, Sign out. No boxes, no repeated e-mail, no "refreshes every 5 min" line (it
-  is the hint on Refresh data) and no "Draft autosaved" time; "Draft not saved" still shows. With the initial PIN the name and Change my PIN are already open.
+- **Refresh data** and **the mail id** signed in (`common.sidebar`, `SB_CSS`, `_mail_label`; user 2:52 PM: "just show the Mail id here and not the role", no name, no role).
+  Under it: Google Sheet (Owners / Creators), PO alerts (Owners, Creators, Warehouse), Change my PIN, Sign out. No boxes, no "refreshes every 5 min" line (it is the hint
+  on Refresh data) and no "Draft autosaved" time; "Draft not saved" still shows. With the initial PIN the mail id row and Change my PIN are already open.
 - Avo-only sign-ins keep their own side menu. Tests `tests/test_side_menu.py`.

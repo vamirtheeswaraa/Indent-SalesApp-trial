@@ -106,7 +106,7 @@ def _dialog_body(user: auth.User) -> None:
     if c[1].button("Close" if on else "Later", width="stretch", key="push_dlg_close"):
         _closed()
         st.rerun()
-    st.caption("You can do this any time from the side menu: your name, then PO alerts.")
+    st.caption("You can do this any time from the side menu: your mail id, then PO alerts.")
 
 
 try:      # on_dismiss: closing with ✕ also ends it (older Streamlit without it: Later / Close end it)

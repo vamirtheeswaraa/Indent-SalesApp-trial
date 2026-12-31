@@ -26,7 +26,7 @@ def render() -> None:
             st.markdown(
                 "1. Sign in with the **owner email** (the `owner_email` in the app secrets). "
                 "The first time, use the `owner_initial_pin`, then set your own PIN in the "
-                "side menu: press your name, then **Change my PIN**.\n"
+                "side menu: press your mail id, then **Change my PIN**.\n"
                 "2. Open **🔑 Access** in the left sidebar (only the owner sees it).\n"
                 "3. Under **Add a user**, enter their work email, name, role (**sales**, or "
                 "**owner** for another admin) and a 4–6 digit PIN, then press **Add user**.\n"

@@ -1,11 +1,12 @@
 """Shared UI helpers: styling, flash messages, signed-in user, sidebar."""
 from __future__ import annotations
 
+import re
+
 import streamlit as st
 
 from core import auth, config, indents, masters
 from core.sheets import SheetError, get_backend
-from core.schema import role_name
 
 ACCENT = "#1c6b49"
 
@@ -537,22 +538,21 @@ SB_CSS = """<style>
 .st-key-sb_menu [data-testid="stForm"]{border:0;padding:0}
 .st-key-sb_menu [data-testid="stIconMaterial"]{color:#5F6B65 !important}
 .st-key-sb_menu summary>span>span:first-child:not(:last-child){display:none}
-.st-key-sb_menu summary p>span{color:#5F6B65 !important;margin-right:6px}
+.st-key-sb_menu summary p{line-height:1.3;overflow-wrap:anywhere}
+.st-key-sb_menu>div>.stExpander>details>summary p{padding-left:20px;text-indent:-20px}
+.st-key-sb_menu summary p>span{text-indent:0;color:#5F6B65 !important;margin-right:6px}
 .st-key-sb_menu>div>.stExpander>details>summary:after{content:"";flex:0 0 7px;height:7px;margin:-3px 4px 0 auto;border:solid #5F6B65;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .st-key-sb_menu>div>.stExpander>details[open]>summary:after{transform:rotate(225deg);margin-top:4px}
-.sb-role{color:#5F6B65;font-size:.82rem;padding:2px 8px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>"""
 
 
-def _my_name(user: auth.User) -> str:
-    """The person's name; an e-mail typed as the name (or no name) is shown as a name made from it."""
-    from core import who
-    n = str(user.name or "").strip()
-    return n if n and "@" not in n else who.name_of(user.email)
+def _mail_label(user: auth.User) -> str:
+    """The sign-in e-mail as the row's text: a hidden break before '@' lets it wrap there and keeps it from turning into a link."""
+    return re.sub(r"([_*`~\[\]$:\\])", r"\\\1", user.email).replace("@", "\u200b@")
 
 
 def sidebar(user: auth.User) -> None:
-    """31 Dec (user: simple): two rows, Refresh data and the person's name; the rest opens under the name."""
+    """31 Dec (user: simple): two rows, Refresh data and the mail id; the rest opens under it."""
     if user.is_full_owner:
         st.markdown(_GITHUB_OK, unsafe_allow_html=True)
     must = bool(st.session_state.get("must_change_pin"))
@@ -568,8 +568,7 @@ def sidebar(user: auth.User) -> None:
                          help=f"The data also updates by itself every {config.master_cache_seconds() // 60} min"):
                 refresh_data()
                 st.toast("Data refreshed from the sheet")
-            with st.expander(f":material/account_circle: {_my_name(user)}", expanded=must), st.container(key="sb_in"):
-                html(f"<div class='sb-role' title='{esc(user.email)}'>{esc(role_name(user.role))}</div>")
+            with st.expander(f":material/account_circle: {_mail_label(user)}", expanded=must), st.container(key="sb_in"):
                 backend = get_backend()
                 if backend.mode == "gsheets" and user.is_owner:
                     st.link_button("Google Sheet", backend.sheet_url(), width="stretch")

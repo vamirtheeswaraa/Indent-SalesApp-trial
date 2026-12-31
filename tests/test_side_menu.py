@@ -1,4 +1,4 @@
-"""31 Dec (user): the bottom of the side menu is two rows, Refresh data and the person's name; the rest is under the name."""
+"""31 Dec (user): the bottom of the side menu is two rows, Refresh data and the mail id; the rest is under it."""
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -7,9 +7,7 @@ from streamlit.testing.v1 import AppTest
 def _quiet(monkeypatch):
     from types import SimpleNamespace as N
 
-    from core import who
     from pages_src import common, push_ui
-    monkeypatch.setattr(who, "_access_names", lambda: {})
     monkeypatch.setattr(common, "get_backend", lambda: N(mode="gsheets", sheet_url=lambda: "https://example.com"))
     monkeypatch.setattr(push_ui, "button", lambda *a, **k: None)
     monkeypatch.setattr(push_ui, "check", lambda *a, **k: None)
@@ -36,14 +34,10 @@ def _run(role, name="Asha Rao", must=False):
 def test_who_sees_what(role, alerts, sheet):
     t = _run(role)
     labels = [e.label for e in t.sidebar.expander]
-    assert labels[0].endswith("Asha Rao") and labels[-1] == "Change my PIN"
+    assert labels[0].replace("\u200b", "").endswith("asha.rao@x.com") and labels[-1] == "Change my PIN"
     assert ("PO alerts" in labels) == alerts
     assert bool(t.sidebar.get("link_button")) == sheet
     assert {"Refresh data", "Sign out", "Save PIN"} <= {b.label for b in t.sidebar.button}
-
-
-def test_an_email_as_name_is_shown_as_a_name():
-    assert _run("sales", "asha.rao@x.com").sidebar.expander[0].label.endswith("Asha Rao")
 
 
 @pytest.mark.parametrize("must", [True, False])
