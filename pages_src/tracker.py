@@ -5,7 +5,8 @@ Every indent of the delivery day with every item; columns every 30 minutes from 
 
 Cells: qty, and only in the half hour it changed the change in brackets — green (+46)
 up, red (−50) down, yellow (±) changed and back. After that the qty stays yellow (it
-went up) or red (it went down) until the PO is uploaded; from the PO on it is plain."""
+went up) or red (it went down). 26 Nov: a PO is tracked like an edit: from the half hour it was
+uploaded the cell shows the PO qty with (PO +n) / (PO −n), then stays yellow / red ('—' = not on the PO)."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -14,7 +15,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from core import config, indents, reports, tracking
+from core import config, indents, reports, tracking, who
 from core.auth import User
 from core.sheets import SheetError
 from pages_src import common
@@ -56,11 +57,16 @@ def _hm(ts) -> str:
 
 
 def _head(b: dict) -> str:
-    bits = [b["store"], b["indent"], f"entered {_hm(b['entered'])}"]
+    d = who.current_all().get(b["indent"]) or {}
+    by = (lambda k: f" by {d[k]}" if d.get(k) else "")
+    bits = [b["store"], b["indent"], f"entered {_hm(b['entered'])}{by('created_by')}"]
     if b["edited"]:
-        bits.append("edited " + ", ".join(_hm(t) for t in b["edited"]))
+        bits.append("edited " + ", ".join(_hm(t) for t in b["edited"]) + (f" (last{by('edited_by')})"
+                                                                          if d.get("edited_by") else ""))
     if b["frozen_at"] is not None:
-        bits.append(f"PO {_hm(b['frozen_at'])} · tracking stopped")
+        bits.append(f"PO {_hm(b['frozen_at'])}{by('po_by')}")
+    if d.get("po_edited_by"):
+        bits.append(f"PO edited {who.nice(d['po_edited_at'])}{by('po_edited_by')}")
     bits.append(f"{b['items']} item(s) · {fmt(b['qty'])} qty")
     bits.append(f"{b['changes']} change(s)" if b["changes"] else "no change")
     return " · ".join(bits)
@@ -143,19 +149,23 @@ def render(user: User) -> None:
 
     head = st.columns([3, 1, 1], vertical_alignment="bottom")
     head[0].markdown("### Hourly tracker")
-    head[0].caption("Every half hour from 8 AM · tracking stops for an indent once its PO is uploaded")
+    head[0].caption("Every half hour from 8 AM · from a PO on, the cell shows the PO qty and its difference")
 
     today = config.now_ist().date()
     days = [(today + timedelta(days=k)).isoformat() for k in (-1, 0, 1)]
-    if st.session_state.get("tk_day") not in days:
-        st.session_state["tk_day"] = today.isoformat()
-    day = st.pills("Delivery date", days, key="tk_day", format_func=_fmt_day) or today.isoformat()
+    marks = {}
+    if not lines.empty:
+        summ = indents.summary(lines)
+        marks = summ[summ["status"] != "Cancelled"].groupby("delivery_date")["indent_id"].nunique().to_dict()
+    # 22 Dec (user): "Pick a date" opens a calendar for any other day (the tracker is one day at a time)
+    day = common.day_pills("tk_day", days, default=today.isoformat(), fmt=_fmt_day, every=False, keep=True,
+                           marks={str(k): int(n) for k, n in marks.items()})
     on_day = lines[lines["delivery_date"].astype(str) == day] if not lines.empty else lines
     if not on_day.empty:
         on_day = on_day[on_day["indent_id"].isin(set(indents.summary(on_day).query("status != 'Cancelled'")["indent_id"]))]
     cities = sorted(set(on_day["city"].astype(str))) if not on_day.empty else []
     if len(cities) > 1:
-        c = st.pills("City", [ALL_C] + cities, default=ALL_C, key="tk_city")
+        c = st.pills("Dispatch City", [ALL_C] + cities, default=ALL_C, key="tk_city")
         if c and c != ALL_C:
             on_day = on_day[on_day["city"] == c]
     if on_day.empty:
@@ -187,8 +197,9 @@ def render(user: User) -> None:
                             icon=":material/download:", width="stretch", on_click="ignore", key="tk_xlsx")
     st.markdown("<div class='tk-legend'><b style='color:#1a7f37'>(+ green)</b> / <b style='color:#cf222e'>(− red)</b>"
                 " only in the half hour it changed · then <b style='color:#b8860b'>yellow</b> = went up, "
-                "<b style='color:#cf222e'>red</b> = went down, until the PO · <b style='color:#b8860b'>(±)</b> "
-                "changed and back · · = not entered yet</div>", unsafe_allow_html=True)
+                "<b style='color:#cf222e'>red</b> = went down · <b>(PO +n)</b> / <b>(PO −n)</b> = the PO "
+                "differs from the indent (from then on the PO qty) · — = not on the PO · "
+                "<b style='color:#b8860b'>(±)</b> changed and back · · = not entered yet</div>", unsafe_allow_html=True)
     html = _table(blocks, labels, only)
     if only and "class='c1'" not in html:
         st.success("No item changed for these filters.")

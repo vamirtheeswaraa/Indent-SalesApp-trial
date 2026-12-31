@@ -62,7 +62,8 @@ def main() -> int:
         browser = p.chromium.launch()
         page = browser.new_page()
         _wake(page)
-        _wait_for_the_hour()
+        if "--now" not in sys.argv:       # 30 Dec: the once-a-day run has no e-mail to send on the hour
+            _wait_for_the_hour()
         print(f"Sending at {datetime.now(IST):%H:%M:%S} IST")
         page.goto(f"{URL}/?hourly=run", wait_until="domcontentloaded", timeout=120_000)
         end, woke = time.time() + 300, False

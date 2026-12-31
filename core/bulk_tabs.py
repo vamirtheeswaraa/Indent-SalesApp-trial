@@ -124,7 +124,9 @@ def duplicate_names(sku_df) -> list[dict]:
     '2PC - Sungold Kiwi'). Words like Bloom / Snacky make a different product."""
     from core.po_reader import our_key
     groups: dict[tuple, list[str]] = {}
+    firsts: dict[tuple, dict] = {}      # 17 Dec: first row per city + customer, found once (was a full scan per group)
     for r in sku_df.to_dict("records"):
+        firsts.setdefault((key(r.get("City")), key(r.get("Customer"))), r)
         name = str(r.get("Customer SKU Name") or "").strip()
         if not name:
             continue
@@ -137,8 +139,7 @@ def duplicate_names(sku_df) -> list[dict]:
     for (city, cust, _), names in groups.items():
         distinct = list(dict.fromkeys(names))
         if len(names) > 1:
-            first = next(r for r in sku_df.to_dict("records") if key(r.get("City")) == city
-                         and key(r.get("Customer")) == cust)
+            first = firsts[(city, cust)]
             out.append({"City": first.get("City"), "Customer": first.get("Customer"),
                         "Names": " | ".join(f"{n} ×{names.count(n)}" if names.count(n) > 1 else n
                                             for n in distinct),

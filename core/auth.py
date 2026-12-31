@@ -58,6 +58,18 @@ class User:
         return self.is_full_owner or (self.is_owner and self.admin_page)
 
     @property
+    def can_fix_po(self) -> bool:
+        """13 Dec (user): Replace / Remove a PO after the freeze: Owners, Creators and, for now, Sales
+        (secret `sales_fix_po`, default true; every city)."""
+        return self.is_owner or (self.role == ROLE_SALES and bool(config.get("sales_fix_po", True)))
+
+    @property
+    def can_delete_indent(self) -> bool:
+        """13 Dec (user): delete a whole indent (same rule as owners: until 2 days after the delivery date,
+        also after a PO): Owners, Creators and, for now, Sales (secret `sales_delete_indent`, default true)."""
+        return self.is_owner or (self.role == ROLE_SALES and bool(config.get("sales_delete_indent", True)))
+
+    @property
     def is_warehouse(self) -> bool:
         return self.role == ROLE_WAREHOUSE
 

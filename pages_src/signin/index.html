@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><meta charset="utf-8"></head><body style="margin:0">
+<script>
+// 15 Dec: hands the sign-in this browser keeps (localStorage, written at sign-in) to the app without a page reload.
+// Answers once: the token, or "" when there is none (or it has expired).
+(function () {
+  const KEY = "mt_indent_session";
+  const post = (type, extra) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, extra || {}), "*");
+  let sent = false;
+  const answer = () => {
+    if (sent) return; sent = true;
+    let v = "";
+    try {
+      const raw = window.localStorage.getItem(KEY);
+      if (raw) {
+        const o = JSON.parse(raw);
+        if (o && o.t && o.exp && o.exp > Date.now()) v = String(o.t);
+        else window.localStorage.removeItem(KEY);
+      }
+    } catch (e) { v = ""; }
+    post("streamlit:setComponentValue", {value: v, dataType: "json"});
+  };
+  window.addEventListener("message", (ev) => {
+    const d = ev.data || {};
+    if (d.type === "streamlit:render") answer();
+  });
+  post("streamlit:componentReady", {apiVersion: 1});
+  post("streamlit:setFrameHeight", {height: 0});
+})();
+</script>
+</body></html>

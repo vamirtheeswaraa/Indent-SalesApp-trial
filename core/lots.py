@@ -13,6 +13,7 @@ _UNIT_TO_LOT = [
     (("kgs", "kg"), "Kg"),
     (("grams", "gram", "gms", "gm"), "Pack"),      # gram packs are shown as Pack
     (("packs", "pack"), "Pack"),
+    (("punnets", "punnet"), "Pack"),               # 10 Dec: '1Punnet - Imported Blueberry' = one pack
     (("pieces", "piece", "pcs", "pc"), "Pcs"),
     (("boxes", "box"), "Box"),
     (("trays", "tray"), "Tray"),
@@ -30,8 +31,19 @@ _PACKED = re.compile(r"\d(?:[\d.,]*)\s*(?:kgs?|gms?|grams?)\s*[-–]?\s*(box(?:e
                      re.IGNORECASE)
 
 
+def _berry(sku_name) -> bool:
+    """Blueberry: a box of it is one tray (12 punnets), whoever the customer (user 27 Nov)."""
+    return "blueberr" in str(sku_name or "").casefold()
+
+
 def detect_lot(sku_name: str | None) -> str | None:
-    """Return 'Kg', 'Pack' (gm / pack), 'Pcs', 'Box' or 'Tray', or None if no unit word."""
+    """Return 'Kg', 'Pack' (gm / pack), 'Pcs', 'Box' or 'Tray', or None if no unit word.
+    A Blueberry 'Box' is a 'Tray' (1 Box = 1 Tray = 12 punnets)."""
+    lot = _detect_lot(sku_name)
+    return "Tray" if lot == "Box" and _berry(sku_name) else lot
+
+
+def _detect_lot(sku_name: str | None) -> str | None:
     if not sku_name:
         return None
     packed = _PACKED.search(str(sku_name))
@@ -50,10 +62,10 @@ _UNIT_LABEL = {"kg": "Kg", "kgs": "Kg",
                "gm": "gm", "gms": "gm", "gram": "gm", "grams": "gm",
                "pc": "Pcs", "pcs": "Pcs", "piece": "Pcs", "pieces": "Pcs",
                "box": "Box", "boxes": "Box", "tray": "Tray", "trays": "Tray",
-               "pack": "Pack", "packs": "Pack"}
+               "pack": "Pack", "packs": "Pack", "punnet": "Punnet", "punnets": "Punnet"}
 _NUM = r"\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?"
 _SIZE = re.compile(
-    rf"(?<![A-Za-z\d.])({_NUM})\s*-?\s*(kgs?|gms?|grams?|pieces?|pcs?|boxes|box|trays?|packs?)(?![A-Za-z0-9])"
+    rf"(?<![A-Za-z\d.])({_NUM})\s*-?\s*(kgs?|gms?|grams?|pieces?|pcs?|boxes|box|trays?|packs?|punnets?)(?![A-Za-z0-9])"
     r"(?:\s*[-–]?\s*(box(?:es)?|trays?)(?![A-Za-z0-9]))?",
     re.IGNORECASE)
 
@@ -71,7 +83,8 @@ def lot_size(sku_name: str | None) -> str:
     num = re.sub(r"\s*-\s*", "-", m.group(1))
     unit = _UNIT_LABEL[m.group(2).lower()]
     box = m.group(3)
-    return f"{num} {unit}" + (f" {_UNIT_LABEL[box.lower()]}" if box else "")
+    out = f"{num} {unit}" + (f" {_UNIT_LABEL[box.lower()]}" if box else "")
+    return out.replace("Box", "Tray") if _berry(sku_name) else out   # Blueberry: 1 Box = 1 Tray
 
 
 def normalize_lot(value: str | None) -> str:
@@ -81,3 +94,18 @@ def normalize_lot(value: str | None) -> str:
     if v in LOTS:
         return v
     return detect_lot(v) or v
+
+
+def tray_lot(lot: str | None, sku_name: str | None, customer: str | None = None) -> str:
+    """Lot as shown / counted: a Box is a Tray for Blueberry (any customer) and for the
+    customers in secret `tray_customers` (default GT Sale)."""
+    v = str(lot or "").strip()
+    if v.casefold() != "box":
+        return v
+    if _berry(sku_name):
+        return "Tray"
+    from core import config
+    cust = str(customer or "").casefold().strip()
+    if cust and any(cust == c.casefold().strip() for c in config.tray_customers()):
+        return "Tray"
+    return v

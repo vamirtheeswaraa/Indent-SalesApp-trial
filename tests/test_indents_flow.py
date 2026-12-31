@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from core import config
 
 TOMORROW = (config.now_ist().date() + timedelta(days=1)).isoformat()
-H = IndentHeader(TOMORROW, "Bangalore", "Zepto", "Store A", "10:30")
+H = IndentHeader(TOMORROW, "Bangalore", "Flipkart", "Store A", "10:30")   # a one-PO customer
 HASS = IndentLine("Avocado", "1PC - Hass Avocado Imported", "", "Pcs", 30, 120)
 BLUE = IndentLine("Blueberry", "1PC - Blueberry Imported", "", "Pcs", 10, 300)
 
@@ -133,8 +133,9 @@ def _masters():
                                 ACCESS: pd.DataFrame(columns=TABS[ACCESS])})
 
 
-def test_validate_rules():
+def test_validate_rules(monkeypatch):
     m = _masters()
+    monkeypatch.setitem(globals(), "H", IndentHeader(**{**H.to_dict(), "customer": "Zepto"}))   # the test master's customer
     assert indents.validate(H, [HASS], m) == []
     apple = IndentLine("Apple", "2PC - Apple Queen Imported", "", "Pcs", 1, 1)
     assert any("must be Queen" in e for e in indents.validate(H, [apple], m))
@@ -178,17 +179,24 @@ def test_update_blocked_after_cutoff(backend, monkeypatch):
         indents.submit_update(iid, 1, H, [IndentLine(**{**HASS.to_dict(), "qty": 99})], "s@x.com")
 
 
-def test_delivery_date_today_or_tomorrow(backend, monkeypatch):
+def test_delivery_date_window(backend, monkeypatch):
+    # 26 Dec (user): today .. D+2, no backdating (6-25 Dec: yesterday was allowed too)
     morning = datetime.combine(config.now_ist().date(), datetime.min.time(), tzinfo=config.IST) + timedelta(hours=9)
     monkeypatch.setattr(indents.config, "now_ist", lambda: morning)
     monkeypatch.setattr(indents.config, "customer_cutoff_hours", lambda: {})
     today = morning.date()
-    day_after = (today + timedelta(days=2)).isoformat()
-    with pytest.raises(indents.SheetError, match="today"):
-        indents.submit_new(IndentHeader(**{**H.to_dict(), "delivery_date": day_after}), [HASS], "s@x.com")
+    too_far = (today + timedelta(days=3)).isoformat()
+    with pytest.raises(indents.SheetError, match="delivery date must be"):
+        indents.submit_new(IndentHeader(**{**H.to_dict(), "delivery_date": too_far}), [HASS], "s@x.com")
+    assert indents.date_allowed((today + timedelta(days=2)).isoformat())
     yesterday = (today - timedelta(days=1)).isoformat()
+    two_back = (today - timedelta(days=2)).isoformat()
     assert not indents.date_allowed(yesterday) and indents.date_allowed(today.isoformat())
-    assert indents.date_allowed(yesterday, keep=yesterday)        # a correction keeps its own date
+    with pytest.raises(indents.SheetError, match="delivery date must be"):      # a new indent cannot be backdated
+        indents.submit_new(IndentHeader(**{**H.to_dict(), "delivery_date": yesterday}), [HASS], "s@x.com")
+    assert indents.date_allowed(yesterday, keep=yesterday)      # an indent saved for yesterday can still be corrected
+    assert not indents.date_allowed(two_back)
+    assert indents.date_allowed(two_back, keep=two_back)        # a correction keeps its own date
     assert indents.submit_new(IndentHeader(**{**H.to_dict(), "delivery_date": today.isoformat()}), [HASS], "s@x.com")
     # still open at 3 PM; after 11 PM, today is closed for new indents
     monkeypatch.setattr(indents.config, "now_ist", lambda: morning + timedelta(hours=6))
@@ -247,10 +255,10 @@ def test_one_indent_per_store_per_date_and_update_cannot_collide(backend):
 
 def test_delivery_window_and_pack_lot(backend):
     m = _masters()
-    early = IndentHeader(**{**H.to_dict(), "expected_time": "07:00"})
-    assert any("between 10:00 and 20:00" in e for e in indents.validate(early, [HASS], m))
-    late = IndentHeader(**{**H.to_dict(), "expected_time": "20:30"})
-    assert any("between" in e for e in indents.validate(late, [HASS], m))
+    # 15 Dec: the whole day is open (00:00 ... 23:59)
+    for t in ("00:00", "07:00", "20:30", "23:30"):
+        h = IndentHeader(**{**H.to_dict(), "expected_time": t})
+        assert not any("between" in e for e in indents.validate(h, [HASS], m))
     # rows saved earlier with lot "gms" read back as "Pack"
     gms = IndentLine("Grapes", "200gm - Crimson grapes", "", "gms", 5, 10)
     iid = indents.submit_new(H, [gms], "s@x.com")
@@ -435,3 +443,128 @@ def test_owner_moves_delivery_date_past_cutoff(backend):
     v = indents.move_date(iid, 1, yesterday, "owner@x.com")
     cur = indents.snapshot(indents.read_lines(fresh=True), iid)
     assert v == 2 and cur.header.delivery_date == yesterday and cur.status == "Submitted"
+
+
+def test_zepto_and_zomato_take_several_pos_and_a_frozen_indent_takes_one_more(backend):
+    """30 Nov: Zepto / Zomato send POs in parts. An indent the first PO froze before the change takes more POs."""
+    assert indents.is_multi_po("Zepto") and indents.is_multi_po("zomato") and not indents.is_multi_po("Flipkart")
+    hdr = IndentHeader(**{**H.to_dict(), "customer": "Zepto"})
+    iid = indents.submit_new(hdr, [HASS, BLUE], "s@x.com")
+    assert indents.freeze(iid, 1, "a.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 20}) == (1, False)
+    v = indents.end_pos(iid, 1, "s@x.com")                      # closed: nothing more
+    info = indents.po_info(indents.read_po_freeze(), iid)
+    assert not indents.can_add_po("Zepto", "Frozen", info) and indents.latest_po()[iid].get("_ended")
+    with pytest.raises(indents.FrozenError):
+        indents.freeze(iid, v, "late.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 1})
+    # an indent frozen by its first PO (as before 30 Nov): one more PO is added, it stays Frozen
+    other = IndentHeader(**{**hdr.to_dict(), "store": "Store B"})
+    old = indents.submit_new(other, [HASS, BLUE], "s@x.com")
+    df = indents.prepare(backend.read(INDENT_LINES))
+    cur = indents.snapshot(df, old)
+    v2, _ = indents._status_row(backend, df, cur, "Frozen", "s@x.com", "PO uploaded", "a.pdf; indent frozen")
+    backend.append_dicts(PO_FREEZE, [indents._po_row(cur, v2, indents.PO_KIND, "s@x.com", "t", "a.pdf", "", "P1",
+                                                     {HASS.customer_sku_name: 20})])
+    indents.clear_cache()
+    info = indents.po_info(indents.read_po_freeze(), old)
+    assert indents.can_add_po("Zepto", "Frozen", info) and not indents.latest_po()[old].get("_ended")
+    assert indents.freeze(old, v2, "b.pdf", "s@x.com", po_number="P2",
+                          po_qty={HASS.customer_sku_name: 10, BLUE.customer_sku_name: BLUE.qty}) == (v2, True)
+    cur = indents.snapshot(indents.read_lines(fresh=True), old)
+    info = indents.po_info(indents.read_po_freeze(), old)
+    assert cur.status == "Frozen" and info["pos"] == 2 and info["numbers"] == ["P1", "P2"]
+    assert all(r["ok"] for r in indents.po_vs_indent(cur.lines, info))       # 20 + 10 = 30
+
+
+def test_mumbai_po_window_every_customer_adds_pos_then_freezes(backend):
+    """7 Dec: in a `po_window` city (Mumbai) a one-PO customer (Flipkart) may add several POs;
+    Add and freeze = add + end_pos. Bangalore keeps the old rule (first PO freezes)."""
+    hdr = IndentHeader(**{**H.to_dict(), "city": "PTP Mumbai"})
+    iid = indents.submit_new(hdr, [HASS, BLUE], "s@x.com")
+    assert indents.po_window(iid) and indents.is_multi_po("Flipkart", iid) and not indents.is_multi_po("Flipkart")
+    assert indents.freeze(iid, 1, "a.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 20}, po_number="P1") == (1, False)
+    assert indents.freeze(iid, 1, "typed", "s@x.com", po_qty={HASS.customer_sku_name: 10,
+                                                              BLUE.customer_sku_name: BLUE.qty}) == (1, False)
+    info = indents.po_info(indents.read_po_freeze(), iid)
+    assert info["pos"] == 2 and info["qty"][HASS.customer_sku_name] == 30
+    indents.end_pos(iid, 1, "s@x.com")
+    cur = indents.snapshot(indents.read_lines(fresh=True), iid)
+    assert cur.status == "Frozen" and indents.po_info(indents.read_po_freeze(), iid)["ended"]
+    blr = indents.submit_new(H, [HASS], "s@x.com")
+    assert not indents.po_window(blr)          # before its city's start date: the old rule
+    assert indents.freeze(blr, 1, "a.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 30})[1] is True
+
+
+def test_po_number_needed_for_the_five_customers_in_every_city():
+    """10 Dec (user): Swiggy, Zepto, Zomato, Amazon, Flipkart must give a PO number in every city;
+    the others may leave it blank."""
+    for city in ("PTP Mumbai", "PTP Bangalore", "PTP Hyderabad", "PTP Chennai"):
+        for c in ("Swiggy", "Zepto", "Zomato", "Amazon", "Flipkart"):
+            assert config.po_number_needed(city, c)
+        for c in ("Bigbasket", "Reliance", "Trent", "KPN", "More", "Namdhari"):
+            assert not config.po_number_needed(city, c)
+    assert "KPN" in config.typed_store_customers("PTP Mumbai")
+
+
+def test_po_window_start_date_per_city():
+    assert config.po_window("PTP Bangalore") and config.po_window("PTP Mumbai") and not config.po_window("")
+    assert config.po_window_from("PTP Mumbai") == "2026-12-07"
+
+
+@pytest.mark.po_window_all
+def test_po_window_in_every_city_from_10_dec(backend):
+    """10 Dec (user): the Mumbai PO window is common to every city: a one-PO customer in Bangalore adds
+    several POs (a typed 0 is kept) and Add and freeze (= add + end_pos) closes the indent."""
+    assert config.po_window_from("PTP Bangalore") == "2026-12-10"
+    iid = indents.submit_new(H, [HASS, BLUE], "s@x.com")
+    assert indents.po_window(iid) and indents.is_multi_po(H.customer, iid)
+    assert indents.freeze(iid, 1, "typed", "s@x.com", po_qty={HASS.customer_sku_name: 20}, po_number="P1") == (1, False)
+    assert indents.freeze(iid, 1, "typed", "s@x.com", po_qty={BLUE.customer_sku_name: 0}, po_number="P2") == (1, False)
+    indents.end_pos(iid, 1, "s@x.com")
+    info = indents.po_info(indents.read_po_freeze(), iid)
+    assert info["ended"] and info["qty"] == {HASS.customer_sku_name: 20, BLUE.customer_sku_name: 0}
+    rows = {r["customer_sku_name"]: r for r in indents.po_vs_indent([HASS, BLUE], info)}
+    assert rows[BLUE.customer_sku_name]["po_qty"] == 0          # typed 0 = a number, not "blank"
+    assert indents.snapshot(indents.read_lines(fresh=True), iid).status == "Frozen"
+
+
+def test_po_window_buttons_rules():
+    """10 Dec (user): Add PO takes a partial entry; Add and freeze needs a qty (0 allowed) on every item,
+    unless a file was read (its missing items become 0)."""
+    from pages_src.indent_actions import po_errors
+    base = dict(only_freeze=False, has_number=True, need_number=True, from_file=False)
+    assert po_errors(freeze=False, typed=2, missing=3, **base) == []                 # partial Add PO
+    assert po_errors(freeze=False, typed=0, missing=5, **base)                       # nothing typed
+    assert po_errors(freeze=False, typed=2, missing=0, **{**base, "has_number": False})
+    assert po_errors(freeze=False, typed=2, missing=0, **{**base, "has_number": False, "need_number": False}) == []
+    assert po_errors(freeze=True, typed=2, missing=3, **base)                        # blanks stop the freeze
+    assert po_errors(freeze=True, typed=5, missing=0, **base) == []
+    assert po_errors(freeze=True, typed=2, missing=3, **{**base, "from_file": True}) == []   # file: 0 by itself
+    only = {**base, "only_freeze": True, "has_number": False}
+    assert po_errors(freeze=True, typed=0, missing=0, **only) == []                  # earlier POs cover it
+    assert po_errors(freeze=True, typed=0, missing=1, **only)
+
+
+def test_mumbai_replace_and_remove_a_po_after_the_freeze(backend):
+    """7 Dec: after Add and freeze an owner replaces a wrong PO (indent stays Frozen) or removes it;
+    removed POs stay in PO_Freeze but never count; with no PO left the indent waits for its PO again."""
+    hdr = IndentHeader(**{**H.to_dict(), "city": "PTP Mumbai", "customer": "Swiggy"})
+    iid = indents.submit_new(hdr, [HASS, BLUE], "s@x.com")
+    indents.freeze(iid, 1, "a.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 20}, po_number="P1")
+    indents.end_pos(iid, 1, "s@x.com")
+    at = indents.po_parts(indents.read_po_freeze(), iid)[0]["at"]
+    indents.replace_po(iid, at, "b.pdf", "o@x.com", po_qty={HASS.customer_sku_name: 30}, po_number="P2",
+                       reason="wrong PO")
+    info = indents.po_info(indents.read_po_freeze(), iid)
+    assert info["pos"] == 1 and info["numbers"] == ["P2"] and info["qty"] == {HASS.customer_sku_name: 30}
+    assert info["ended"] and indents.snapshot(indents.read_lines(fresh=True), iid).status == "Frozen"
+    assert len(backend.read(PO_FREEZE)) == 3                       # old PO kept as removed + End + new PO
+    at2 = indents.po_parts(indents.read_po_freeze(), iid)[0]["at"]
+    assert indents.remove_po(iid, at2, "o@x.com", "customer cancelled") is True
+    info = indents.po_info(indents.read_po_freeze(), iid)
+    assert info["pos"] == 0 and not info["ended"]
+    cur = indents.snapshot(indents.read_lines(fresh=True), iid)
+    assert cur.status == "Submitted"
+    assert indents.freeze(iid, cur.version, "c.pdf", "s@x.com", po_qty={HASS.customer_sku_name: 30}) \
+        == (cur.version, False)
+    log = backend.read(CHANGE_LOG)
+    assert (log["change_type"] == "po_removed").sum() == 2

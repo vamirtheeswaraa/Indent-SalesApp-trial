@@ -26,14 +26,14 @@ def render() -> None:
             st.markdown(
                 "1. Sign in with the **owner email** (the `owner_email` in the app secrets). "
                 "The first time, use the `owner_initial_pin`, then set your own PIN in the "
-                "sidebar under **Change my PIN**.\n"
+                "side menu: press your mail id, then **Change my PIN**.\n"
                 "2. Open **🔑 Access** in the left sidebar (only the owner sees it).\n"
                 "3. Under **Add a user**, enter their work email, name, role (**sales**, or "
                 "**owner** for another admin) and a 4–6 digit PIN, then press **Add user**.\n"
                 "4. Send them the app link, their email and the PIN privately. They can change "
                 "the PIN after signing in.\n"
                 "5. To block someone, open **Manage a user** on the same page and press "
-                "**Revoke access**; **Reset PIN** sets a new PIN if they forget it.")
+                "**Stop access**; **Reset PIN** sets a new PIN if they forget it.")
 
 
 def _do_login(email: str, pin: str) -> None:
@@ -44,7 +44,16 @@ def _do_login(email: str, pin: str) -> None:
         return
     res = auth.authenticate(m.access, email, pin)
     if res.user is None:
-        st.error(res.message)
+        # 11 Dec (one sign-in): not an MT Indent PIN, maybe an Avo Monitoring PIN (its own list on Avo Access)
+        from core import avo
+        try:
+            avo_ok = avo.access_row(email) is not None
+        except Exception:  # noqa: BLE001  (Avo sheet not reachable)
+            avo_ok = False
+        if avo_ok:
+            _do_avo_login(email, pin, m, res.message)
+        else:
+            st.error(res.message)
         return
     user = res.user
     if res.used_initial_pin:
@@ -58,5 +67,23 @@ def _do_login(email: str, pin: str) -> None:
         st.session_state["must_change_pin"] = True
     common.sign_in(user)
     common.remember_login(user)
-    state.restore_from_sheet(user.email)   # any unsaved draft is back on Create indent
+    state.restore_later(user.email)   # the draft is back on Create indent (fetched there)
+    st.rerun()
+
+
+def _do_avo_login(email: str, pin: str, m, mt_message: str) -> None:
+    """The Avo Monitoring PIN (Avo_Access). Someone who also has MT Indent access signs in as that user, so the menu
+    shows both; someone only on Avo Access sees only Avo Monitoring."""
+    from core import avo
+    user, why = avo.authenticate(email, pin)
+    if user is None:
+        in_mt = auth.resolve_user(m.access, email) is not None
+        st.error(mt_message if in_mt else why)
+        return
+    mt_user = auth.resolve_user(m.access, email)
+    if mt_user is not None:
+        user = mt_user
+    common.sign_in(user)
+    common.remember_login(user)
+    st.session_state["_go_avo"] = True
     st.rerun()

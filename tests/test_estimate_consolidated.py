@@ -1,4 +1,4 @@
-"""24 Nov: consolidated estimate — every customer clubbed, boxes per variety · country · count."""
+"""24 Nov: consolidated estimate — every customer clubbed, boxes per variety · count."""
 import pandas as pd
 
 from core import preprod
@@ -30,10 +30,10 @@ def test_clubbed_range_and_variety_missing_apart():
     out = {(c, p): df for c, p, df in preprod.consolidated(_dem(), _opts, lambda p: p == "Apple")}
     apple = out[("PTP Bangalore", "Apple")]
     gala = apple.iloc[0]
-    assert gala["Variety · country"] == "Gala · NewZealand"
+    assert gala["Variety"] == "Gala"
     assert gala["≈ Boxes"] == "≈ 10–12 Box"            # 1000 pcs: at 100C 10 boxes, at 90C 12
     assert gala["SKUs · customers"] == "2 · 2" and gala["Counts"] == "90C, 100C"
-    assert apple.iloc[-1]["Variety · country"] == preprod.NO_VARIETY
+    assert apple.iloc[-1]["Variety"] == preprod.NO_VARIETY
     assert out[("PTP Bangalore", "Blueberry")].iloc[0]["≈ Boxes"] == "≈ 3 Tray"
 
 
@@ -65,7 +65,8 @@ def test_batching_indent_and_po_qty():
     extra = [{"City": "PTP Bangalore", "Customer": "Zepto", "Delivery point": "S1",
               "Customer SKU Name": "1Kg - Plum", "PO qty": 3}]
     v = with_po(bat, po, {"IN-1"}, extra)
-    assert "Indent" not in v.columns and list(v.columns)[-4:] == ["Indent qty", "PO qty", "Difference", "Status"]
+    assert "Indent" not in v.columns and list(v.columns)[-7:] == ["Indent qty", "PO qty", "Difference", "Status",
+                                                         "PO no", "PO time", "Remarks"]
     st = dict(zip(v["Customer SKU Name"] + "|" + v["Customer"], v["Status"]))
     assert st["3PC - Green Kiwi|Zepto"] == "PO higher" and st["2PC - Kiwi Sungold|Zepto"] == "Not on PO"
     assert st["1PC - Avocado|Zepto"] == "PO lower" and st["1PC - Hass|Zepto"] == "Match"
@@ -80,3 +81,15 @@ def test_batching_indent_and_po_qty():
     assert len(merged) == 7
     assert len(merge_sheet(merged, rows[:1], "2026-11-25", {"PTP Bangalore"})) == 2
     assert len(merge_sheet(merged, [], "2026-11-26", {"PTP Bangalore"})) == 7
+
+
+def test_a_table_per_delivery_point():
+    """27 Dec (user): Amazon LH1 and LH2 are not clubbed after the Lot summary."""
+    row = {"indent_id": "IN-1", "city": "PTP Delhi", "customer": "Amazon", "store": "Amazon LHG1", "parent_sku": "Avocado",
+           "customer_sku_name": "1Pc - Avocado", "variety": "", "lot": "Pcs", "qty": 100, "remarks": "22C"}
+    lines = pd.DataFrame([row, {**row, "indent_id": "IN-2", "store": "Amazon LHG2", "qty": 50}])
+    assert list(preprod.demand(lines, by_variety=True)["need"]) == [150]              # clubbed, as other pages use it
+    dem = preprod.demand(lines, by_variety=True, by_point=True)
+    assert dict(zip(dem["group"], dem["need"])) == {"Amazon · LHG1": 100, "Amazon · LHG2": 50}
+    assert [h for h, _ in preprod.estimate_rows(dem, lambda r: {})] == ["Amazon · LHG1 · PTP Delhi",
+                                                                       "Amazon · LHG2 · PTP Delhi"]

@@ -155,3 +155,47 @@ def test_gt_dump_and_back_to_box():
     assert pp.item_saved(plan, "d", "c", "g") == {"a": (6.0, None, None, None)}
     assert pp.back_to_box(10, 2, 1, 3) == 4
     assert pp.used_saved(plan, "d", "c", "g") == {("a", "100"): 90.0}
+
+
+def test_mumbai_box_skus_are_counted_in_boxes():
+    """10 Dec (user): Mumbai box SKUs (Bigbasket '1Box - …', Reliance '18Kg Box - …') -> Need and ≈ Boxes = the
+    indent qty in boxes; Bangalore keeps the old way; Blueberry boxes stay trays of 12 punnets."""
+    import pandas as pd
+    lines = pd.DataFrame([
+        {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
+         "customer_sku_name": "1Box - Apple - Red Delicious Premium", "parent_sku": "Apple", "variety": "RD",
+         "lot": "Box", "qty": 15, "remarks": "110"},
+        {"indent_id": "IN-2", "city": "PTP Mumbai", "customer": "Reliance", "store": "Reliance Eskimo",
+         "customer_sku_name": "18Kg Box - Apple Gala Exf Box M", "parent_sku": "Apple", "variety": "Gala",
+         "lot": "Box", "qty": 200, "remarks": "125"},
+        {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
+         "customer_sku_name": "1Box - Blueberry - 125gm (New)", "parent_sku": "Blueberry", "variety": "",
+         "lot": "Box", "qty": 67, "remarks": "16"},
+        {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
+         "customer_sku_name": "1Tray - Avocado - Imported, Medium", "parent_sku": "Avocado", "variety": "",
+         "lot": "Tray", "qty": 165, "remarks": "20"},
+        {"indent_id": "IN-1", "city": "PTP Mumbai", "customer": "Bigbasket", "store": "Iskimo",
+         "customer_sku_name": "1Box - Dragon Fruit (White)", "parent_sku": "Dragon Fruit", "variety": "",
+         "lot": "Box", "qty": 37, "remarks": "20"},
+        {"indent_id": "IN-3", "city": "PTP Bangalore", "customer": "Reliance", "store": "Reliance_BLR",
+         "customer_sku_name": "1Box - Royal Gala", "parent_sku": "Apple", "variety": "Gala",
+         "lot": "Box", "qty": 5, "remarks": ""}])
+    dem = preprod.demand(lines, by_variety=True).set_index("customer_sku_name")
+    assert dem.loc["1Box - Apple - Red Delicious Premium", "unit"] == "box"
+    assert dem.loc["1Box - Apple - Red Delicious Premium", "need"] == 15
+    assert dem.loc["18Kg Box - Apple Gala Exf Box M", ["unit", "need"]].tolist() == ["box", 200]
+    assert dem.loc["1Box - Blueberry - 125gm (New)", "unit"] == "punnets"
+    assert dem.loc["1Box - Royal Gala", "unit"] != "box"
+    assert dem.loc["1Tray - Avocado - Imported, Medium", ["unit", "need"]].tolist() == ["box", 165]
+    assert dem.loc["1Box - Dragon Fruit (White)", ["unit", "need"]].tolist() == ["box", 37]
+    opts = {"NZ": {"country": "NZ", "spec": ["110C"], "box_kg": 18, "unit": "Box"}}
+    assert preprod.box_range(15, "box", opts, "Apple") == "≈ 15 Box"
+    assert preprod.box_range(804, "punnets", {}, "Blueberry") == "≈ 67 Tray"
+
+
+def test_chennai_spec_always_a_must_12_dec(monkeypatch):
+    from core import preprod, config
+    assert preprod.remark_must("PTP Chennai", "2026-12-13")
+    monkeypatch.setattr(config, "get", lambda k, d=None: ["Chennai"] if k in ("remark_not_required_cities",
+                                                                                "remark_optional_cities") else d)
+    assert preprod.remark_must("PTP Chennai", "2026-12-13")      # settings cannot switch it off

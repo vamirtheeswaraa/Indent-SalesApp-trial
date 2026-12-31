@@ -94,7 +94,7 @@ These tabs are created on the first submit (or with **Access → Create missing 
 
 ## Hourly e-mail (automatic)
 
-A Streamlit Cloud app sleeps when nobody has it open, so a GitHub schedule in this repository (`.github/workflows/hourly-indent-mail.yml` → `scripts/wake_and_send.py`) opens the live app with `?hourly=run` every hour from 8 AM to 2 PM IST, waking it if needed. The app then sends that hour's e-mail with its own Streamlit secrets, so **no secrets are stored in GitHub**.
+A Streamlit Cloud app sleeps when nobody has it open, so a GitHub schedule in this repository (`.github/workflows/hourly-indent-mail.yml` → `scripts/wake_and_send.py`) opens the live app with `?hourly=run`, waking it if needed (30 Dec 2026: once a day, about 11 AM IST; it was every hour from 8 AM to 2 PM until the e-mail was switched off). The app then sends that hour's e-mail with its own Streamlit secrets, so **no secrets are stored in GitHub**.
 
 - Each hour goes out once (Mail_Log), and the trigger never sends outside 8 AM-2 PM, so opening that address by hand is harmless.
 - Add the addresses on **Access → E-mails → Indent e-mails**; until then the run reports "no active recipients".
@@ -139,6 +139,12 @@ The app reads columns **by header name**, ignoring case, spaces, `-` and `_`. Co
 - Indent tabs are re-read every 15 s and right after each save.
 - All users share the service account's quota (about 60 requests per minute per user; see Google's current limits). The app batches master reads into one call, writes each submit in one append, and saves qty/price edits at most every 15 s. If Google answers "busy", it retries with back-off, then shows a clear message. The draft is kept, and nothing is ever reported as submitted unless the write succeeded.
 - Two people saving the same indent at the same moment: the second save is detected after writing, its rows are removed, and the user is asked to reopen the indent and re-apply their change.
+
+### Adding a Google Sheet
+
+Every spreadsheet the app opens is listed in `core/sheet_registry.py` and in `docs/sheets/sheet-inventory.md`.
+When you add one to the code, add it to both in the same change; otherwise the tests (`python -m pytest -q`,
+and GitHub's App checks after a push) fail and say exactly which sheet to add.
 
 ## Run locally
 

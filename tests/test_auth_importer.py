@@ -217,7 +217,7 @@ def test_variety_tab_and_sheet_only_customers():
     raw = {"All Cux City": ac, "Customer List": cl, "Apple Varity": [["Gala"], ["Queen"]]}
     m = masters_from_frames(*frames_from_values(raw))
     assert m.varieties_for("Apple")[:2] == ["Gala", "Queen"] and m.needs_variety("Apple")
-    assert m.cities() == ["PTP Bangalore"]
+    assert m.cities() == ["PTP Bangalore", "PTP Pune"]   # Pune: extra dispatch city (25 Dec)
     assert m.customers("PTP Bangalore") == ["Zepto", "Zomato", "Swiggy"]  # sheet only, sheet order
     assert m.customers("Nowhere") == ["Swiggy", "Zomato", "Zepto", "Firstclub", "Namdhari"]
 

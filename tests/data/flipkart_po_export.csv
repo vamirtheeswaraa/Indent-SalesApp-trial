@@ -1,0 +1,5 @@
+PO_CreatedDate,PO_DeliveryDate,PO_ID,GRN_ID,Facility,Total,POFreightCharge,OrderUrl,Vendor,PurchaseOrderDetailsId,SkuID,Sku Name,Sku Category,Sku Type,POQuantity,Supplied Quantity,WeightUnit,PurchasePrice,POSubLineTotal,Total Grading Quantity,GRNQuantity,GradingLoss,GRNPrice,GRNSubLineTotal,GRNFrieghtCharge,Payment Status
+2026-01-10,2026-01-11,1000001,2000001,TEST FC,1010.5,0,,TEST VENDOR,1,900001,Green Kiwi,Fruits & Vegetables,Grade A,10,,Pcs,20,200,,,,,,0,Not Paid
+2026-01-10,2026-01-11,1000001,2000001,TEST FC,1010.5,0,,TEST VENDOR,2,900002,Avocado Pcs - FK,Fruits,Grade A,5,,Pcs,50,250,,,,,,0,Not Paid
+2026-01-10,2026-01-11,1000001,2000001,TEST FC,1010.5,0,,TEST VENDOR,3,900003,Mandrain Orange (KG)-FK,Fruits,Grade A,2.5,,Kg,100,250,,,,,,0,Not Paid
+2026-01-10,2026-01-11,1000001,2000001,TEST FC,1010.5,0,,TEST VENDOR,4,900004,Blueberry (125 gm Pack) (PCS) - FK,Fruits,Grade A,3,,Pcs,103.5,310.5,,,,,,0,Not Paid
