@@ -2055,3 +2055,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (`_typed`): Edit + Remove.** Edit = a yellow qty per item (PO items + indent items; empty = not on this PO), PO number (another PO's number is
   refused, `indents.po_duplicate`), reason. Remove names the PO and what stays; reason needed. "Replace" is gone from this window.
 - Who may remove (`user.can_fix_po`), the date limit (`indents.po_window`) and what is saved are unchanged. Tests `tests/test_po_change_window.py`.
+
+### 31 Dec 1:30 PM (user, TRIAL only until the user says live): the table of users on Access is for Creators only
+
+- Access -> Users & PINs: the table (e-mail, role, city, PIN set, updated by) shows only for Creators. An Owner with Access page = yes keeps **Add a user**
+  and the manage box (his Sales / Warehouse users in the dropdown). `access._users`, tests `tests/test_access_table.py`.

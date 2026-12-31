@@ -165,18 +165,19 @@ def _cities_to_save(role: str, every: bool, picked: list[str], options: list[str
 
 def _users(m: masters.Masters, me: User) -> None:
     acc = _manageable(me, m.access)
-    if not acc.empty:
+    if not me.is_full_owner:
+        pass                      # 31 Dec (user): the table of users is for Creators only; Owners keep Add a user / Manage below
+    elif not acc.empty:
         show = pd.DataFrame({"Email": acc["Email"], "Name": acc["Name"], "Role": acc["Role"].map(role_name),
                              "Status": acc["Status"],
                              "City": [_city_text(r, c) for r, c in zip(acc["Role"], acc["City"])],
                              "PIN set": acc["PIN_Hash"].map(lambda v: "yes" if v else "no"),
                              "Updated": acc["Updated_At"].str[:16].str.replace("T", " "),
                              "By": acc["Updated_By"]})
-        if me.is_full_owner:
-            show.insert(4, "Access page", [("yes" if str(r).strip().lower() == ROLE_OWNER_FULL
-                                            else ("yes" if auth.is_yes(a) else "no")
-                                            if str(r).strip().lower() in OWNER_ROLES else "")
-                                           for r, a in zip(acc["Role"], acc.get("Admin_Page", [""] * len(acc)))])
+        show.insert(4, "Access page", [("yes" if str(r).strip().lower() == ROLE_OWNER_FULL
+                                        else ("yes" if auth.is_yes(a) else "no")
+                                        if str(r).strip().lower() in OWNER_ROLES else "")
+                                       for r, a in zip(acc["Role"], acc.get("Admin_Page", [""] * len(acc)))])
         st.dataframe(show, hide_index=True, width="stretch")
     else:
         st.info("No users yet. Add the first sales user below.")
