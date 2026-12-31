@@ -2056,7 +2056,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   refused, `indents.po_duplicate`), reason. Remove names the PO and what stays; reason needed. "Replace" is gone from this window.
 - Who may remove (`user.can_fix_po`), the date limit (`indents.po_window`) and what is saved are unchanged. Tests `tests/test_po_change_window.py`.
 
-### 31 Dec 1:30 PM (user, TRIAL only until the user says live): the table of users on Access is for Creators only
+### 31 Dec (user-approved preview, TRIAL only until the user says live): Access -> Users & PINs, new look; the table for Creators only
 
-- Access -> Users & PINs: the table (e-mail, role, city, PIN set, updated by) shows only for Creators. An Owner with Access page = yes keeps **Add a user**
-  and the manage box (his Sales / Warehouse users in the dropdown). `access._users`, tests `tests/test_access_table.py`.
+- Two cards (`access._add_user`, `_manage_user`, CSS `U_CSS`): **Add a user**, **Manage a user**. The **User box starts blank** (type a name or e-mail)
+  and is blank again after every save (`mu_rev`). A picked person: name, role, status, cities, then Save changes / Reset PIN / **Stop access** (was
+  "Revoke access"; the sheet still says revoked) or Give access back.
+- **All users table under them: Creators only** (`_user_table`: search, role pills with counts; phone = one card per user). An Owner with Access page =
+  yes has the two cards only; his Sales / Warehouse users are in the User box. Who may change whom is unchanged. Tests `tests/test_access_table.py`.

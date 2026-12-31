@@ -33,7 +33,7 @@ def render() -> None:
                 "4. Send them the app link, their email and the PIN privately. They can change "
                 "the PIN after signing in.\n"
                 "5. To block someone, open **Manage a user** on the same page and press "
-                "**Revoke access**; **Reset PIN** sets a new PIN if they forget it.")
+                "**Stop access**; **Reset PIN** sets a new PIN if they forget it.")
 
 
 def _do_login(email: str, pin: str) -> None:
