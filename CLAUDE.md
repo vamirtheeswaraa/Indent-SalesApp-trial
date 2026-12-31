@@ -2025,7 +2025,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   (Mumbai showed #VALUE!); a pack with no weight of its own (1 Punnet) gets weight 0, its kg are in column V (`cux_lot`, `new_rows`).
   Headings emptied in the sheet (Bangalore W1:Y1) are written back at the next write; a heading that says anything is never changed (`blank_heads`).
 
-### 30 Dec (user-approved preview, TRIAL only until the user says live): GT Stock = two tables; MT Ready on the MT Leftover tab
+### 30 Dec (user-approved preview, live + trial since 31 Dec 12:30 PM): GT Stock = two tables; MT Ready on the MT Leftover tab
 
 - **Production Summary -> GT Stock** (`processed2._gt_two`): **1 · GT from Unused Vendor Lots** (count by count, in boxes, as before) and
   **2 · GT from Returns** (one row per fruit in total kg; **GT that came out of MT Leftover is counted here**, user). Returns have no count, so
@@ -2047,7 +2047,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   day, any hour). cron-job.org's hourly starts are skipped unless `run_now` is ticked. **Before the hourly e-mail is switched on again, bring its
   hourly schedule back.** The ops sheets are still updated at every save.
 
-### 30 Dec 5 PM (user-approved preview, TRIAL only until the user says live): Upload PO -> Edit PO, one box per PO
+### 30 Dec 5 PM (user-approved preview, live + trial since 31 Dec 12:30 PM): Upload PO -> Edit PO, one box per PO
 
 - The window (`po_upload._po_edit`) worked on the LATEST PO unless a dropdown was changed, and its "PO number" box only renamed it, so wrong POs were
   removed (IN-963, 30 Dec). Now: **Find the PO number** (any part of it; an unknown one lists the indent's POs) and one box per PO.
