@@ -82,7 +82,11 @@ def sign_in(page: Page, email: str, pin: str, avo: bool = False) -> None:
 
 
 def sign_out(page: Page) -> None:
-    page.get_by_role("button", name="Sign out").first.click()
+    out = page.get_by_role("button", name="Sign out").first
+    if not out.is_visible():             # 31 Dec: under the person's name in the side menu
+        page.locator(".st-key-sb_menu summary").first.click()
+        settle(page, 1)
+    out.click()
     settle(page, 2)
 
 

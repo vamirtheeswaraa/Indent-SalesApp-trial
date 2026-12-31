@@ -524,46 +524,72 @@ def sheet_error(e: Exception, what: str = "") -> None:
 
 # ---------------------------------------------------------------- sidebar
 
+SB_CSS = """<style>
+.st-key-sb_menu,.st-key-sb_in{gap:2px !important}
+.st-key-sb_menu .stButton button,.st-key-sb_menu .stLinkButton a,.st-key-sb_menu summary{width:100%;min-height:36px;justify-content:flex-start;border:0 !important;
+  border-radius:8px;background:transparent !important;box-shadow:none;padding:0 8px !important;color:#24302A !important;font-weight:400;text-decoration:none}
+.st-key-sb_menu .stButton button>div,.st-key-sb_menu .stLinkButton a>div{justify-content:flex-start;width:100%}
+.st-key-sb_menu .stButton button:hover,.st-key-sb_menu .stLinkButton a:hover,.st-key-sb_menu summary:hover{background:#E3ECE7 !important}
+.st-key-sb_menu .stButton button:focus-visible,.st-key-sb_menu .stLinkButton a:focus-visible,.st-key-sb_menu summary:focus-visible{outline:2px solid #1F6B4A;outline-offset:-2px}
+.st-key-sb_menu [data-testid="stExpander"] details{border:0;background:transparent}
+.st-key-sb_menu [data-testid="stExpanderDetails"]{padding:0 0 4px 16px !important;border:0}
+.st-key-sb_in [data-testid="stExpanderDetails"]{padding:4px 8px 10px !important}
+.st-key-sb_menu [data-testid="stForm"]{border:0;padding:0}
+.st-key-sb_menu [data-testid="stIconMaterial"]{color:#5F6B65 !important}
+.st-key-sb_menu summary>span>span:first-child:not(:last-child){display:none}
+.st-key-sb_menu summary p>span{color:#5F6B65 !important;margin-right:6px}
+.st-key-sb_menu>div>.stExpander>details>summary:after{content:"";flex:0 0 7px;height:7px;margin:-3px 4px 0 auto;border:solid #5F6B65;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.st-key-sb_menu>div>.stExpander>details[open]>summary:after{transform:rotate(225deg);margin-top:4px}
+.sb-role{color:#5F6B65;font-size:.82rem;padding:2px 8px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>"""
+
+
+def _my_name(user: auth.User) -> str:
+    """The person's name; an e-mail typed as the name (or no name) is shown as a name made from it."""
+    from core import who
+    n = str(user.name or "").strip()
+    return n if n and "@" not in n else who.name_of(user.email)
+
+
 def sidebar(user: auth.User) -> None:
+    """31 Dec (user: simple): two rows, Refresh data and the person's name; the rest opens under the name."""
     if user.is_full_owner:
         st.markdown(_GITHUB_OK, unsafe_allow_html=True)
+    must = bool(st.session_state.get("must_change_pin"))
+    alerts_too = user.is_owner or user.is_warehouse
+    if alerts_too:
+        from pages_src import push_ui
     with st.sidebar:
-        st.markdown(f"**{user.label}**  \n<span class='mt-muted'>{user.email} · {role_name(user.role)}</span>",
-                    unsafe_allow_html=True)
-        backend = get_backend()
-        if backend.mode == "gsheets" and user.is_owner:
-            st.link_button("📄 Open Google Sheet", backend.sheet_url(), width="stretch",
-                           help="Indent_Lines = every version of every indent; "
-                                "Change_Log = edit history per indent")
-        if st.session_state.get("must_change_pin"):
+        html(SB_CSS)
+        if must:
             st.warning("You signed in with the initial PIN. Please set your own PIN below.")
-        c1, c2 = st.columns(2)
-        if c1.button("↻ Refresh data", width="stretch",
-                     help="Reload SKU, store and indent data from the sheet now"):
-            refresh_data()
-            st.toast("Data refreshed from the sheet")
-        if c2.button("Sign out", width="stretch"):
-            sign_out()
-            st.rerun()
-        if user.is_owner or user.is_warehouse:
-            from pages_src import push_ui
-            push_ui.check(user)
-            push_ui.sidebar_box(user)
-        with st.expander("Change my PIN", expanded=bool(st.session_state.get("must_change_pin"))):
-            with st.form("change_pin", clear_on_submit=True):
-                cur = st.text_input("Current PIN", type="password", max_chars=6)
-                new = st.text_input("New PIN (4–6 digits)", type="password", max_chars=6)
-                new2 = st.text_input("Repeat new PIN", type="password", max_chars=6)
-                if st.form_submit_button("Save PIN"):
-                    _change_pin(user, cur, new, new2)
-        saved = st.session_state.get("draft_saved_at")
-        if saved:
-            st.caption(f"Draft autosaved {saved[11:19]}")
+        with st.container(key="sb_menu"):
+            if st.button("Refresh data", icon=":material/sync:", width="stretch", key="sb_ref",
+                         help=f"The data also updates by itself every {config.master_cache_seconds() // 60} min"):
+                refresh_data()
+                st.toast("Data refreshed from the sheet")
+            with st.expander(f":material/account_circle: {_my_name(user)}", expanded=must), st.container(key="sb_in"):
+                html(f"<div class='sb-role' title='{esc(user.email)}'>{esc(role_name(user.role))}</div>")
+                backend = get_backend()
+                if backend.mode == "gsheets" and user.is_owner:
+                    st.link_button("Google Sheet", backend.sheet_url(), width="stretch")
+                if alerts_too:
+                    push_ui.sidebar_box(user)
+                with st.expander("Change my PIN", expanded=must):
+                    with st.form("change_pin", clear_on_submit=True):
+                        cur = st.text_input("Current PIN", type="password", max_chars=6)
+                        new = st.text_input("New PIN (4–6 digits)", type="password", max_chars=6)
+                        new2 = st.text_input("Repeat new PIN", type="password", max_chars=6)
+                        if st.form_submit_button("Save PIN", width="stretch"):
+                            _change_pin(user, cur, new, new2)
+                if st.button("Sign out", width="stretch", key="sb_out"):
+                    sign_out()
+                    st.rerun()
         err = st.session_state.get("draft_error")
         if err:
             st.caption(f"⚠️ Draft not saved to the sheet yet: {err}")
-        st.caption(f"Google Sheet data refreshes every {config.master_cache_seconds() // 60} min "
-                   "(or now with ↻ Refresh data)")
+        if alerts_too:
+            push_ui.check(user)         # invisible, so last: it leaves no gap in the menu
 
 
 def _change_pin(user: auth.User, cur: str, new: str, new2: str) -> None:

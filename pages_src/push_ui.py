@@ -106,7 +106,7 @@ def _dialog_body(user: auth.User) -> None:
     if c[1].button("Close" if on else "Later", width="stretch", key="push_dlg_close"):
         _closed()
         st.rerun()
-    st.caption("You can do this any time from the sidebar: 🔔 PO alerts on this device.")
+    st.caption("You can do this any time from the side menu: your name, then PO alerts.")
 
 
 try:      # on_dismiss: closing with ✕ also ends it (older Streamlit without it: Later / Close end it)
@@ -116,7 +116,7 @@ except TypeError:
 
 
 def sidebar_box(user: auth.User) -> None:
-    with st.expander("🔔 PO alerts on this device"):
+    with st.expander("PO alerts"):
         st.caption("An alert when a PO comes in with a difference or a new SKU.")
         res = button(user, key="push_side")
         if isinstance(res, dict) and res.get("state") == "on":
